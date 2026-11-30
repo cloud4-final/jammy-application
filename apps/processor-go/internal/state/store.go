@@ -16,7 +16,7 @@ import (
 )
 
 type Store struct {
-	Pool       *pgxpool.Pool
+	pool       *pgxpool.Pool
 	Consumer   string
 	lookback   time.Duration
 	ratio      float64
@@ -32,7 +32,7 @@ type Batch struct {
 }
 
 func New(pool *pgxpool.Pool, consumer string, lookback time.Duration, ratio float64, fence *leasefence.Fence) *Store {
-	return &Store{Pool: pool, Consumer: consumer, lookback: lookback, ratio: ratio, latest: make(map[string]aggregate.Event), fence: fence}
+	return &Store{pool: pool, Consumer: consumer, lookback: lookback, ratio: ratio, latest: make(map[string]aggregate.Event), fence: fence}
 }
 
 func (s *Store) Prepare(ctx context.Context) error {
@@ -45,10 +45,6 @@ func (s *Store) Prepare(ctx context.Context) error {
 	})
 }
 
-func (s *Store) Prune(ctx context.Context) error {
-	return s.Write(ctx, func(tx pgx.Tx) error { return s.prune(ctx, tx) })
-}
-
 func (s *Store) prune(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, "DELETE FROM jammy.processed_batches WHERE consumer = $1 AND processed_at < now() - interval '1 day'", s.Consumer)
 	return err
@@ -56,7 +52,7 @@ func (s *Store) prune(ctx context.Context, tx pgx.Tx) error {
 
 func (s *Store) Write(ctx context.Context, write func(pgx.Tx) error) error {
 	acquire, cancel := context.WithTimeout(ctx, 2*time.Second)
-	conn, err := s.Pool.Acquire(acquire)
+	conn, err := s.pool.Acquire(acquire)
 	cancel()
 	if err != nil {
 		return err
@@ -66,7 +62,7 @@ func (s *Store) Write(ctx context.Context, write func(pgx.Tx) error) error {
 }
 
 func (s *Store) RefreshAssets(ctx context.Context) error {
-	rows, err := s.Pool.Query(ctx, "SELECT asset_id, capacity_kw::double precision FROM jammy.assets WHERE profile = 'solar'")
+	rows, err := s.pool.Query(ctx, "SELECT asset_id, capacity_kw::double precision FROM jammy.assets WHERE profile = 'solar'")
 	if err != nil {
 		return err
 	}
