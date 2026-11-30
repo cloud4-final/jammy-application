@@ -1,4 +1,5 @@
 import asyncio
+import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -87,6 +88,64 @@ def test_summary_counts_match_published():
         metrics = httpx.get(f"http://127.0.0.1:{port}/metrics").text
         assert "jammy_processor_batches_total" in metrics
         assert 'result="ok"' in metrics
+
+
+def test_fenced_processor_waits_to_pull_and_recovers():
+    with (
+        pipeline() as (dsn, url, stream),
+        processor(dsn, url, stream, WRITE_FENCE="true", PROCESSOR_MAX_DELIVER="2",
+                  ACK_WAIT_SECONDS="1") as (_, port),
+    ):
+        asyncio.run(publish(url, stream, 3, batch_size=1))
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            info = asyncio.run(consumer_info(url, stream))
+            assert info.delivered.consumer_seq == 0
+            assert httpx.get(f"http://127.0.0.1:{port}/readyz").status_code == 200
+            time.sleep(0.1)
+
+        with psycopg.connect(dsn) as conn:
+            conn.execute(
+                """INSERT INTO jammy.site_lease_state (site_id, holder, epoch, fenced, renewed_at)
+                   VALUES ('fixture', true, 1, false, clock_timestamp())"""
+            )
+        until(lambda: summary_rows(dsn) == 3)
+        until(lambda: asyncio.run(consumer_info(url, stream)).ack_floor.stream_seq == 3)
+        assert asyncio.run(consumer_info(url, stream)).delivered.consumer_seq == 3
+
+
+def test_fence_closing_after_fetch_leaves_delivery_unacked():
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import pytest
+    from jammy_common.write_fence import Fenced
+    from processor.source_jetstream import JetStreamSource
+
+    @asynccontextmanager
+    async def connection(**_kwargs):
+        yield object()
+
+    source = JetStreamSource(
+        SimpleNamespace(connection=connection), None, stream="raw", consumer="processor",
+        ack_wait=30, max_pending=1000, batch_size=64, detector=None,
+        fence=SimpleNamespace(check=AsyncMock(side_effect=Fenced())),
+    )
+    message = SimpleNamespace(
+        data=EventBatch(
+            batch_id="batch", events=[Event(profile="synth-small", routing_key="asset")]
+        ).SerializeToString(),
+        headers={
+            "Content-Type": "application/x-protobuf", "Nats-Msg-Id": "batch",
+            "Jammy-Received-At-Ms": "0",
+        },
+        ack=AsyncMock(), nak=AsyncMock(),
+    )
+    with pytest.raises(Fenced):
+        asyncio.run(source.commit([message], lambda: pytest.fail("unexpected poison")))
+    message.ack.assert_not_awaited()
+    message.nak.assert_not_awaited()
 
 
 def test_multiple_filtered_streams_and_idle_lag():

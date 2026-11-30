@@ -31,9 +31,16 @@ class _Server(uvicorn.Server):
 
 
 class AdminServer:
-    def __init__(self, port: int, checks: dict[str, Callable[[], Awaitable[bool]]]) -> None:
+    def __init__(
+        self,
+        port: int,
+        checks: dict[str, Callable[[], Awaitable[bool]]],
+        *,
+        is_live: Callable[[], bool] | None = None,
+    ) -> None:
         self.port = port
         self._checks = checks.copy()
+        self._is_live = is_live
         self._draining = False
         app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
         app.add_api_route("/livez", self._livez, methods=["GET"])
@@ -87,6 +94,8 @@ class AdminServer:
             await self._task
 
     async def _livez(self) -> Response:
+        if self._is_live is not None and not self._is_live():
+            return Response("unhealthy", status_code=503)
         return Response("ok", status_code=200)
 
     async def _readyz(self) -> Response:
