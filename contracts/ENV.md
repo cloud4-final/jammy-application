@@ -83,6 +83,8 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `ALLOCATION_MODE` | `proportional` | No | `proportional` or `ranking`. `ranking` refreshes `jammy.curtailment_ranking`, waits for active dispatched windows to end, and allocates in rank order. |
 | `RANKING_ABNORMAL_LOOKBACK` | `15m` | No | Lookback window (`s`, `m`, or `h`) for `over_capacity`, `drop`, and `command_failed` abnormal checks in `ranking` mode. |
 
+The default liveness limit allows for two DynamoDB calls per renewal, each with a 2-second connect timeout, a 3-second read timeout and no SDK retries. It also leaves room for a serialized readiness read and the default 2.5-second loop delay. Size the limit for the configured renewal cadence and expected dependency latency.
+
 ## operator-dashboard
 
 | Variable | Default | Required | Use |
@@ -92,8 +94,6 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `INSTRUCTION_API_URL` | — | Yes | Base HTTP(S) origin URL for `instruction-api` (no path, userinfo, or fragment). |
 | `ALLOCATION_STATE_MAX_AGE` | `120s` | No | Maximum age for fresh solar `latest_state` readings in current output queries; match the dispatcher setting. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance grace period in seconds for computing plant detail observation buckets; match the dispatcher setting. |
-
-The default liveness limit allows for two DynamoDB calls per renewal, each with a 2-second connect timeout, a 3-second read timeout and no SDK retries. It also leaves room for a serialized readiness read and the default 2.5-second loop delay. Size the limit for the configured renewal cadence and expected dependency latency.
 
 ## ingest
 
