@@ -10,7 +10,7 @@ from jammy_common.config import (
     ConfigError,
     config_error_exit,
     env,
-    env_int,
+    positive_int,
 )
 
 from .publish import Publisher, S3Operation, last_closed_minute
@@ -41,9 +41,7 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     bucket = env("S3_BUCKET", required=True)
     s3_prefix = s3.prefix()
     prefix = env("PORTAL_PREFIX", "portal")
-    interval = env_int("PORTAL_INTERVAL_SECONDS", 60)
-    if interval < 1:
-        raise ConfigError("PORTAL_INTERVAL_SECONDS must be positive")
+    interval = positive_int("PORTAL_INTERVAL_SECONDS", 60)
     logging.setup(SERVICE, cfg)
     meter = obs.setup(SERVICE, cfg)
     store = s3.client(cfg)
