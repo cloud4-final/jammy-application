@@ -350,7 +350,7 @@ func (cfg settings) run(ctx context.Context) error {
 							}, func(n int) { status.unacked.Store(int64(n)) })
 						}
 						if err != nil && ctx.Err() == nil {
-							slog.WarnContext(ctx, "JetStream archive consumer unavailable")
+							slog.WarnContext(ctx, "JetStream archive consumer unavailable", "stream", stream, "error", err)
 						}
 					}
 					status.ready.Store(false)

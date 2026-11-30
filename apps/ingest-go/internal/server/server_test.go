@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -690,5 +692,24 @@ func TestRequestOpensServerSpanAndPropagatesContext(t *testing.T) {
 	}
 	if spans[1].Status().Code == codes.Error {
 		t.Fatalf("400 span unexpectedly marked Error: %v", spans[1].Status())
+	}
+}
+
+type failingSink struct{ err error }
+
+func (s failingSink) Store(context.Context, server.Batch) (bool, error) { return false, s.err }
+
+func TestStorageFailureLogsCause(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	h := intake(t, failingSink{errors.New("nats: timeout")}, 1)
+	h.SetReady(true)
+	if r := post(h, marshal(t, sample()), protobuf, ""); r.Code != 503 {
+		t.Fatalf("got HTTP %d", r.Code)
+	}
+	if !strings.Contains(logs.String(), `"error":"nats: timeout"`) {
+		t.Fatalf("storage failure log omits the cause: %s", logs.String())
 	}
 }
