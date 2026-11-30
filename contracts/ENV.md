@@ -70,7 +70,7 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `LEASE_TTL_SECONDS` | `15` | No | Lease expiry. |
 | `LEASE_RENEW_SECONDS` | `5` | No | Target interval for conditional renewal, capped at half of `LEASE_FENCE_SECONDS`. |
 | `LEASE_FENCE_SECONDS` | `10` | No | Maximum time since renewal before the dispatcher and fenced writers stop. Must be positive and less than `LEASE_TTL_SECONDS`. |
-| `LEASE_LIVENESS_SECONDS` | `20` | No | Positive integer. In `dynamodb` mode, `/livez` returns `503` when the last lease-loop attempt began more than this many seconds ago. Standby cycles and failed attempts count. |
+| `LEASE_LIVENESS_SECONDS` | `20` | No | Positive integer, at least `15` (or `LEASE_TTL_SECONDS` when that is shorter). In `dynamodb` mode, `/livez` returns `503` when the last lease-loop attempt began more than this many seconds ago. Standby cycles and failed attempts count. |
 | `DYNAMODB_ENDPOINT` | — | No | DynamoDB endpoint override. |
 | `PLANT_GATEWAY_URL` | — | Yes | Base URL for `POST /v1/commands`. |
 | `COMMAND_TIMEOUT_SECONDS` | `10` | No | Command request timeout. |

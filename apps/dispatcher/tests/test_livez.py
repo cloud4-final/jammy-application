@@ -45,6 +45,7 @@ def test_livez_detects_stalled_renewal_and_recovers_during_aws_errors(dsn):
                 dsn, "http://127.0.0.1:1", port,
                 LEASE_MODE="dynamodb", LEASE_TABLE="test", LEASE_AUTO_ACQUIRE="false",
                 LEASE_LIVENESS_SECONDS="2", LEASE_RENEW_SECONDS="1",
+                LEASE_TTL_SECONDS="2", LEASE_FENCE_SECONDS="1",
                 DYNAMODB_ENDPOINT=f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}",
                 AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
                 AWS_DEFAULT_REGION="ap-northeast-2",
@@ -81,6 +82,7 @@ def test_standby_livez_stays_healthy(dsn, mode):
                     dsn, "http://127.0.0.1:1", port,
                     LEASE_MODE=mode, LEASE_TABLE="test", LEASE_AUTO_ACQUIRE="false",
                     LEASE_LIVENESS_SECONDS="2", LEASE_RENEW_SECONDS="1",
+                    LEASE_TTL_SECONDS="2", LEASE_FENCE_SECONDS="1",
                     DYNAMODB_ENDPOINT="http://127.0.0.1:1", AWS_ACCESS_KEY_ID="test",
                     AWS_SECRET_ACCESS_KEY="test", AWS_DEFAULT_REGION="ap-northeast-2",
                 ):
@@ -89,5 +91,20 @@ def test_standby_livez_stays_healthy(dsn, mode):
                     assert (await client.get("/livez")).status_code == 200
             finally:
                 await leader.release()
+
+    asyncio.run(exercise())
+
+
+def test_livez_limit_shorter_than_lease_ttl_is_rejected(dsn):
+    async def exercise():
+        async with test_dispatch.dispatcher_process(
+            dsn, "http://127.0.0.1:1", test_dispatch.free_port(),
+            LEASE_MODE="dynamodb", LEASE_TABLE="test", LEASE_AUTO_ACQUIRE="false",
+            LEASE_LIVENESS_SECONDS="14", DYNAMODB_ENDPOINT="http://127.0.0.1:1",
+            AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
+            AWS_DEFAULT_REGION="ap-northeast-2",
+        ) as process:
+            async with asyncio.timeout(8):
+                assert await process.wait() != 0
 
     asyncio.run(exercise())
