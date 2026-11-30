@@ -1214,3 +1214,33 @@ def test_stream_retry_warning_logs_cause(caplog):
         asyncio.run(run())
     assert "Archive stream will retry" in caplog.text
     assert "bucket unreachable" in caplog.text
+
+
+def test_shutdown_drain_retries_until_the_flush_succeeds(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from archiver.main import Archiver
+
+    now = [0.0]
+
+    async def pause(delay):
+        now[0] += delay
+
+    monkeypatch.setattr("archiver.main.asyncio.sleep", pause)
+    attempts = []
+
+    async def drain():
+        attempts.append(now[0])
+        # S3 recovers after timeout - min(2s, timeout/4) for SHUTDOWN_TIMEOUT_SECONDS=4.
+        if now[0] < 3.5:
+            raise OSError("bucket unreachable")
+
+    async def run():
+        stop = asyncio.Event()
+        stop.set()
+        service = Archiver(SimpleNamespace(lateness=timedelta(0)), Mock(), Mock())
+        await service.consume(stop, SimpleNamespace(drain=drain))
+
+    asyncio.run(run())
+    assert attempts == [0, 1, 2, 3, 4]

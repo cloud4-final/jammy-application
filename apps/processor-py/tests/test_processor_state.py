@@ -91,3 +91,33 @@ def test_latest_state_equal_timestamp_uses_strict_less_than_on_offer_and_flush_r
         assert state.pending["a"].value == 99
 
     asyncio.run(run())
+
+
+def test_final_state_flush_runs_after_slow_workers_finish():
+    from types import SimpleNamespace
+
+    async def run():
+        service = Processor(
+            SimpleNamespace(drop_ratio=0.5, consumer="processor", batch_size=1, streams=()),
+            None,
+            Mock(),
+        )
+        flushed = []
+
+        async def slow_worker(stop, *_args):
+            await stop.wait()
+            await asyncio.sleep(0.5)
+
+        async def flush(_pool):
+            await asyncio.sleep(0.01)
+            flushed.append(True)
+
+        service.maintain = service.flush_state = slow_worker
+        service.poll_database = slow_worker
+        service.state.flush = flush
+        stop = asyncio.Event()
+        stop.set()
+        await asyncio.wait_for(service.loop(stop), 3)
+        assert flushed == [True]
+
+    asyncio.run(run())
