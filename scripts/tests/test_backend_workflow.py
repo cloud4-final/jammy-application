@@ -70,6 +70,7 @@ def test_service_discovery_and_publish_matrix(tmp_path: Path) -> None:
     full_services = run_discovery(
         [
             "apps/instruction-api/Dockerfile",
+            "apps/operator-dashboard/Dockerfile",
             "apps/dispatcher/Dockerfile",
             "apps/portal-publisher/Dockerfile",
             "apps/ingest-go/Dockerfile",
@@ -82,7 +83,11 @@ def test_service_discovery_and_publish_matrix(tmp_path: Path) -> None:
             "tools/plantsim/Dockerfile",
         ]
     )
-    assert len(full_services) == 11
+    assert len(full_services) == 12
+    assert {
+        "service": "operator-dashboard",
+        "dockerfile": "apps/operator-dashboard/Dockerfile",
+    } in full_services
 
     assert workflow.count("include: ${{ fromJSON(needs.changes.outputs.services) }}") == 2
     publish_section = workflow.split("\n  publish:", 1)[1]
@@ -135,6 +140,7 @@ def test_smoke_test_matches_ingest_go_and_all_config_errors() -> None:
     pattern = re.compile("^" + match.group(1).replace(r"\ ", " ") + "$")
     for line in (
         "HMAC_KEYS_FILE is required",
+        "DASHBOARD_USERS_FILE is required",
         "PLANT_GATEWAY_URL is required",
         "S3_BUCKET is required",
         "NATS_URL is required",
@@ -148,6 +154,7 @@ def test_smoke_test_matches_ingest_go_and_all_config_errors() -> None:
 def test_python_dockerfiles_use_conditional_manifests_pattern() -> None:
     for pkg in (
         "instruction-api",
+        "operator-dashboard",
         "dispatcher",
         "portal-publisher",
         "ingest-py",

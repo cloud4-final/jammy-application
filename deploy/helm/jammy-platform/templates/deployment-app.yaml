@@ -1,4 +1,4 @@
-{{- range $service := list "instruction-api" "dispatcher" "processor" "archiver" "portal-publisher" "plantsim" }}
+{{- range $service := list "instruction-api" "operator-dashboard" "dispatcher" "processor" "archiver" "portal-publisher" "plantsim" }}
   {{- $app := index $.Values $service }}
   {{- if $app.enabled }}
 ---

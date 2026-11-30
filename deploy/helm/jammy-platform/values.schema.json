@@ -48,6 +48,12 @@
         {"properties": {"service": {"$ref": "#/definitions/service"}}}
       ]
     },
+    "operator-dashboard": {
+      "allOf": [
+        {"$ref": "#/definitions/app"},
+        {"properties": {"service": {"$ref": "#/definitions/service"}}}
+      ]
+    },
     "dispatcher": {"$ref": "#/definitions/app"},
     "ingest": {
       "allOf": [

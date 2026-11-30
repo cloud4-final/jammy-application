@@ -65,7 +65,7 @@ tolerations:
 {{- end -}}
 
 {{- define "jammy.validateSecretEnv" -}}
-{{- range $key := list "DATABASE_URL" "HMAC_KEYS" "NATS_CREDS" "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" }}
+{{- range $key := list "DATABASE_URL" "HMAC_KEYS" "DASHBOARD_USERS" "DASHBOARD_HMAC_SECRET" "NATS_CREDS" "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" }}
   {{- if hasKey $.env $key }}
     {{- fail (printf "%s.env.%s must be supplied through a Secret" $.service $key) }}
   {{- end }}
@@ -81,6 +81,7 @@ tolerations:
   "processor" (dict "pipeline" true "database" true)
   "archiver" (dict "pipeline" true "s3" true)
   "instruction-api" (dict "database" true "hmac" true "http" true)
+  "operator-dashboard" (dict "database" true "http" true "dashboard" true)
   "dispatcher" (dict "database" true)
   "portal-publisher" (dict "database" true "s3" true)
   "plantsim" (dict "http" true)
@@ -99,6 +100,7 @@ tolerations:
 {{- $database := or $capabilities.database (and $pipeline (not $jetstream)) -}}
 {{- $s3 := $capabilities.s3 -}}
 {{- $hmac := $capabilities.hmac -}}
+{{- $dashboard := $capabilities.dashboard -}}
 {{- $natsCreds := and $jetstream $global.nats.existingSecret -}}
 {{- $http := $capabilities.http -}}
 {{- $dispatcherHA := and (eq $svc "dispatcher") (gt (int $app.replicas) 1) -}}
@@ -152,6 +154,9 @@ tolerations:
   {{- $_ := set $env "S3_FORCE_PATH_STYLE" $global.s3.forcePathStyle }}
 {{- end }}
 {{- if eq $svc "dispatcher" }}
+  {{- if and (hasKey $env "ALLOCATION_MODE") (not (has $env.ALLOCATION_MODE (list "proportional" "ranking"))) }}
+    {{- fail "dispatcher.env.ALLOCATION_MODE must be proportional or ranking" }}
+  {{- end }}
   {{- $mode := required "dispatcher.env.LEASE_MODE is required" $app.env.LEASE_MODE }}
   {{- if not (has $mode (list "disabled" "dynamodb")) }}
     {{- fail "dispatcher.env.LEASE_MODE must be disabled or dynamodb" }}
@@ -166,6 +171,15 @@ tolerations:
 {{- end }}
 {{- if $hmac }}
   {{- $_ := set $env "HMAC_KEYS_FILE" "/var/run/jammy/hmac/keys.json" }}
+{{- end }}
+{{- if $dashboard }}
+  {{- if not (index $root.Values "instruction-api").enabled }}
+    {{- fail "operator-dashboard requires instruction-api" }}
+  {{- end }}
+  {{- $upstream := include "jammy.name" (dict "root" $root "component" "instruction-api") }}
+  {{- $_ := set $env "INSTRUCTION_API_URL" (printf "http://%s:%s" $upstream $httpPort) }}
+  {{- $_ := set $env "DASHBOARD_USERS_FILE" "/var/run/jammy/dashboard/users.json" }}
+  {{- $_ := set $env "DASHBOARD_HMAC_SECRET_FILE" "/var/run/jammy/dashboard/hmac-secret" }}
 {{- end }}
 {{- $stageDir := "" -}}
 {{- if eq $svc "archiver" }}
@@ -262,6 +276,9 @@ spec:
             {{- if $hmac }}
             - {name: hmac, mountPath: /var/run/jammy/hmac, readOnly: true}
             {{- end }}
+            {{- if $dashboard }}
+            - {name: dashboard, mountPath: /var/run/jammy/dashboard, readOnly: true}
+            {{- end }}
             {{- if $natsCreds }}
             - {name: nats, mountPath: /var/run/jammy/nats, readOnly: true}
             {{- end }}
@@ -279,6 +296,14 @@ spec:
             items:
               - {key: HMAC_KEYS, path: keys.json}
         {{- end }}
+        {{- if $dashboard }}
+        - name: dashboard
+          secret:
+            secretName: {{ required "global.existingSecret is required for operator-dashboard" $global.existingSecret | quote }}
+            items:
+              - {key: DASHBOARD_USERS, path: users.json}
+              - {key: DASHBOARD_HMAC_SECRET, path: hmac-secret}
+        {{- end }}
         {{- if $natsCreds }}
         - name: nats
           secret:
@@ -290,6 +315,9 @@ spec:
 
 {{- define "jammy.service" -}}
 {{- $capabilities := include "jammy.serviceCapabilities" .service | fromJson -}}
+{{- if and $capabilities.dashboard (or (ne .type "ClusterIP") .nodePort) }}
+  {{- fail "operator-dashboard.service must use ClusterIP" }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:

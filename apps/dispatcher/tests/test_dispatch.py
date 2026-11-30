@@ -16,6 +16,7 @@ import httpx
 import psycopg
 import pytest
 from botocore.exceptions import EndpointConnectionError
+from dispatcher import commands as dispatcher_commands
 from dispatcher import main
 from dispatcher.commands import Dispatcher
 from dispatcher.leader import Leader
@@ -61,7 +62,8 @@ def dsn(postgres):
     with psycopg.connect(postgres) as conn:
         conn.execute(
             "TRUNCATE jammy.compliance, jammy.commands, jammy.instructions, "
-            "jammy.assets, jammy.latest_state, jammy.site_lease_state"
+            "jammy.assets, jammy.latest_state, jammy.site_lease_state, "
+            "jammy.allocation_exclusions, jammy.curtailment_ranking, jammy.incidents"
         )
         conn.execute(
             "INSERT INTO jammy.assets VALUES ('solar-1','tenant-a','solar',100.000)"
@@ -72,7 +74,7 @@ def dsn(postgres):
     return postgres
 
 
-async def insert_instruction(pool):
+async def insert_instruction(pool, *, routing_keys=None):
     instruction_id = str(uuid4())
     now = datetime.now(UTC)
     async with pool.connection() as conn:
@@ -84,7 +86,7 @@ async def insert_instruction(pool):
             """,
             (
                 instruction_id,
-                b"{}",
+                json.dumps({"routing_keys": routing_keys}).encode() if routing_keys else b"{}",
                 "0" * 64,
                 now - timedelta(minutes=5),
                 now + timedelta(minutes=10),
@@ -255,19 +257,21 @@ def free_port():
 
 
 @pytest.mark.parametrize(
-    "name",
+    ("name", "value"),
     [
-        "INSTANCE_ID",
-        "COMMAND_TIMEOUT_SECONDS",
-        "DISPATCH_POLL_SECONDS",
-        "COMPLIANCE_TOLERANCE",
+        ("INSTANCE_ID", ""),
+        ("COMMAND_TIMEOUT_SECONDS", "0"),
+        ("DISPATCH_POLL_SECONDS", "0"),
+        ("COMPLIANCE_TOLERANCE", "0"),
+        ("ALLOCATION_MODE", "other"),
+        ("RANKING_ABNORMAL_LOOKBACK", "15"),
     ],
 )
-def test_dispatcher_rejects_invalid_env(monkeypatch, name):
+def test_dispatcher_rejects_invalid_env(monkeypatch, name, value):
     monkeypatch.setenv("SITE_ID", "site-a")
     monkeypatch.setenv("PLANT_GATEWAY_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("LEASE_MODE", "disabled")
-    monkeypatch.setenv(name, "" if name == "INSTANCE_ID" else "0")
+    monkeypatch.setenv(name, value)
     monkeypatch.delenv("DATABASE_URL", raising=False)
 
     async def exercise():
@@ -354,6 +358,15 @@ def test_dispatch_sends_and_records_ack(dsn):
                     (seen[0]["command_id"], "acked"),
                 ]
                 assert status == "dispatched"
+                async with pool.connection() as conn:
+                    row = await conn.execute(
+                        "SELECT allocation_mode FROM jammy.instructions WHERE instruction_id = %s",
+                        (instruction_id,),
+                    )
+                    assert await row.fetchone() == ("proportional",)
+                    assert await (await conn.execute(
+                        "SELECT count(*) FROM jammy.curtailment_ranking"
+                    )).fetchone() == (0,)
                 assert seen[0] | {"valid_until": None} == {
                     "command_id": seen[0]["command_id"],
                     "instruction_id": instruction_id,
@@ -403,7 +416,8 @@ def test_dispatch_terminal_statuses(dsn, response, expected):
     asyncio.run(exercise())
 
 
-def test_no_duplicate_commands_on_leader_switch(dsn):
+@pytest.mark.parametrize("mode", ["proportional", "ranking"])
+def test_no_duplicate_commands_on_leader_switch(dsn, mode):
     async def exercise():
         async with AsyncConnectionPool(dsn, open=False) as pool:
             instruction_id = await insert_instruction(pool)
@@ -415,19 +429,28 @@ def test_no_duplicate_commands_on_leader_switch(dsn):
                 seen.append(command)
                 if len(seen) == 1:
                     await first.release()
+                    async with pool.connection() as conn:
+                        await conn.execute(
+                            """
+                            UPDATE jammy.latest_state SET primary_value = 1;
+                            INSERT INTO jammy.assets VALUES ('solar-new', 'tenant-a', 'solar', 100);
+                            INSERT INTO jammy.latest_state VALUES ('solar-new', 'solar', 40, now(), now())
+                            """
+                        )
                     await second.try_acquire()
                 return 200
 
             try:
                 async with plant_gateway(handle) as url, httpx.AsyncClient() as client:
                     assert await Dispatcher(
-                        client, url, first, Lease.disabled()
+                        client, url, first, Lease.disabled(), allocation_mode=mode
                     ).dispatch_one()
                     assert await Dispatcher(
-                        client, url, second, Lease.disabled()
+                        client, url, second, Lease.disabled(), allocation_mode=mode
                     ).dispatch_one()
                 assert len(seen) == 2
                 assert seen[0]["command_id"] == seen[1]["command_id"]
+                assert [command["reduction_kw"] for command in seen] == ["25.000", "25.000"]
                 assert seen[0]["generation"] + 1 == seen[1]["generation"]
                 commands, status = await statuses(pool, instruction_id)
                 assert len(commands) == 1
@@ -436,6 +459,199 @@ def test_no_duplicate_commands_on_leader_switch(dsn):
             finally:
                 await first.release()
                 await second.release()
+
+    asyncio.run(exercise())
+
+
+async def setup_ranked_plants(pool):
+    async with pool.connection() as conn:
+        await conn.execute(
+            """
+            UPDATE jammy.latest_state SET primary_value = 10 WHERE routing_key = 'solar-1';
+            INSERT INTO jammy.assets VALUES
+                ('solar-2', 'tenant-a', 'solar', 100),
+                ('solar-3', 'tenant-a', 'solar', 100),
+                ('solar-4', 'tenant-a', 'solar', 100);
+            INSERT INTO jammy.latest_state VALUES
+                ('solar-2', 'solar', 20, now(), now()),
+                ('solar-3', 'solar', 30, now(), now())
+            """
+        )
+
+
+@pytest.mark.parametrize(
+    ("wanted", "expected", "exclusions"),
+    [
+        (None, [("solar-1", "10.000"), ("solar-2", "15.000")], [("solar-4", ["no_telemetry"])]),
+        (["solar-3", "solar-2"], [("solar-2", "20.000"), ("solar-3", "5.000")], []),
+    ],
+)
+def test_ranked_dispatch_uses_rank_and_records_in_scope_exclusions(dsn, wanted, expected, exclusions):
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            await setup_ranked_plants(pool)
+            instruction_id = await insert_instruction(pool, routing_keys=wanted)
+            seen = []
+
+            async def handle(command):
+                seen.append((command["asset_id"], command["reduction_kw"]))
+                return 200
+
+            leader = Leader(pool)
+            await leader.try_acquire()
+            try:
+                async with plant_gateway(handle) as url, httpx.AsyncClient() as client:
+                    dispatcher = Dispatcher(client, url, leader, Lease.disabled(), allocation_mode="ranking")
+                    assert await dispatcher.dispatch_one()
+                assert sorted(seen) == expected
+                async with pool.connection() as conn:
+                    row = await conn.execute(
+                        "SELECT status, allocation_mode FROM jammy.instructions WHERE instruction_id = %s",
+                        (instruction_id,),
+                    )
+                    assert await row.fetchone() == ("dispatched", "ranking")
+                    rows = await conn.execute(
+                        "SELECT asset_id, reasons FROM jammy.allocation_exclusions WHERE instruction_id = %s",
+                        (instruction_id,),
+                    )
+                    assert await rows.fetchall() == exclusions
+            finally:
+                await leader.release()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("target", [25, 100])
+def test_ranked_dispatch_waits_for_previous_window_and_rotates_acked_plants(dsn, target):
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            await setup_ranked_plants(pool)
+            first = await insert_instruction(pool, routing_keys=["solar-1", "solar-2"])
+            async with pool.connection() as conn:
+                await conn.execute(
+                    "UPDATE jammy.instructions SET target_reduction_kw = %s WHERE instruction_id = %s",
+                    (target, first),
+                )
+            second = await insert_instruction(pool)
+            waiting_to_expire = await insert_instruction(pool)
+            seen = []
+
+            async def handle(command):
+                seen.append(command)
+                return 200
+
+            leader = Leader(pool)
+            await leader.try_acquire()
+            try:
+                async with plant_gateway(handle) as url, httpx.AsyncClient() as client:
+                    dispatcher = Dispatcher(client, url, leader, Lease.disabled(), allocation_mode="ranking")
+                    assert await dispatcher.dispatch_one()
+                    assert not await dispatcher.dispatch_one()
+                    assert await statuses(pool, second) == ([], "accepted")
+                    async with pool.connection() as conn:
+                        await conn.execute(
+                            "UPDATE jammy.instructions SET valid_until = now() WHERE instruction_id = %s",
+                            (waiting_to_expire,),
+                        )
+                    await dispatcher.expire()
+                    assert await statuses(pool, waiting_to_expire) == ([], "expired")
+                    async with pool.connection() as conn:
+                        await conn.execute(
+                            "UPDATE jammy.instructions SET valid_until = now() WHERE instruction_id = %s",
+                            (first,),
+                        )
+                    assert await dispatcher.dispatch_one()
+                assert [
+                    (cmd["asset_id"], cmd["reduction_kw"])
+                    for cmd in seen if cmd["instruction_id"] == second
+                ] == [("solar-3", "25.000")]
+            finally:
+                await leader.release()
+
+    asyncio.run(exercise())
+
+
+def test_refresh_requires_ranking_mode_and_active_leadership(dsn):
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            leader = Leader(pool)
+            ranking = Dispatcher(None, "", leader, Lease.disabled(), allocation_mode="ranking")
+            await ranking.refresh_ranking()
+            await leader.try_acquire()
+            try:
+                await Dispatcher(None, "", leader, Lease.disabled()).refresh_ranking()
+                inactive = Lease(object(), holder="site-a", auto_acquire=False)
+                await Dispatcher(None, "", leader, inactive, allocation_mode="ranking").refresh_ranking()
+                async with pool.connection() as conn:
+                    assert await (await conn.execute(
+                        "SELECT count(*) FROM jammy.curtailment_ranking"
+                    )).fetchone() == (0,)
+                await ranking.refresh_ranking()
+                async with pool.connection() as conn:
+                    assert await (await conn.execute(
+                        "SELECT asset_id FROM jammy.curtailment_ranking"
+                    )).fetchall() == [("solar-1",)]
+            finally:
+                await leader.release()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("fence_lost", ["generation", "epoch", "freshness"])
+def test_ranked_claim_rolls_back_when_fenced(dsn, monkeypatch, fence_lost):
+    async def exercise():
+        now = [100]
+        table = SimpleNamespace(
+            get_item=lambda **kwargs: {"Item": {
+                "holder": "site-a", "epoch": 4, "expires_at": float("inf"),
+            }},
+            update_item=lambda **kwargs: None,
+        )
+        lease = Lease(table, holder="site-a", auto_acquire=True, clock=lambda: now[0])
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            await setup_ranked_plants(pool)
+            instruction_id = await insert_instruction(pool)
+            leader = Leader(pool)
+            generation = await leader.try_acquire()
+            dispatcher = Dispatcher(
+                None, "", leader, lease, site_id="site-a", clock=lambda: now[0],
+                allocation_mode="ranking",
+            )
+            await dispatcher.renew_lease()
+            assert (await dispatcher.active_lease()).active
+            original = dispatcher_commands.refresh_ranking
+
+            async def refresh_then_age(*args, **kwargs):
+                rows = await original(*args, **kwargs)
+                now[0] += lease.fence_seconds
+                return rows
+
+            if fence_lost == "freshness":
+                monkeypatch.setattr(dispatcher_commands, "refresh_ranking", refresh_then_age)
+            else:
+                async with pool.connection() as conn:
+                    if fence_lost == "generation":
+                        await conn.execute(
+                            "UPDATE jammy.leader_generation SET generation = %s WHERE name = %s",
+                            (generation + 1, leader.name),
+                        )
+                    else:
+                        await conn.execute("UPDATE jammy.site_lease_state SET epoch = 5")
+            try:
+                assert not await dispatcher.dispatch_one()
+                if fence_lost == "freshness":
+                    assert now[0] == 100 + lease.fence_seconds
+                await dispatcher.refresh_ranking()
+                assert await statuses(pool, instruction_id) == ([], "accepted")
+                async with pool.connection() as conn:
+                    assert await (await conn.execute(
+                        "SELECT count(*) FROM jammy.curtailment_ranking"
+                    )).fetchone() == (0,)
+                    assert await (await conn.execute(
+                        "SELECT count(*) FROM jammy.allocation_exclusions"
+                    )).fetchone() == (0,)
+            finally:
+                await leader.release()
 
     asyncio.run(exercise())
 

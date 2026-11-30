@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 from time import monotonic
@@ -12,10 +13,16 @@ from botocore.exceptions import BotoCoreError, ClientError
 from opentelemetry import trace
 from opentelemetry.metrics import NoOpMeter
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+from psycopg import sql
 from psycopg.rows import dict_row
 
-from .allocate import allocate
+from .allocate import allocate, allocate_ranked
 from .lease import LeaseState
+from .ranking import refresh_ranking
+
+
+class _RankingFenceLost(Exception):
+    """Roll back ranking work when its generation or lease is no longer current."""
 
 
 class Dispatcher:
@@ -28,6 +35,8 @@ class Dispatcher:
         *,
         command_timeout=10,
         allocation_max_age=120,
+        allocation_mode="proportional",
+        abnormal_lookback=900,
         meter=None,
         site_id="",
         clock=monotonic,
@@ -38,6 +47,8 @@ class Dispatcher:
         self.lease = lease
         self.command_timeout = command_timeout
         self.allocation_max_age = allocation_max_age
+        self.allocation_mode = allocation_mode
+        self.abnormal_lookback = abnormal_lookback
         self.site_id = site_id
         self.clock = clock
         self._lease_generation = None
@@ -156,7 +167,10 @@ class Dispatcher:
 
         generation = self.leader.generation
         started = monotonic()
-        instruction, pending = await self._claim(generation, lease.epoch)
+        try:
+            instruction, pending = await self._claim(generation, lease.epoch)
+        except _RankingFenceLost:
+            return False
         if instruction is None:
             return False
 
@@ -172,20 +186,87 @@ class Dispatcher:
         finally:
             self.duration.record(monotonic() - started)
 
+    @asynccontextmanager
+    async def _ranking_transaction(self, generation, epoch):
+        async with self.leader.transaction() as conn:
+            await conn.execute("SET LOCAL statement_timeout = '1s'")
+            await self._check_ranking_fence(conn, generation, epoch)
+            yield conn
+            await self._check_ranking_fence(conn, generation, epoch)
+
+    async def _check_ranking_fence(self, conn, generation, epoch):
+        # Keep the persisted fence rows stable until the transaction commits.
+        row = await conn.execute(
+            """
+            SELECT generation FROM jammy.leader_generation
+            WHERE name = %s AND generation = %s FOR SHARE
+            """,
+            (self.leader.name, generation),
+        )
+        if await row.fetchone() is None:
+            raise _RankingFenceLost
+        if self.lease.table is not None:
+            row = await conn.execute(
+                """
+                SELECT epoch FROM jammy.site_lease_state
+                WHERE site_id = %s AND epoch = %s AND holder AND NOT fenced
+                  AND renewed_at > clock_timestamp() - make_interval(secs => %s)
+                FOR SHARE
+                """,
+                (self.site_id, epoch, self.lease.fence_seconds),
+            )
+            if (
+                await row.fetchone() is None
+                or self._state.epoch != epoch
+                or not self._lease_is_fresh()
+            ):
+                raise _RankingFenceLost
+        if generation != self.leader.generation:
+            raise _RankingFenceLost
+
+    async def refresh_ranking(self) -> None:
+        if self.allocation_mode != "ranking":
+            return
+        lease = await self.active_lease()
+        if not lease.active:
+            return
+        try:
+            async with self._ranking_transaction(self.leader.generation, lease.epoch) as conn:
+                await refresh_ranking(
+                    conn,
+                    state_max_age=self.allocation_max_age,
+                    abnormal_lookback=self.abnormal_lookback,
+                )
+        except _RankingFenceLost:
+            return
+
     async def _claim(self, generation, epoch):
+        if self.allocation_mode == "ranking":
+            transaction = self._ranking_transaction(generation, epoch)
+            available_window = sql.SQL("""
+                AND (status = 'dispatching' OR NOT EXISTS (
+                    SELECT 1 FROM jammy.instructions AS prior
+                    WHERE prior.status IN ('dispatched', 'partially_dispatched')
+                      AND prior.valid_until > now()
+                ))
+            """)
+        else:
+            transaction = self.leader.transaction()
+            available_window = sql.SQL("")
         async with (
-            self.leader.transaction() as conn,
+            transaction as conn,
             conn.cursor(row_factory=dict_row) as cursor,
         ):
             await cursor.execute(
-                """
+                sql.SQL("""
                 SELECT instruction_id, body, target_reduction_kw, valid_until, status
                 FROM jammy.instructions
                 WHERE status IN ('accepted','dispatching')
                   AND valid_from <= now() AND now() < valid_until
+                  {available_window}
                 ORDER BY (status = 'dispatching') DESC, received_at, instruction_id
                 LIMIT 1 FOR UPDATE SKIP LOCKED
-                """
+                """).format(available_window=available_window)
             )
             instruction = await cursor.fetchone()
             if instruction is None:
@@ -195,8 +276,11 @@ class Dispatcher:
             if instruction["status"] == "accepted":
                 await self._allocate(cursor, instruction, generation, epoch)
                 await cursor.execute(
-                    "UPDATE jammy.instructions SET status = 'dispatching' WHERE instruction_id = %s",
-                    (instruction_id,),
+                    """
+                    UPDATE jammy.instructions SET status = 'dispatching', allocation_mode = %s
+                    WHERE instruction_id = %s
+                    """,
+                    (self.allocation_mode, instruction_id),
                 )
 
             await cursor.execute(
@@ -210,22 +294,25 @@ class Dispatcher:
 
     async def _allocate(self, cursor, instruction, generation, epoch):
         wanted = json.loads(instruction["body"]).get("routing_keys")
-        await cursor.execute(
-            """
-            SELECT a.asset_id,
-                CASE WHEN s.event_time >= now() - make_interval(secs => %s)
-                     THEN s.primary_value ELSE 0 END AS power
-            FROM jammy.assets AS a
-            LEFT JOIN jammy.latest_state AS s ON s.routing_key = a.asset_id AND s.profile = 'solar'
-            WHERE a.profile = 'solar' AND (%s::text[] IS NULL OR a.asset_id = ANY(%s::text[]))
-            """,
-            (self.allocation_max_age, wanted, wanted),
-        )
-        assets = [
-            (row["asset_id"], Decimal(str(row["power"])))
-            for row in await cursor.fetchall()
-        ]
-        allocations, _ = allocate(instruction["target_reduction_kw"], assets)
+        if self.allocation_mode == "ranking":
+            allocations = await self._allocate_ranked(cursor, instruction, wanted)
+        else:
+            await cursor.execute(
+                """
+                SELECT a.asset_id,
+                    CASE WHEN s.event_time >= now() - make_interval(secs => %s)
+                         THEN s.primary_value ELSE 0 END AS power
+                FROM jammy.assets AS a
+                LEFT JOIN jammy.latest_state AS s ON s.routing_key = a.asset_id AND s.profile = 'solar'
+                WHERE a.profile = 'solar' AND (%s::text[] IS NULL OR a.asset_id = ANY(%s::text[]))
+                """,
+                (self.allocation_max_age, wanted, wanted),
+            )
+            assets = [
+                (row["asset_id"], Decimal(str(row["power"])))
+                for row in await cursor.fetchall()
+            ]
+            allocations, _ = allocate(instruction["target_reduction_kw"], assets)
         await cursor.executemany(
             """
             INSERT INTO jammy.commands
@@ -246,6 +333,33 @@ class Dispatcher:
                 if reduction > 0
             ],
         )
+
+    async def _allocate_ranked(self, cursor, instruction, wanted):
+        rows = await refresh_ranking(
+            cursor,
+            state_max_age=self.allocation_max_age,
+            abnormal_lookback=self.abnormal_lookback,
+        )
+        selected = set(wanted) if wanted is not None else None
+        ranked, exclusions = [], []
+        for row in rows:
+            asset = row["asset_id"]
+            if selected is not None and asset not in selected:
+                continue
+            if row["abnormal"]:
+                exclusions.append((instruction["instruction_id"], asset, row["abnormal"]))
+            else:
+                ranked.append((asset, Decimal(str(row["power"]))))
+        await cursor.executemany(
+            """
+            INSERT INTO jammy.allocation_exclusions (instruction_id, asset_id, reasons)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (instruction_id, asset_id) DO NOTHING
+            """,
+            exclusions,
+        )
+        allocations, _ = allocate_ranked(instruction["target_reduction_kw"], ranked)
+        return allocations
 
     async def _send(self, instruction, command, generation, epoch) -> bool:
         lease = await self.active_lease()

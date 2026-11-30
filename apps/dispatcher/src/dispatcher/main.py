@@ -97,6 +97,10 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     allocation_age = env_duration(
         "ALLOCATION_STATE_MAX_AGE", "120s", units_hint="such as 120s"
     )
+    allocation_mode = env("ALLOCATION_MODE", "proportional")
+    if allocation_mode not in {"proportional", "ranking"}:
+        raise ConfigError("ALLOCATION_MODE must be proportional or ranking")
+    abnormal_lookback = env_duration("RANKING_ABNORMAL_LOOKBACK", "15m")
     tolerance = _tolerance()
     lease = Lease.from_env()
     liveness_seconds = (
@@ -148,6 +152,8 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
                 lease,
                 command_timeout=timeout,
                 allocation_max_age=allocation_age,
+                allocation_mode=allocation_mode,
+                abnormal_lookback=abnormal_lookback,
                 meter=meter,
                 site_id=cfg.site_id,
             )
@@ -182,6 +188,8 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
                                 lease_active = (await dispatcher.active_lease()).active
                                 if lease_active:
                                     await dispatcher.expire()
+                                    if allocation_mode == "ranking":
+                                        await dispatcher.refresh_ranking()
                                     async with leader.transaction() as conn:
                                         await check_compliance(
                                             conn,

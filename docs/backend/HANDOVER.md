@@ -84,6 +84,7 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 | 구분 | Secret 키 이름 |
 | --- | --- |
 | 필수 | `DATABASE_URL`, `HMAC_KEYS` |
+| 운영자 대시보드를 활성화할 때 | `DASHBOARD_USERS`, `DASHBOARD_HMAC_SECRET`. 기존 `HMAC_KEYS`에 `"dashboard"` 항목 추가. |
 | AWS 자격 증명을 Secret으로 주입할 때 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
 
 `HMAC_KEYS`에는 키 ID를 비밀값에 매핑한 JSON을 넣는다. 차트가 이 값을 키 파일로 마운트하므로 아래 예시의 비밀값을 설치 환경에 맞게 바꾼다. [환경 변수 계약](../../contracts/ENV.md#instruction-api)
@@ -91,6 +92,8 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 ```json
 {"k1":"replace-with-your-hmac-secret"}
 ```
+
+`DASHBOARD_USERS`에는 Basic 인증 사용자명과 비밀번호를 매핑한 JSON을 넣는다. 대시보드 전용 서명 비밀값을 `DASHBOARD_HMAC_SECRET`에 넣고, 기존 `HMAC_KEYS`에 같은 값으로 `"dashboard"` 항목을 추가한다. 기존 설치에서 키 맵을 바꾸면 instruction-api Deployment를 재시작해 새 키를 읽게 한다. 대시보드 Pod에는 대시보드 전용 키 두 개를 읽기 전용 파일로 마운트한다.
 
 차트는 기본 ServiceAccount 토큰 자동 마운트를 끈다. 자격 증명을 검증하지 않는 로컬 S3와 DynamoDB Local에서도 SDK가 요청에 서명할 수 있도록 Secret의 `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`에 비어 있지 않은 더미 값을 넣는다. 인증을 설정한 로컬 S3에는 해당 서버의 자격 증명을 사용한다. NATS 인증이 필요하면 `NATS_CREDS` 키를 담은 Secret을 별도로 만들고 `global.nats.existingSecret`에 지정한다. 비공개 GHCR 이미지를 사용하면 `global.imagePullSecrets`가 참조하는 `kubernetes.io/dockerconfigjson` Secret도 같은 namespace에 준비한다. [기본 values](../../deploy/helm/jammy-platform/values.yaml) · [차트 Secret 참조](../../deploy/helm/jammy-platform/templates/_helpers.tpl)
 
@@ -105,6 +108,9 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 | `global.siteId` | 거점별 고유 ID. 두 프로필에는 거점 A의 ID가 지정돼 있으므로 거점 B에서는 덮어쓴다. |
 | `global.pipelineMode` | mvp는 `direct-db`, split은 `jetstream`. 선택한 프로필이 설정한다. |
 | `dispatcher.env.LEASE_MODE` | 단일 거점 mvp는 `disabled`, 거점 간 인수를 구성하는 split은 `dynamodb` |
+| `dispatcher.env.ALLOCATION_MODE` | 기본값은 `proportional`이다. 순번표를 갱신하고 순번대로 배분하려면 `ranking`을 지정한다. |
+| `dispatcher.env.RANKING_ABNORMAL_LOOKBACK` | 순번표 이상 판정에 쓰는 조회 기간. 기본값은 `15m`이다. |
+| `operator-dashboard.enabled` | 기본값은 `false`다. 활성화하려면 instruction-api도 활성화하고 2절의 Secret을 준비한다. |
 | `dispatcher.env.LEASE_TABLE`, `dispatcher.env.LEASE_AUTO_ACQUIRE` | DynamoDB 모드에서 공용 lease table을 지정한다. 자동 획득은 A에 `"true"`, B에 `"false"`를 설정한다. |
 | `dispatcher.env.SQS_QUEUE_URL` | SQS 수집을 사용할 때 원본 큐 URL을 지정한다. 생략하거나 빈 문자열이면 SQS 수집을 끈다. |
 | `dispatcher.env.DYNAMODB_ENDPOINT`, `dispatcher.env.SQS_ENDPOINT` | DynamoDB Local, ElasticMQ, LocalStack 등을 사용할 때 각 서비스의 Pod 접근 주소를 지정한다. 관리형 AWS 서비스는 기본 SDK endpoint를 사용한다. SDK 리전은 `dispatcher.env.AWS_DEFAULT_REGION`으로 지정한다. [dispatcher 환경 변수 계약](../../contracts/ENV.md#dispatcher) |
@@ -118,8 +124,8 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 
 | 프로필 | 서비스 | `nodeSelector` | `tolerations` |
 | --- | --- | --- | --- |
-| mvp | instruction-api, dispatcher, ingest a1, processor, archiver, portal-publisher, plantsim, migrate | `role=main` | 기본 목록 비어 있음 |
-| split | instruction-api, dispatcher, migrate | `role=control` | `role=control:NoSchedule` |
+| mvp | instruction-api, operator-dashboard, dispatcher, ingest a1, processor, archiver, portal-publisher, plantsim, migrate | `role=main` | 기본 목록 비어 있음 |
+| split | instruction-api, operator-dashboard, dispatcher, migrate | `role=control` | `role=control:NoSchedule` |
 | split | ingest a1, a2 | `role=ingest` + 해당 `jammy.io/ingest-instance=a1\|a2` | 기본 목록 비어 있음 |
 | split | processor, archiver, portal-publisher, plantsim | `role=ingest` | 기본 목록 비어 있음 |
 
@@ -173,8 +179,31 @@ Helm은 `jammy-platform-migrate`를 `pre-install` 및 `pre-upgrade` hook으로 �
 ## 6. 포트, probe, 자원
 
 - 장기 실행 서비스의 컨테이너는 admin TCP 9090에서 `/livez`, `/readyz`, `/metrics`를 제공한다. 차트는 `/livez`를 liveness probe, `/readyz`를 readiness probe로 사용한다. Alloy의 Pod scrape용 annotation도 설정한다. 성공하면 종료하는 migrate Job에는 포트와 HTTP probe가 없다.
-- API TCP 8080은 instruction-api, ingest, plantsim에서 사용한다. 기본 Service는 ClusterIP다. 클러스터 외부에서 `instruction-api`나 ingest를 호출해야 하는 사이트는 해당 서비스(`instruction-api.service` 또는 ingest 인스턴스의 `service`)의 `type`을 `NodePort`로 설정할 수 있다. 이 경우 9090 probe와 scrape는 Pod 포트를 사용한다. [포트·probe 템플릿](../../deploy/helm/jammy-platform/templates/_helpers.tpl) · [Service 템플릿](../../deploy/helm/jammy-platform/templates/service.yaml)
+- API TCP 8080은 instruction-api, operator-dashboard, ingest, plantsim에서 사용한다. 기본 Service는 ClusterIP다. 클러스터 외부에서 `instruction-api`나 ingest를 호출해야 하는 사이트는 해당 서비스(`instruction-api.service` 또는 ingest 인스턴스의 `service`)의 `type`을 `NodePort`로 설정할 수 있다. 이 경우 9090 probe와 scrape는 Pod 포트를 사용한다. [포트·probe 템플릿](../../deploy/helm/jammy-platform/templates/_helpers.tpl) · [Service 템플릿](../../deploy/helm/jammy-platform/templates/service.yaml)
 - CPU·메모리 요청과 한도는 [values.yaml](../../deploy/helm/jammy-platform/values.yaml)의 서비스별 `resources.requests`와 `resources.limits`를 확인한다. 사이트에서 덮어쓰는 경우 노드의 할당 가능 자원과 replica 수를 확인한다.
+
+### 운영자 대시보드
+
+대시보드 Service는 ClusterIP만 허용한다. `jammy-exp`에 `jammy-platform`으로 설치한 경우 아래 명령을 실행한 뒤 `http://127.0.0.1:8080`에 접속해 `DASHBOARD_USERS`의 계정으로 로그인한다.
+
+```sh
+kubectl -n jammy-exp port-forward svc/jammy-platform-operator-dashboard 8080:8080
+```
+
+`ranking` 모드에서 같은 감축 지시의 라운드 기준 시각은 첫 ACK다. dispatcher는 정상 발전소를 미감축 자산, 오래된 라운드 순으로 배치한다. 동률은 지시 ID, ACK된 누적 지시 kW, 발전소 ID 순으로 해소한다. 배분은 순번대로 현재 출력을 채우고 마지막 발전소에는 남은 목표량만 할당한다. plantsim이 명령 수신 후 계측값을 바꾸지 않는 실행에서 관측 감축량은 fixture 데이터로 해석한다.
+
+로컬에서 실행하려면 migration까지 적용한 PostgreSQL과 instruction-api를 준비한다. instruction-api의 `HMAC_KEYS_FILE`에서 `dashboard`에 할당한 값을 별도 파일에 저장한다. 로컬 Compose의 기본 키 ID는 `key-a`이므로, 대시보드와 함께 쓸 instruction-api에는 `dashboard` 항목도 준비한다.
+
+```sh
+SITE_ID=jammy-a \
+  DATABASE_URL='postgres://jammy:jammy@127.0.0.1:5432/jammy?sslmode=disable' \
+  INSTRUCTION_API_URL=http://127.0.0.1:18080 \
+  DASHBOARD_USERS_FILE=/path/to/users.json \
+  DASHBOARD_HMAC_SECRET_FILE=/path/to/dashboard-secret \
+  uv run --package operator-dashboard python -m operator_dashboard.main
+```
+
+대시보드의 PostgreSQL 연결은 읽기 전용으로 시작한다. `ALLOCATION_STATE_MAX_AGE`를 설정하면 현재 출력 조회의 최신성 기준을 바꿀 수 있다. 기본값은 `120s`다. 서비스 테스트는 저장소 루트에서 `uv run --package operator-dashboard pytest apps/operator-dashboard -q`로 실행한다.
 
 ## 7. 설치 확인
 
