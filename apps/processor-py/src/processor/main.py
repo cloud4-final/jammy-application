@@ -132,15 +132,7 @@ class ProcessorConfig:
             streams = tuple(
                 parse_list("NATS_STREAMS", env("NATS_STREAMS", required=True), unique=True)
             )
-        try:
-            past_seconds = env_duration("GATE_MAX_PAST", "24h")
-        except ConfigError:
-            raise
-        except ValueError:
-            raise ConfigError("invalid GATE_MAX_PAST") from None
-        if past_seconds > MAX_DURATION_SECONDS:
-            raise ConfigError(f"GATE_MAX_PAST must be at most {MAX_DURATION_SECONDS}s")
-        past = timedelta(seconds=past_seconds)
+        past = timedelta(seconds=env_duration("GATE_MAX_PAST", "24h"))
         ratio = env_ratio("ANOMALY_DROP_RATIO", "0.5", float)
         db.worker_pool_limits(1, 0)
         return cls(
