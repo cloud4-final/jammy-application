@@ -32,6 +32,18 @@ instruction-api:
   tolerations: []
   env: {}
 
+operator-dashboard:
+  enabled: false
+  replicas: 1
+  service:
+    type: ClusterIP
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
+  nodeSelector: {}
+  tolerations: []
+  env: {}
+
 dispatcher:
   enabled: true
   replicas: 1

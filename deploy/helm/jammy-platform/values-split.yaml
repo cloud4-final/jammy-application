@@ -6,6 +6,10 @@ instruction-api:
   nodeSelector: {role: control}
   tolerations:
     - {key: role, operator: Equal, value: control, effect: NoSchedule}
+operator-dashboard:
+  nodeSelector: {role: control}
+  tolerations:
+    - {key: role, operator: Equal, value: control, effect: NoSchedule}
 dispatcher:
   replicas: 2
   nodeSelector: {role: control}

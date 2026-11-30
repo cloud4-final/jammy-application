@@ -4,6 +4,8 @@ global:
 
 instruction-api:
   nodeSelector: {role: main}
+operator-dashboard:
+  nodeSelector: {role: main}
 dispatcher:
   nodeSelector: {role: main}
 ingest:

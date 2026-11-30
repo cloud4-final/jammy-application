@@ -21,12 +21,34 @@ Provide an overlay outside version control, for example `/path/to/site-values.ya
 | `global.nats.url` | NATS endpoint for JetStream mode. Set `global.nats.existingSecret` with key `NATS_CREDS` when credentials are required. |
 | `dispatcher.env.PLANT_GATEWAY_URL` | Plant gateway base URL. Enable `plantsim` and point the gateway URL at its Service for a simulator deployment. |
 | `dispatcher.env.LEASE_MODE` | Choose `disabled` or `dynamodb`. DynamoDB mode also requires `LEASE_TABLE` and `LEASE_AUTO_ACQUIRE`. |
+| `dispatcher.env.ALLOCATION_MODE` | Defaults to `proportional`. Set `ranking` to compute the curtailment ranking and allocate in rank order. |
+| `operator-dashboard.enabled` | Defaults to `false`. Enable it with `instruction-api.enabled: true`. |
 | `global.otlpEndpoint` | Optional OTLP exporter endpoint. |
 | `global.monitoringNamespace` | Namespace where Alloy runs. Defaults to `monitoring`. |
 
 Create the namespace and prepare the Secret before installation. The Secret uses `DATABASE_URL` for database users, `HMAC_KEYS` for the instruction API key map, and `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` when supplying AWS credentials through the chart. AWS keys may be omitted when the SDK obtains credentials through another provider. Prepare the `ghcr-pull` dockerconfigjson Secret in the same namespace for private image pulls.
 
 The chart supplies the mode, stream names, probe ports, and standard Secret references. Use each service's `env` map for settings in [ENV.md](../../../contracts/ENV.md), and its `resources` map to size each workload for the site. Default Services are ClusterIP. To expose `instruction-api` or an ingest instance externally, set its `service.type` to `NodePort` and optionally set `service.nodePort`. Admin probes and Alloy scrapes use pod port 9090. The ingress NetworkPolicy allows API port 8080 and allows pods in `global.monitoringNamespace` to reach admin port 9090.
+
+## Operator dashboard
+
+Before enabling the dashboard, add these keys to the Secret named by `global.existingSecret`.
+
+| Secret key | Value |
+| --- | --- |
+| `DASHBOARD_USERS` | JSON object mapping Basic auth usernames to passwords. |
+| `DASHBOARD_HMAC_SECRET` | Dedicated signing secret for the dashboard. |
+| `HMAC_KEYS` | Existing instruction API key map. Preserve its entries and add `"dashboard"` with the same value as `DASHBOARD_HMAC_SECRET`. |
+
+The dashboard receives the two dashboard keys as read-only files. The instruction API reads the key map at startup, so restart its Deployment after changing the key map on an existing installation.
+
+Use the ClusterIP Service with a local port-forward. The example uses release `jammy-platform` in namespace `jammy-exp`.
+
+```sh
+kubectl -n jammy-exp port-forward svc/jammy-platform-operator-dashboard 8080:8080
+```
+
+Open `http://127.0.0.1:8080` and sign in with an account from `DASHBOARD_USERS`. The ranking view is populated by a dispatcher running in `ranking` mode. When plantsim leaves telemetry unchanged after a command, treat the displayed observed reduction as fixture data.
 
 ## Install or render
 

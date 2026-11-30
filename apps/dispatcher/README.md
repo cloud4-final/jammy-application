@@ -28,5 +28,35 @@ The lease holder receives and deletes messages on standard and FIFO SQS queues.
 It records an instruction whose validity window has already ended as expired
 and deletes the message after the database commit.
 
+## Allocation modes
+
+`ALLOCATION_MODE` defaults to `proportional`. Setting `ALLOCATION_MODE=ranking`
+enables curtailment ranking refresh and rank-order allocation without changing
+`proportional` mode behavior or adding ranking queries when proportional mode is active.
+
+In `ranking` mode:
+- Solar assets (`profile = 'solar'`) are marked abnormal in `jammy.curtailment_ranking`
+  for `no_telemetry` (missing, older than `ALLOCATION_STATE_MAX_AGE`, or more than
+  `300s` in the future), `over_capacity` (solar incident within
+  `RANKING_ABNORMAL_LOOKBACK`), `drop` (solar incident within
+  `RANKING_ABNORMAL_LOOKBACK` not overlapping `[greatest(valid_from, sent_at), valid_until)`
+  of an `acked` command), or `command_failed` (latest command with `sent_at IS NOT NULL`
+  within `RANKING_ABNORMAL_LOOKBACK` ended in `timeout` or `error`).
+- Normal assets are ranked `1..N` with uncurtailed plants first, then by earliest
+  first-`acked` timestamp of the plant's latest curtailed instruction (`round_at`),
+  breaking ties by `instruction_id`, cumulative `acked` `reduction_kw`, and
+  `asset_id COLLATE "C"`. Abnormal assets have `rank_order = NULL` and are recorded
+  in `jammy.allocation_exclusions` when within an instruction's scope.
+- New `accepted` instructions are not claimed while an earlier `dispatched` or
+  `partially_dispatched` instruction still has `valid_until > now()`. Normal assets
+  are curtailed in rank order up to each plant's current output until
+  `target_reduction_kw` is met. Ranking writes and claims run inside a `1s`
+  `statement_timeout` transaction that re-checks leader generation, lease epoch,
+  and lease freshness before commit.
+
+See [the design plan §4](../../docs/plans/2026-11-30-ranking-and-operator-dashboard.md#4-순번표-규칙)
+and [the review rulings](../../docs/plans/2026-11-30-ranking-and-operator-dashboard-rulings.md)
+for the full specification.
+
 Run the tests with `uv run --package dispatcher pytest apps/dispatcher -q`.
 They use Docker for PostgreSQL, DynamoDB Local, and ElasticMQ.

@@ -180,6 +180,7 @@ py-test:
 	for entry in \
 		"jammy-common:libs/py" \
 		"instruction-api:apps/instruction-api" \
+		"operator-dashboard:apps/operator-dashboard" \
 		"dispatcher:apps/dispatcher" \
 		"portal-publisher:apps/portal-publisher" \
 		"ingest-py:apps/ingest-py" \

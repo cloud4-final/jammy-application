@@ -37,6 +37,7 @@ jobs:
           services=$(
             for spec in \
               instruction-api:apps/instruction-api/Dockerfile \
+              operator-dashboard:apps/operator-dashboard/Dockerfile \
               dispatcher:apps/dispatcher/Dockerfile \
               portal-publisher:apps/portal-publisher/Dockerfile \
               ingest-go:apps/ingest-go/Dockerfile \
@@ -93,6 +94,7 @@ jobs:
               - '.dockerignore'
               - '.github/workflows/backend.yml'
             instruction-api: 'apps/instruction-api/**'
+            operator-dashboard: 'apps/operator-dashboard/**'
             dispatcher: 'apps/dispatcher/**'
             portal-publisher: 'apps/portal-publisher/**'
             ingest-go: 'apps/ingest-go/**'
@@ -150,6 +152,7 @@ jobs:
         include:
           - {package: jammy-common, dir: libs/py}
           - {package: instruction-api, dir: apps/instruction-api}
+          - {package: operator-dashboard, dir: apps/operator-dashboard}
           - {package: dispatcher, dir: apps/dispatcher}
           - {package: portal-publisher, dir: apps/portal-publisher}
           - {package: ingest-py, dir: apps/ingest-py}
@@ -193,7 +196,7 @@ jobs:
             paths+=(scripts)
           fi
           lock_flag=--locked
-          for member_dir in libs/py apps/instruction-api apps/dispatcher apps/portal-publisher apps/ingest-py apps/processor-py apps/archiver-py tests/e2e; do
+          for member_dir in libs/py apps/instruction-api apps/operator-dashboard apps/dispatcher apps/portal-publisher apps/ingest-py apps/processor-py apps/archiver-py tests/e2e; do
             if [[ ! -f "$member_dir/pyproject.toml" ]]; then
               lock_flag=--frozen
               break
@@ -383,7 +386,7 @@ jobs:
               timeout 30s docker run --name jammy-smoke --network none "$image" -version
               exit 0
               ;;
-            instruction-api|dispatcher|portal-publisher|ingest-go|ingest-py|processor-go|processor-py|archiver-go|archiver-py)
+            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|ingest-py|processor-go|processor-py|archiver-go|archiver-py)
               ;;
             *) echo "Smoke test missing for $SERVICE" >&2; exit 1 ;;
           esac

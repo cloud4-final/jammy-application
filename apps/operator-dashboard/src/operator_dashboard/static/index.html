@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jammy 운영자 대시보드</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="#/" class="brand">Jammy <span>운영자 대시보드</span></a>
+  </header>
+  <main>
+    <aside class="notice">plantsim이 계측값에 영향을 주지 않는 환경에서는 관측 감축량에 테스트용 예시 데이터가 표시됩니다.</aside>
+    <div id="actions">
+      <button id="open-draft" type="button">감축 지시 입력</button>
+      <form id="instruction-form" class="panel" hidden>
+        <h2>감축 지시 입력</h2>
+        <p>지시 ID <code id="draft-id"></code></p>
+        <div class="fields">
+          <label>목표 감축량 (kW)
+            <input name="target" inputmode="decimal" pattern="(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?" required>
+          </label>
+          <label>시작 (현지 시각) <input type="datetime-local" name="start" required></label>
+          <label>종료 (현지 시각) <input type="datetime-local" name="end" required></label>
+          <label>대상 발전소 ID (선택, 쉼표 구분) <input name="routing"></label>
+        </div>
+        <div class="form-actions">
+          <button type="submit">지시 전송</button>
+          <button type="button" id="close-draft" class="secondary">닫기</button>
+        </div>
+        <p id="submit-result" role="status"></p>
+      </form>
+    </div>
+    <p id="load-status" role="status"></p>
+    <div id="view"></div>
+  </main>
+  <template id="chart-template">
+    <svg viewBox="0 0 720 200" role="img" aria-label="분 단위 발전소 출력 그래프">
+      <path class="chart-axis" d="M52 12 V164 H700"></path>
+      <text class="chart-max" x="46" y="18" text-anchor="end"></text>
+      <text x="46" y="165" text-anchor="end">0</text>
+      <text class="chart-start" x="52" y="190"></text>
+      <text class="chart-end" x="700" y="190" text-anchor="end"></text>
+    </svg>
+  </template>
+</body>
+</html>

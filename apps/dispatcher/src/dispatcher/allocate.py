@@ -1,4 +1,4 @@
-"""Proportional allocation in integer milli-kilowatts."""
+"""Allocate in integer milli-kilowatts."""
 
 from decimal import Decimal
 
@@ -26,3 +26,16 @@ def allocate(
         asset: Decimal(base + (asset in extra)).scaleb(-3)
         for asset, (base, _) in shares.items()
     }, "dispatched"
+
+
+def allocate_ranked(
+    target_kw: Decimal,
+    ranked: list[tuple[str, Decimal]],
+) -> tuple[dict[str, Decimal], str]:
+    remaining = int(target_kw * 1000)
+    allocations = {}
+    for asset, power in ranked:
+        take = min(int(max(power, 0) * 1000), remaining)
+        allocations[asset] = Decimal(take).scaleb(-3)
+        remaining -= take
+    return allocations, "partially_dispatched" if remaining else "dispatched"
