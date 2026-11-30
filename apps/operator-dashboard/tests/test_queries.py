@@ -94,7 +94,7 @@ def seed(conn):
         cursor.executemany(
             """INSERT INTO jammy.summary_1m (profile, routing_key, minute, count, sum, min, max)
                VALUES ('solar', 'met', %s, 2, 21, 10, 11)""",
-            [(NOW - timedelta(minutes=minutes),) for minutes in (59, 46, 42, 10)],
+            [(NOW - timedelta(minutes=minutes),) for minutes in (57, 46, 42, 10)],
         )
         cursor.execute(
             """INSERT INTO jammy.incidents
