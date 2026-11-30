@@ -251,6 +251,7 @@ kW 값은 instruction-api와 같이 소수 셋째 자리 문자열이다. 시간
 | 조건 | 코드 | 화면 문구 |
 | --- | --- | --- |
 | `allocation_exclusions` 행 존재 | `excluded` + `reasons` | 보류: 이상 상태로 제외 (사유 목록) |
+| 지시 `accepted` (대상 발전소) | `awaiting_allocation` | 보류: 배분 대기 |
 | command 없음, `allocation_mode = 'ranking'` | `not_reached` | 보류: 순번 도달 전에 목표 충족 |
 | command 없음, 그 외 | `no_allocation` | 배분 없음(출력 0 또는 대상 아님) |
 | command `pending` | `pending` | 보류: 전송 대기 |
@@ -421,7 +422,7 @@ kW 값은 instruction-api와 같이 소수 셋째 자리 문자열이다. 시간
   - 정적 파일에 `http://`, `https://` 외부 URL이 없다. `innerHTML`이 없다.
   - 설치된 package에 정적 파일이 포함된다(`importlib.resources.files("operator_dashboard") / "static" / "index.html"` 존재).
 - 구현: 6.5 화면.
-- 검증: pytest, 그리고 로컬 수동 확인. Postgres와 instruction-api가 필요하므로 `make up-mvp APPS=1`로 스택을 올린 뒤 대시보드를 `uv run --package operator-dashboard python -m operator_dashboard.main`으로 실행한다(`DATABASE_URL`, `INSTRUCTION_API_URL=http://127.0.0.1:18080`, instruction-api 키 파일에 `dashboard` 항목을 추가하고 같은 비밀값을 `DASHBOARD_HMAC_SECRET`로 지정). 브라우저에서 화면 세 개와 지시 입력을 확인한다.
+- 검증: pytest, 그리고 로컬 수동 확인. Postgres와 instruction-api가 필요하므로 `make up-mvp APPS=1`로 스택을 올린 뒤 대시보드를 `uv run --package operator-dashboard python -m operator_dashboard.main`으로 실행한다(`DATABASE_URL`, `INSTRUCTION_API_URL=http://127.0.0.1:18080`, instruction-api 키 파일에 `dashboard` 항목을 추가하고 같은 비밀값을 `DASHBOARD_HMAC_SECRET`로 지정한 뒤, `docker compose --project-directory deploy/compose --profile mvp up --detach --no-deps --force-recreate instruction-api`로 instruction-api를 재시작해 새 키를 읽게 한다). 브라우저에서 화면 세 개와 지시 입력을 확인한다.
 
 ### T9. 이미지와 CI
 

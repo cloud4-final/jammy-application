@@ -185,7 +185,7 @@ async def plant_detail(pool, asset_id, instruction_id, *, state_max_age, grace_s
         else:
             await cursor.execute(
                 """
-                SELECT i.instruction_id, i.allocation_mode, i.valid_from, i.valid_until, i.body,
+                SELECT i.instruction_id, i.status, i.allocation_mode, i.valid_from, i.valid_until, i.body,
                        c.status AS command_status, m.verdict, e.reasons,
                        date_trunc('minute', i.valid_from, 'UTC') AS start_minute,
                        date_trunc('minute', grace_end, 'UTC')
@@ -247,6 +247,8 @@ def allocation_reason(selected, asset_id):
         return {"code": "not_targeted"}
     if selected["reasons"]:
         return {"code": "excluded", "reasons": selected["reasons"]}
+    if selected["status"] == "accepted":
+        return {"code": "awaiting_allocation"}
     status = selected["command_status"]
     if status is None:
         return {"code": "not_reached" if selected["allocation_mode"] == "ranking" else "no_allocation"}

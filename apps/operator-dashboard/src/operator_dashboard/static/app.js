@@ -21,7 +21,8 @@ const abnormal = {
 };
 const reasons = {
   excluded: "보류 · 이상 상태로 제외", not_reached: "보류 · 순번 도달 전에 목표 충족",
-  no_allocation: "배분 없음 (출력 0 또는 대상 아님)", not_targeted: "지시 대상 아님", pending: "보류 · 전송 대기",
+  no_allocation: "배분 없음 (출력 0 또는 대상 아님)", not_targeted: "지시 대상 아님",
+  awaiting_allocation: "보류 · 배분 대기", pending: "보류 · 전송 대기",
   stale_epoch: "미이행 · lease epoch 만료로 거부", timeout: "미이행 · 발전소 무응답",
   error: "미이행 · 발전소 오류", not_met: "미이행 · 관측 감축량 부족",
   no_data: "미이행 · 계측 없음", awaiting_compliance: "ACK 완료, 판정 대기", met: "이행",

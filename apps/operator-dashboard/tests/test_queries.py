@@ -126,6 +126,28 @@ def test_plant_outside_routing_keys_is_not_targeted(dsn, monkeypatch):
             conn.execute("DELETE FROM jammy.instructions WHERE instruction_id = 'targeted'")
 
 
+def test_targeted_plant_of_accepted_instruction_awaits_allocation(dsn, monkeypatch):
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            """INSERT INTO jammy.instructions
+               (instruction_id, body, body_sha256, target_reduction_kw, valid_from,
+                valid_until, status, source, received_at)
+               VALUES ('waiting', %s, 'hash', 1, %s, %s, 'accepted', 'https', %s)""",
+            (b'{"routing_keys":["met"]}', START, END, NOW - timedelta(days=3)),
+        )
+
+    async def exercise(client, pool):
+        for asset, reason in (("met", "awaiting_allocation"), ("no_command", "not_targeted")):
+            response = await client.get(f"/api/plants/{asset}", params={"instruction_id": "waiting"})
+            assert response.json()["reason"] == {"code": reason}
+
+    try:
+        with_app(dsn, monkeypatch, exercise)
+    finally:
+        with psycopg.connect(dsn) as conn:
+            conn.execute("DELETE FROM jammy.instructions WHERE instruction_id = 'waiting'")
+
+
 def with_app(dsn, monkeypatch, callback, *, grace_seconds=120):
     monkeypatch.setenv("SITE_ID", "test")
     monkeypatch.setenv("DATABASE_URL", dsn)
