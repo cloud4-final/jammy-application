@@ -11,6 +11,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/state"
 	"github.com/cloud4-final/jammy-application/libs/go/codec"
 	"github.com/cloud4-final/jammy-application/libs/go/gate"
+	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -73,8 +74,11 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, rec
 	}
 	duplicates, err := store.Commit(ctx, batches)
 	if err != nil {
-		for _, message := range valid {
-			_ = message.NakWithDelay(nakDelay)
+		// Leave fenced deliveries pending for redelivery after AckWait.
+		if !errors.Is(err, leasefence.ErrFenced) {
+			for _, message := range valid {
+				_ = message.NakWithDelay(nakDelay)
+			}
 		}
 		return nil, time.Time{}, processError{len(valid) + rejectedCount, err}
 	}

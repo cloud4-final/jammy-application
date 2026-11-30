@@ -239,15 +239,19 @@ aws dynamodb get-item --endpoint-url "$dynamodb_endpoint" --region "$aws_region"
 
 ## 8. 거점 B 수동 인수
 
-1. B의 사이트 values에 고유한 `global.siteId`, `dispatcher.env.LEASE_MODE: dynamodb`, `dispatcher.env.LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 두 거점이 같은 lease table을 보는지 확인한다. B의 dispatcher가 사용할 쓰기 가능한 DB와 SQS 큐를 준비하고 B의 Pod가 Ready인지 확인한다. DB를 승격하는 구성이라면 사이트의 DB 전환 절차로 기존 writer 차단과 승격을 먼저 완료한다.
-2. A의 dispatcher가 명령 전송, SQS 수거, lease 갱신을 재개할 수 없도록 차단한다. 기존 lease가 만료된 뒤 B 클러스터 context에서 아래 명령을 실행한다. 유효한 lease가 남아 있으면 조건부 갱신이 실패하므로 A 차단 상태와 만료 여부를 재확인한다.
+1. B의 사이트 values에 고유한 `global.siteId`, `dispatcher.env.LEASE_MODE: dynamodb`, `dispatcher.env.LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 두 거점이 같은 lease table을 보는지 확인하고 B의 DB와 SQS 큐를 준비한다.
+2. A의 기존 DB writer를 차단하고 A의 dispatcher가 명령 전송, SQS 수거, lease 갱신을 재개할 수 없도록 한다. 기존 lease가 만료된 뒤 B 클러스터 context에서 아래 명령을 실행한다. 유효한 lease가 남아 있으면 조건부 갱신이 실패하므로 A 차단 상태와 만료 여부를 재확인한다.
 
    ```sh
    kubectl -n jammy exec deployment/jammy-platform-dispatcher -c dispatcher -- \
      /workspace/.venv/bin/python -m dispatcher.cli lease takeover --confirm
    ```
 
-3. 명령이 출력한 새 epoch를 기록한다. 7절의 lease 조회로 `holder`가 B의 `global.siteId`인지 확인한다. B의 dispatcher 중 DB leader에서 `jammy_dispatcher_is_leader`와 `jammy_dispatcher_lease_active`가 각각 1인지 확인한 뒤 명령 전송과 SQS 처리를 확인한다. [dispatcher metric 계약](../../contracts/METRICS.md)
+3. 명령이 출력한 새 epoch를 기록한다. 7절의 lease 조회로 `holder`가 B의 `global.siteId`인지 확인한 뒤 B의 DB를 승격한다. B의 Pod가 Ready인지 확인하고, dispatcher의 DB leader에서 `jammy_dispatcher_is_leader`와 `jammy_dispatcher_lease_active`가 각각 1인지 확인한 뒤 명령 전송과 SQS 처리를 확인한다. [dispatcher metric 계약](../../contracts/METRICS.md)
+
+B에서 A로 복귀할 때도 같은 순서를 적용한다. B의 writer와 lease 갱신을 차단하고, A에서 `lease takeover --confirm`으로 lease를 인수한 뒤 A의 DB를 승격한다.
+
+JetStream의 `JS_MAX_AGE`는 버텨야 할 최장 장애 시간보다 길게 설정한다. `JS_MAX_BYTES`는 그 시간에 쌓일 데이터의 최대 용량보다 크게 잡아 복구 전에 backlog가 삭제되지 않도록 한다. [JetStream 환경변수 계약](../../contracts/ENV.md#ingest)
 
 ## 9. 롤백
 

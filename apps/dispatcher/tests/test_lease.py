@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import boto3
 import httpx
+import psycopg
 import pytest
 import test_dispatch
 from botocore.config import Config
@@ -156,6 +157,101 @@ def test_lease_no_auto_acquire_on_site_b(table):
         assert not (await lease.tick()).active
         assert await lease.takeover(confirm=True) == 5
         assert await lease.tick() == LeaseState(True, 5)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("auto_acquire", [False, True])
+def test_expired_own_lease_renews_without_changing_epoch(table, auto_acquire):
+    key = {"lease_id": "db-primary"}
+    now = int(time.time())
+    table.put_item(Item=key | {"holder": "site-a", "epoch": 4, "expires_at": now - 1})
+    lease = Lease(table, holder="site-a", auto_acquire=auto_acquire)
+
+    assert asyncio.run(lease.tick()) == LeaseState(True, 4)
+    renewed = table.get_item(Key=key, ConsistentRead=True)["Item"]
+    assert renewed["epoch"] == 4
+    assert renewed["expires_at"] > now
+    table.put_item(Item=renewed | {"expires_at": now - 1})
+    assert asyncio.run(lease.tick()) == LeaseState(True, 4)
+    assert table.get_item(Key=key, ConsistentRead=True)["Item"]["expires_at"] > now
+
+
+@pytest.mark.parametrize("auto_acquire", [False, True])
+@pytest.mark.parametrize("expires_in", [-1, 30])
+def test_tick_leaves_other_sites_lease_untouched(table, auto_acquire, expires_in):
+    key = {"lease_id": "db-primary"}
+    item = key | {"holder": "site-b", "epoch": 4, "expires_at": int(time.time()) + expires_in}
+    table.put_item(Item=item)
+    lease = Lease(table, holder="site-a", auto_acquire=auto_acquire)
+
+    assert asyncio.run(lease.tick()) == LeaseState(False, 4)
+    assert table.get_item(Key=key, ConsistentRead=True)["Item"] == item
+
+
+def test_takeover_between_read_and_renewal_rejects_stale_write(table, monkeypatch):
+    key = {"lease_id": "db-primary"}
+    table.put_item(Item=key | {"holder": "site-a", "epoch": 4, "expires_at": int(time.time()) - 1})
+    lease = Lease(table, holder="site-a", auto_acquire=False)
+    other = Lease(table, holder="site-b", auto_acquire=False)
+    update = table.update_item
+
+    def takeover_then_renew(**kwargs):
+        monkeypatch.setattr(table, "update_item", update)
+        assert asyncio.run(other.takeover(confirm=True)) == 5
+        return update(**kwargs)
+
+    monkeypatch.setattr(table, "update_item", takeover_then_renew)
+    assert asyncio.run(lease.tick()) == LeaseState(False, 4)
+    assert lease.renewal is None
+    item = table.get_item(Key=key, ConsistentRead=True)["Item"]
+    assert (item["holder"], item["epoch"]) == ("site-b", 5)
+
+
+def test_automatic_create_does_not_overwrite_item_created_after_read(table, monkeypatch):
+    key = {"lease_id": "db-primary"}
+    item = key | {"holder": "site-b", "epoch": 4, "expires_at": int(time.time()) - 1}
+    update = table.update_item
+
+    def create_then_update(**kwargs):
+        table.put_item(Item=item)
+        return update(**kwargs)
+
+    monkeypatch.setattr(table, "update_item", create_then_update)
+    lease = Lease(table, holder="site-a", auto_acquire=True)
+    assert asyncio.run(lease.tick()) == LeaseState(False, 0)
+    assert table.get_item(Key=key, ConsistentRead=True)["Item"] == item
+
+
+def test_dispatcher_restart_renews_expired_own_lease_and_publishes_unfenced(dsn, table):
+    key = {"lease_id": "db-primary"}
+    table.put_item(Item=key | {"holder": "site-a", "epoch": 4, "expires_at": int(time.time()) - 1})
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            """INSERT INTO jammy.site_lease_state (site_id, holder, epoch, fenced, renewed_at)
+               VALUES ('site-a', false, 4, true, now() - interval '1 minute')"""
+        )
+
+    async def exercise():
+        async with (
+            test_dispatch.dispatcher_process(
+                dsn, "http://127.0.0.1:1", test_dispatch.free_port(),
+                LEASE_MODE="dynamodb", LEASE_TABLE=table.name, LEASE_AUTO_ACQUIRE="false",
+                DYNAMODB_ENDPOINT=table.meta.client.meta.endpoint_url,
+                AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
+                AWS_DEFAULT_REGION="ap-northeast-2",
+            ) as process,
+            await psycopg.AsyncConnection.connect(dsn, autocommit=True) as conn,
+            asyncio.timeout(6),
+        ):
+            while True:
+                assert process.returncode is None
+                cursor = await conn.execute(
+                    "SELECT holder, epoch, fenced FROM jammy.site_lease_state WHERE site_id = 'site-a'"
+                )
+                if await cursor.fetchone() == (True, 4, False):
+                    break
+                await asyncio.sleep(0.05)
 
     asyncio.run(exercise())
 

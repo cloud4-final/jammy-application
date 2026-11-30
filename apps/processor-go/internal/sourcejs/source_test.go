@@ -16,6 +16,7 @@ import (
 
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate"
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/state"
+	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
@@ -384,12 +385,12 @@ type rawMessage struct {
 	nakDelay   time.Duration
 }
 
-func (m *rawMessage) Headers() nats.Header                 { return m.headers }
-func (m *rawMessage) Data() []byte                         { return m.data }
-func (m *rawMessage) Ack() error                           { m.acked = true; return nil }
-func (m *rawMessage) Term() error                          { m.terminated = true; return nil }
-func (m *rawMessage) Nak() error                           { m.naked = true; return nil }
-func (m *rawMessage) NakWithDelay(d time.Duration) error   { m.naked = true; m.nakDelay = d; return nil }
+func (m *rawMessage) Headers() nats.Header               { return m.headers }
+func (m *rawMessage) Data() []byte                       { return m.data }
+func (m *rawMessage) Ack() error                         { m.acked = true; return nil }
+func (m *rawMessage) Term() error                        { m.terminated = true; return nil }
+func (m *rawMessage) Nak() error                         { m.naked = true; return nil }
+func (m *rawMessage) NakWithDelay(d time.Duration) error { m.naked = true; m.nakDelay = d; return nil }
 
 type recordingStore struct {
 	batches []state.Batch
@@ -458,16 +459,29 @@ func TestProcessTerminatesBatchIdMismatchWithoutDB(t *testing.T) {
 	}
 }
 
-func TestProcessNaksWithBackoffOnTransientCommitError(t *testing.T) {
+func TestProcessDeliveryAfterCommitError(t *testing.T) {
 	body, err := proto.Marshal(&pb.EventBatch{BatchId: "b1", Events: []*pb.Event{{Profile: "synth-small", RoutingKey: "a"}}})
 	must(t, err)
 	msg := &rawMessage{
 		headers: nats.Header{"Content-Type": {"application/x-protobuf"}, "Nats-Msg-Id": {"b1"}, "Jammy-Received-At-Ms": {"100"}},
 		data:    body,
 	}
-	store := &recordingStore{err: errors.New("db unavailable")}
-	_, _, err = Process(t.Context(), store, []jetstream.Msg{msg}, func() { t.Fatal("unexpected poison") })
-	if FailedCount(err) != 1 || !msg.naked || msg.nakDelay != time.Second || msg.terminated || msg.acked {
-		t.Fatalf("err=%v failed=%d naked=%v delay=%v term=%v ack=%v", err, FailedCount(err), msg.naked, msg.nakDelay, msg.terminated, msg.acked)
+	for _, tc := range []struct {
+		name    string
+		err     error
+		wantNak bool
+	}{
+		{"transient database error", errors.New("db unavailable"), true},
+		{"fence closes after fetch", leasefence.ErrFenced, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := *msg
+			store := &recordingStore{err: tc.err}
+			_, _, err := Process(t.Context(), store, []jetstream.Msg{&msg}, func() { t.Fatal("unexpected poison") })
+			if !errors.Is(err, tc.err) || FailedCount(err) != 1 || msg.naked != tc.wantNak ||
+				(tc.wantNak && msg.nakDelay != time.Second) || msg.terminated || msg.acked {
+				t.Fatalf("err=%v failed=%d naked=%v delay=%v term=%v ack=%v", err, FailedCount(err), msg.naked, msg.nakDelay, msg.terminated, msg.acked)
+			}
+		})
 	}
 }
