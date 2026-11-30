@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -130,7 +128,7 @@ func load() (settings, error) {
 		if natsURL == "" {
 			return cfg, errors.New("NATS_URL is required")
 		}
-		if err := validateNATSURL(natsURL); err != nil {
+		if err := natsx.ValidateURL(natsURL); err != nil {
 			return cfg, err
 		}
 		streams, err := config.Lookup("NATS_STREAMS", "")
@@ -393,34 +391,6 @@ func s3Ready(ctx context.Context, client *s3.Client, bucket string) bool {
 	defer cancel()
 	_, err := client.HeadBucket(check, &s3.HeadBucketInput{Bucket: &bucket})
 	return err == nil
-}
-
-func validateNATSURL(raw string) error {
-	invalid := errors.New("invalid NATS_URL")
-	var hasTCP, hasWebSocket bool
-	for part := range strings.SplitSeq(raw, ",") {
-		parsed, err := url.Parse(strings.TrimSpace(part))
-		if err != nil || parsed.Hostname() == "" || strings.ContainsFunc(parsed.Hostname(), unicode.IsSpace) {
-			return invalid
-		}
-		if port := parsed.Port(); port != "" {
-			if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-				return invalid
-			}
-		}
-		switch parsed.Scheme {
-		case "nats", "tls":
-			hasTCP = true
-		case "ws", "wss":
-			hasWebSocket = true
-		default:
-			return invalid
-		}
-	}
-	if hasTCP && hasWebSocket {
-		return invalid
-	}
-	return nil
 }
 
 func prepareStage(dir string) error {
