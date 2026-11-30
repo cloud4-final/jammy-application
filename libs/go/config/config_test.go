@@ -16,8 +16,8 @@ func TestEnvFileOverrides(t *testing.T) {
 	}
 	t.Setenv("JAMMY_TEST", "a")
 	t.Setenv("JAMMY_TEST_FILE", path)
-	if got := Env("JAMMY_TEST", "fallback"); got != "b" {
-		t.Fatalf("Env = %q, want b", got)
+	if got, err := Lookup("JAMMY_TEST", "fallback"); err != nil || got != "b" {
+		t.Fatalf("Lookup = %q, %v, want b", got, err)
 	}
 }
 
