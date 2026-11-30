@@ -24,7 +24,6 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
 	"github.com/cloud4-final/jammy-application/libs/go/natsx"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
@@ -132,15 +131,8 @@ func load() (settings, error) {
 			return cfg, err
 		}
 	}
-	dbURL, err := config.Lookup("DATABASE_URL", "")
-	if err != nil {
+	if _, err := dbx.LoadConfig(); err != nil {
 		return cfg, err
-	}
-	if dbURL == "" {
-		return cfg, errors.New("DATABASE_URL is required")
-	}
-	if _, err := pgxpool.ParseConfig(dbURL); err != nil {
-		return cfg, errors.New("invalid DATABASE_URL")
 	}
 	return cfg, nil
 }

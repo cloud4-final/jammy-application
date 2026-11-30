@@ -147,31 +147,8 @@ func load() (settings, error) {
 			seen[stream] = struct{}{}
 		}
 	} else {
-		dbURL, err := config.Lookup("DATABASE_URL", "")
-		if err != nil {
+		if _, err := dbx.LoadConfig(); err != nil {
 			return cfg, err
-		}
-		if dbURL == "" {
-			return cfg, errors.New("DATABASE_URL is required")
-		}
-		if _, err := pgxpool.ParseConfig(dbURL); err != nil {
-			return cfg, errors.New("invalid DATABASE_URL")
-		}
-		minimum, err := config.Lookup("DB_POOL_MIN", "1")
-		if err != nil {
-			return cfg, err
-		}
-		maximum, err := config.Lookup("DB_POOL_MAX", "10")
-		if err != nil {
-			return cfg, err
-		}
-		minConns, err := strconv.ParseUint(minimum, 10, 31)
-		if err != nil {
-			return cfg, errors.New("invalid DB_POOL_MIN")
-		}
-		maxConns, err := strconv.ParseUint(maximum, 10, 31)
-		if err != nil || maxConns == 0 || maxConns < minConns {
-			return cfg, errors.New("DB_POOL_MAX must be positive and at least DB_POOL_MIN")
 		}
 	}
 	const ackWaitName = "ACK_WAIT_SECONDS"
