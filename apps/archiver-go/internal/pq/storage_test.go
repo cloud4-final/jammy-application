@@ -31,7 +31,7 @@ func TestMultipartPartSizeScalesAbove10000Parts(t *testing.T) {
 		{0, minPart},
 		{minPart, minPart},
 		{500 << 30, minPart},
-		{1000 << 30, 1 + ((1000 << 30) - 1)/10000},
+		{1000 << 30, 1 + ((1000<<30)-1)/10000},
 	} {
 		if got := multipartPartSize(tc.size); got != tc.want {
 			t.Fatalf("multipartPartSize(%d) = %d, want %d", tc.size, got, tc.want)
