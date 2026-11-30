@@ -28,9 +28,13 @@ func TestFencedProcessorWaitsToPullAndRecovers(t *testing.T) {
 	}
 	docker := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("docker", args...).CombinedOutput()
+		// Image pull progress goes to stderr; stdout carries only the ID or port.
+		var stderr strings.Builder
+		cmd := exec.Command("docker", args...)
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("docker %v: %v: %s", args, err, out)
+			t.Fatalf("docker %v: %v: %s", args, err, stderr.String())
 		}
 		return strings.TrimSpace(string(out))
 	}
