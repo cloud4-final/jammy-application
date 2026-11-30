@@ -178,13 +178,19 @@ class Catalog:
                 watermark = direct_watermark or self.watermarks.get(ingest_id)
                 if watermark is None or not rule(hour, watermark, self.lateness):
                     continue
-                self.store.put_json(
-                    seal_key,
-                    {
-                        "files": sorted(files),
-                        "rows": sum(data["rows"] for data in files.values()),
-                        "watermark": timestamp(watermark),
-                        "sealed_at": timestamp(datetime.now(UTC)),
-                    },
-                )
+                document = {
+                    "files": sorted(files),
+                    "rows": sum(data["rows"] for data in files.values()),
+                    "watermark": timestamp(watermark),
+                    "sealed_at": timestamp(datetime.now(UTC)),
+                }
+                # Another instance may have sealed the hour. The original seal stays fixed.
+                # Its watermark is that instance's own, so only files and rows must agree.
+                if self.store.exists(seal_key):
+                    existing = self.store.read_json(seal_key)
+                    fields = ("files", "rows")
+                    if any(existing.get(name) != document[name] for name in fields):
+                        raise OSError(f"Existing archive seal differs for {seal_key}")
+                else:
+                    self.store.put_json(seal_key, document)
                 self.seals.add(seal_key)
