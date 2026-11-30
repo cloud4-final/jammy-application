@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from jammy_common.codec import decode_batch
-from jammy_common.write_fence import write_connection
+from jammy_common.write_fence import Fenced, write_connection
 from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js.api import AckPolicy, ConsumerConfig
@@ -82,6 +82,12 @@ class JetStreamSource:
         )
 
     async def fetch(self):
+        if self.fence is not None:
+            try:
+                async with self.pool.connection(timeout=2) as conn:
+                    await self.fence.check(conn)
+            except Fenced:
+                return []
         try:
             messages = await self.subscription.fetch(batch=self.batch_size, timeout=1)
         except NatsTimeout:
@@ -137,6 +143,9 @@ class JetStreamSource:
                 buckets = fold(readings)
                 await upsert(conn, buckets)
                 await self.detector.write(conn, readings, buckets)
+        except Fenced:
+            # Leave the delivery pending for redelivery after AckWait.
+            raise
         except BaseException:
             for index in decoded:
                 try:

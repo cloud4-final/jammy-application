@@ -42,6 +42,7 @@ class Lease:
         self.fence_seconds = fence_seconds
         self.renew_interval = min(renew_seconds, fence_seconds / 2)
         self.clock = clock
+        self.last_attempt_at = self.clock()
         self.renewal: Renewal | None = None
         self._lock = asyncio.Lock()
         self._renewed_epoch: int | None = None
@@ -122,7 +123,7 @@ class Lease:
         item = self.table.get_item(Key=self.key, ConsistentRead=True).get("Item")
         now = int(time.time())
         epoch = int(item["epoch"]) if item else 0
-        if item is None or item["expires_at"] <= now:
+        if item is None:
             if not self.auto_acquire:
                 return LeaseState(False, epoch)
             renewal = Renewal(self.clock())
@@ -140,7 +141,9 @@ class Lease:
             return LeaseState(False, epoch)
         # A new leader of this site extends the existing lease on its first tick.
         renewal_due = (
-            self.renewal is None or self.clock() - self.renewal.started_at >= self.renew_interval
+            item["expires_at"] <= now
+            or self.renewal is None
+            or self.clock() - self.renewal.started_at >= self.renew_interval
         )
         if force or self._renewed_epoch != epoch or renewal_due:
             renewal = Renewal(self.clock())
@@ -148,11 +151,10 @@ class Lease:
                 self.table.update_item(
                     Key=self.key,
                     UpdateExpression="SET expires_at = :expires",
-                    ConditionExpression="holder = :holder AND epoch = :epoch AND expires_at > :now",
+                    ConditionExpression="holder = :holder AND epoch = :epoch",
                     ExpressionAttributeValues={
                         ":holder": self.holder,
                         ":epoch": epoch,
-                        ":now": now,
                         ":expires": now + self.ttl_seconds,
                     },
                 )
@@ -164,18 +166,18 @@ class Lease:
             self.renewal = renewal
         return LeaseState(True, epoch)
 
-    def _acquire(self, now: int) -> int:
+    def _acquire(self, now: int, *, takeover: bool = False) -> int:
+        condition = "attribute_not_exists(#key)"
+        values = {":holder": self.holder, ":expires": now + self.ttl_seconds, ":one": 1}
+        if takeover:
+            condition += " OR expires_at <= :now"
+            values[":now"] = now
         response = self.table.update_item(
             Key=self.key,
             UpdateExpression="SET holder = :holder, expires_at = :expires ADD epoch :one",
-            ConditionExpression="attribute_not_exists(#key) OR expires_at <= :now",
+            ConditionExpression=condition,
             ExpressionAttributeNames={"#key": self.key_name},
-            ExpressionAttributeValues={
-                ":holder": self.holder,
-                ":expires": now + self.ttl_seconds,
-                ":now": now,
-                ":one": 1,
-            },
+            ExpressionAttributeValues=values,
             ReturnValues="UPDATED_NEW",
         )
         return int(response["Attributes"]["epoch"])
@@ -186,4 +188,4 @@ class Lease:
         if self.table is None:
             raise ValueError("Lease takeover requires LEASE_MODE=dynamodb")
         async with self._lock:
-            return await asyncio.to_thread(self._acquire, int(time.time()))
+            return await asyncio.to_thread(self._acquire, int(time.time()), takeover=True)

@@ -371,17 +371,36 @@ func (cfg settings) run(ctx context.Context) error {
 					}
 					consumer = c
 				}
-				messages, err := consumer.Fetch(cfg.fetch, jetstream.FetchMaxWait(fetchWait))
-				if err != nil {
-					consumer = nil
+				var fenceErr error
+				if cfg.fence != nil {
+					check, cancel := context.WithTimeout(ctx, 2*time.Second)
+					fenceErr = cfg.fence.Check(check, pool)
+					cancel()
+				}
+				fenced := errors.Is(fenceErr, leasefence.ErrFenced)
+				if fenceErr != nil && !fenced {
 					source.ready.Store(false)
+					slog.WarnContext(work, "Write fence check failed", "stream", cfg.streams[i], "error", fenceErr)
 					pause(ctx, retryDelay)
 					continue
 				}
+				var messages jetstream.MessageBatch
+				if !fenced {
+					var err error
+					messages, err = consumer.Fetch(cfg.fetch, jetstream.FetchMaxWait(fetchWait))
+					if err != nil {
+						consumer = nil
+						source.ready.Store(false)
+						pause(ctx, retryDelay)
+						continue
+					}
+				}
 				source.ready.Store(true)
 				var fetched []jetstream.Msg
-				for message := range messages.Messages() {
-					fetched = append(fetched, message)
+				if messages != nil {
+					for message := range messages.Messages() {
+						fetched = append(fetched, message)
+					}
 				}
 				if len(fetched) > 0 {
 					work, span := startBatchSpan(work, tracer, cfg.streams[i], fetched)
@@ -417,7 +436,11 @@ func (cfg settings) run(ctx context.Context) error {
 				} else {
 					source.lag.Store(0)
 				}
-				if err := messages.Error(); err != nil && !errors.Is(err, jetstream.ErrNoMessages) {
+				var fetchErr error
+				if messages != nil {
+					fetchErr = messages.Error()
+				}
+				if fetchErr != nil && !errors.Is(fetchErr, jetstream.ErrNoMessages) {
 					consumer = nil
 					source.ready.Store(false)
 					pause(ctx, retryDelay)

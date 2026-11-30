@@ -17,6 +17,7 @@ from jammy_common.config import (
     env_duration,
     env_int,
     env_ratio,
+    positive_int,
 )
 from psycopg import Error
 from psycopg_pool import PoolTimeout
@@ -58,6 +59,7 @@ async def _renew(stop, requested, dispatcher):
     while not stop.is_set():
         requested.clear()
         delay = interval
+        dispatcher.lease.last_attempt_at = dispatcher.lease.clock()
         try:
             await dispatcher.renew_lease()
         except DEPENDENCY_ERRORS as error:
@@ -101,6 +103,13 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     abnormal_lookback = env_duration("RANKING_ABNORMAL_LOOKBACK", "15m")
     tolerance = _tolerance()
     lease = Lease.from_env()
+    liveness_seconds = (
+        positive_int("LEASE_LIVENESS_SECONDS", 20) if lease.table is not None else None
+    )
+    # One slow attempt takes about 10s of AWS timeouts; a lower limit restarts healthy pods.
+    # Deployments with a shorter lease TTL (tests) may go as low as that TTL.
+    if liveness_seconds is not None and liveness_seconds < (floor := min(15, lease.ttl_seconds)):
+        raise ConfigError(f"LEASE_LIVENESS_SECONDS must be at least {floor}")
     logging.setup(SERVICE, cfg)
     meter = obs.setup(SERVICE, cfg)
     sqs = None
@@ -118,7 +127,14 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     checks = {"postgres": lambda: _postgres_ready(pool, leader), "lease": lease.ready}
     if sqs is not None:
         checks["sqs"] = sqs.ready
-    admin = AdminServer(cfg.admin_port, checks)
+    if liveness_seconds is None:
+        admin = AdminServer(cfg.admin_port, checks)
+    else:
+        admin = AdminServer(
+            cfg.admin_port,
+            checks,
+            is_live=lambda: lease.clock() - lease.last_attempt_at <= liveness_seconds,
+        )
     renew_requested = asyncio.Event()
 
     async def watch_shutdown():

@@ -247,6 +247,11 @@ spec:
             httpGet: {path: /readyz, port: {{ $adminPort }}}
           livenessProbe:
             httpGet: {path: /livez, port: {{ $adminPort }}}
+            {{- if eq $svc "dispatcher" }}
+            periodSeconds: 5
+            failureThreshold: 3
+            terminationGracePeriodSeconds: 5
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "jammy.name" (dict "root" $root "component" "config") }}

@@ -66,10 +66,11 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `LEASE_KEY_NAME` | `lease_id` | No | String partition key attribute. Use `lease_name` with the legacy table. |
 | `LEASE_KEY_VALUE` | `db-primary` | No | Partition key value. Use `active-site` with the legacy item. |
 | `LEASE_HOLDER` | `SITE_ID` | No | Value written to and matched against the lease item's `holder` attribute. |
-| `LEASE_AUTO_ACQUIRE` | — | In `dynamodb` mode | `true` permits automatic acquisition at site A. Site B uses manual takeover. |
+| `LEASE_AUTO_ACQUIRE` | — | In `dynamodb` mode | `true` permits automatic creation of a missing lease. The current holder can renew an expired lease with the same epoch. Use manual takeover to change the holder. |
 | `LEASE_TTL_SECONDS` | `15` | No | Lease expiry. |
 | `LEASE_RENEW_SECONDS` | `5` | No | Target interval for conditional renewal, capped at half of `LEASE_FENCE_SECONDS`. |
 | `LEASE_FENCE_SECONDS` | `10` | No | Maximum time since renewal before the dispatcher and fenced writers stop. Must be positive and less than `LEASE_TTL_SECONDS`. |
+| `LEASE_LIVENESS_SECONDS` | `20` | No | Positive integer, at least `15` (or `LEASE_TTL_SECONDS` when that is shorter). In `dynamodb` mode, `/livez` returns `503` when the last lease-loop attempt began more than this many seconds ago. Standby cycles and failed attempts count. |
 | `DYNAMODB_ENDPOINT` | — | No | DynamoDB endpoint override. |
 | `PLANT_GATEWAY_URL` | — | Yes | Base URL for `POST /v1/commands`. |
 | `COMMAND_TIMEOUT_SECONDS` | `10` | No | Command request timeout. |
@@ -91,6 +92,8 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `INSTRUCTION_API_URL` | — | Yes | Base HTTP(S) origin URL for `instruction-api` (no path, userinfo, or fragment). |
 | `ALLOCATION_STATE_MAX_AGE` | `120s` | No | Maximum age for fresh solar `latest_state` readings in current output queries; match the dispatcher setting. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance grace period in seconds for computing plant detail observation buckets; match the dispatcher setting. |
+
+The default liveness limit allows for two DynamoDB calls per renewal, each with a 2-second connect timeout, a 3-second read timeout and no SDK retries. It also leaves room for a serialized readiness read and the default 2.5-second loop delay. Size the limit for the configured renewal cadence and expected dependency latency.
 
 ## ingest
 

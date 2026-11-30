@@ -16,3 +16,34 @@ tests:
       - equal:
           path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey
           value: kubernetes.io/hostname
+  - it: dispatcher uses a short liveness probe grace period
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: dispatcher
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /livez
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.periodSeconds
+          value: 5
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.failureThreshold
+          value: 3
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.terminationGracePeriodSeconds
+          value: 5
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 30
+  - it: processor keeps the default liveness probe settings
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: processor
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.periodSeconds
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.failureThreshold
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe.terminationGracePeriodSeconds
