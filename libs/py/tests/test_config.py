@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ from jammy_common.config import (
     CommonConfig,
     ConfigError,
     env,
+    env_ratio,
     parse_bool,
     parse_duration,
     parse_list,
@@ -264,3 +266,10 @@ def test_duration_fits_go_signed_64_bit_nanoseconds(name, unit, max_count, secon
     for overflow in (f"{max_count + 1}{unit}", "9" * 5000 + unit):
         with pytest.raises(ConfigError, match=name):
             parse_duration(name, overflow)
+
+
+@pytest.mark.parametrize("number_type", [float, Decimal])
+def test_env_ratio_reports_an_unreadable_secret_file(monkeypatch, tmp_path, number_type):
+    monkeypatch.setenv("RATIO_FILE", str(tmp_path / "missing"))
+    with pytest.raises(ConfigError, match="Cannot read RATIO_FILE"):
+        env_ratio("RATIO", "0.5", number_type)
