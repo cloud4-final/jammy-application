@@ -100,7 +100,7 @@ func TestFencedProcessorWaitsToPullAndRecovers(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		defer resp.Body.Close()
+		defer func() { must(resp.Body.Close()) }()
 		return resp.StatusCode == http.StatusOK
 	}
 	wait("readiness while fenced", ready)
