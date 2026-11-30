@@ -1,5 +1,6 @@
 """Read dashboard data from a consistent PostgreSQL snapshot."""
 
+import json
 from contextlib import asynccontextmanager
 
 from psycopg.rows import dict_row
@@ -59,6 +60,7 @@ async def overview(pool, state_max_age):
             SELECT coalesce(sum(greatest(s.primary_value, 0)::numeric), 0) AS total_power_kw,
                    (SELECT count(*) FROM jammy.assets WHERE profile = 'solar') AS plant_count
             FROM jammy.latest_state s
+            JOIN jammy.assets a ON a.asset_id = s.routing_key AND a.profile = 'solar'
             WHERE s.profile = 'solar' AND {FRESH_STATE}
             """, (state_max_age,),
         )
@@ -183,7 +185,7 @@ async def plant_detail(pool, asset_id, instruction_id, *, state_max_age, grace_s
         else:
             await cursor.execute(
                 """
-                SELECT i.instruction_id, i.allocation_mode, i.valid_from, i.valid_until,
+                SELECT i.instruction_id, i.allocation_mode, i.valid_from, i.valid_until, i.body,
                        c.status AS command_status, m.verdict, e.reasons,
                        date_trunc('minute', i.valid_from, 'UTC') AS start_minute,
                        date_trunc('minute', grace_end, 'UTC')
@@ -203,7 +205,7 @@ async def plant_detail(pool, asset_id, instruction_id, *, state_max_age, grace_s
             selected = await cursor.fetchone()
             if selected is None:
                 return None
-            plant["reason"] = allocation_reason(selected)
+            plant["reason"] = allocation_reason(selected, asset_id)
             plant["measurement"] = await measurements(cursor, asset_id, selected)
             await cursor.execute(
                 SERIES + """
@@ -239,7 +241,10 @@ async def measurements(cursor, asset_id, instruction):
     return await cursor.fetchone()
 
 
-def allocation_reason(selected):
+def allocation_reason(selected, asset_id):
+    routing_keys = json.loads(selected["body"]).get("routing_keys")
+    if routing_keys is not None and asset_id not in routing_keys:
+        return {"code": "not_targeted"}
     if selected["reasons"]:
         return {"code": "excluded", "reasons": selected["reasons"]}
     status = selected["command_status"]

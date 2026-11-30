@@ -53,7 +53,8 @@ def seed(conn):
             "INSERT INTO jammy.latest_state VALUES (%s, %s, %s, now() - (%s * interval '1 second'))",
             [("met", "solar", 12.25, 10), ("no_data", "solar", 4.25, 10),
              ("excluded", "solar", 30, 100), ("noise", "synth-small", 99, 10),
-             ("pending", "solar", 2, -60), ("timeout", "solar", 100, -600)],
+             ("pending", "solar", 2, -60), ("timeout", "solar", 100, -600),
+             ("unregistered", "solar", 77, 10)],
         )
         cursor.execute(
             """INSERT INTO jammy.curtailment_ranking
@@ -64,7 +65,7 @@ def seed(conn):
             """INSERT INTO jammy.instructions
                (instruction_id, body, body_sha256, target_reduction_kw, valid_from,
                 valid_until, status, source, allocation_mode, received_at)
-               VALUES (%s, 'body', 'hash', 20, %s, %s, %s, 'https', %s, %s)""",
+               VALUES (%s, '{}', 'hash', 20, %s, %s, %s, 'https', %s, %s)""",
             [("round/one", START, END, "dispatched", "ranking", NOW),
              ("old", START, END, "expired", None, NOW - timedelta(days=2))],
         )
@@ -101,6 +102,28 @@ def seed(conn):
                VALUES ('excluded', 'solar', 'drop', now() - interval '2 minutes',
                        now() - interval '1 minute', '{"kw":10}')""",
         )
+
+
+def test_plant_outside_routing_keys_is_not_targeted(dsn, monkeypatch):
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            """INSERT INTO jammy.instructions
+               (instruction_id, body, body_sha256, target_reduction_kw, valid_from,
+                valid_until, status, source, allocation_mode, received_at)
+               VALUES ('targeted', %s, 'hash', 1, %s, %s, 'expired', 'https', 'ranking', %s)""",
+            (b'{"routing_keys":["met"]}', START, END, NOW - timedelta(days=3)),
+        )
+
+    async def exercise(client, pool):
+        for asset, reason in (("no_command", "not_targeted"), ("met", "not_reached")):
+            response = await client.get(f"/api/plants/{asset}", params={"instruction_id": "targeted"})
+            assert response.json()["reason"] == {"code": reason}
+
+    try:
+        with_app(dsn, monkeypatch, exercise)
+    finally:
+        with psycopg.connect(dsn) as conn:
+            conn.execute("DELETE FROM jammy.instructions WHERE instruction_id = 'targeted'")
 
 
 def with_app(dsn, monkeypatch, callback, *, grace_seconds=120):

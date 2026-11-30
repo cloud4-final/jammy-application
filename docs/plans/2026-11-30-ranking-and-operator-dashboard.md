@@ -219,7 +219,7 @@ apps/operator-dashboard/
 
 ### 6.3 서명 비밀값의 위치
 
-- 대시보드용 HMAC key를 따로 둔다. 키 ID는 `DASHBOARD_HMAC_KEY_ID`(기본 `dashboard`), 비밀값은 `DASHBOARD_HMAC_SECRET`이다. 둘 다 `jammy_common.config.env`로 읽으며 `DASHBOARD_HMAC_SECRET_FILE`을 우선한다.
+- 대시보드용 HMAC key를 따로 둔다. 키 ID는 `dashboard`로 고정(검토 결정 R10), 비밀값은 `DASHBOARD_HMAC_SECRET`이다. 비밀값은 `jammy_common.config.env`로 읽으며 `DASHBOARD_HMAC_SECRET_FILE`을 우선한다.
 - Kubernetes에서는 플랫폼 Secret(`global.existingSecret`)의 새 키 `DASHBOARD_HMAC_SECRET`을 대시보드 Pod에만 파일 `/var/run/jammy/dashboard/hmac-secret`으로 마운트한다. 환경 변수로 값을 넣지 않는다.
 - 운영자는 같은 비밀값을 기존 `HMAC_KEYS` JSON에 `"dashboard": "<secret>"` 항목으로 추가한다. instruction-api는 지금처럼 `HMAC_KEYS` 전체를 받고, 대시보드는 자기 키 하나만 받는다. 대시보드 Pod에는 `HMAC_KEYS`를 마운트하지 않는다.
 - instruction-api 코드와 인증 규칙은 바꾸지 않는다. 대시보드 키는 다른 키와 같은 검증(timestamp skew, exact body, path)을 거친다. 키를 회수하려면 `HMAC_KEYS`에서 `dashboard` 항목을 지운다.
@@ -281,7 +281,6 @@ kW 값은 instruction-api와 같이 소수 셋째 자리 문자열이다. 시간
 | 변수 | 기본값 | 필수 | 용도 |
 | --- | --- | --- | --- |
 | `DASHBOARD_USERS_FILE` | — | 예 | Basic auth 사용자 JSON 경로 |
-| `DASHBOARD_HMAC_KEY_ID` | `dashboard` | 아니오 | 서명 키 ID |
 | `DASHBOARD_HMAC_SECRET` / `_FILE` | — | 예 | 서명 비밀값 |
 | `INSTRUCTION_API_URL` | — | 예 | instruction-api base URL. 차트가 설정한다. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | 아니오 | 관측 분 표시용. dispatcher와 같은 값으로 둔다. |
@@ -422,7 +421,7 @@ kW 값은 instruction-api와 같이 소수 셋째 자리 문자열이다. 시간
   - 정적 파일에 `http://`, `https://` 외부 URL이 없다. `innerHTML`이 없다.
   - 설치된 package에 정적 파일이 포함된다(`importlib.resources.files("operator_dashboard") / "static" / "index.html"` 존재).
 - 구현: 6.5 화면.
-- 검증: pytest, 그리고 로컬 수동 확인. Postgres와 instruction-api가 필요하므로 `make up-mvp APPS=1`로 스택을 올린 뒤 대시보드를 `uv run --package operator-dashboard python -m operator_dashboard.main`으로 실행한다(`DATABASE_URL`, `INSTRUCTION_API_URL=http://127.0.0.1:18080`, 키 파일은 `deploy/compose/.local-hmac-keys.json`의 `key-a` 값을 쓰고 `DASHBOARD_HMAC_KEY_ID=key-a`로 지정). 브라우저에서 화면 세 개와 지시 입력을 확인한다.
+- 검증: pytest, 그리고 로컬 수동 확인. Postgres와 instruction-api가 필요하므로 `make up-mvp APPS=1`로 스택을 올린 뒤 대시보드를 `uv run --package operator-dashboard python -m operator_dashboard.main`으로 실행한다(`DATABASE_URL`, `INSTRUCTION_API_URL=http://127.0.0.1:18080`, instruction-api 키 파일에 `dashboard` 항목을 추가하고 같은 비밀값을 `DASHBOARD_HMAC_SECRET`로 지정). 브라우저에서 화면 세 개와 지시 입력을 확인한다.
 
 ### T9. 이미지와 CI
 
