@@ -161,7 +161,9 @@ class Archiver:
             except RETRY_ERRORS as error:
                 if isinstance(error, NatsError):
                     await source.reset()
-                LOGGER.warning("Archive stream will retry (%s)", type(error).__name__)
+                LOGGER.warning(
+                    "Archive stream will retry (%s): %s", type(error).__name__, error
+                )
                 await asyncio.sleep(1)
         while True:
             try:

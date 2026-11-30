@@ -1188,3 +1188,29 @@ def test_seal_keeps_an_existing_seal_written_by_another_instance(tmp_path, s3_fi
         stale.seal("jetstream")
     assert seal_key not in stale.seals
     assert store.read_json(seal_key) == original
+
+
+def test_stream_retry_warning_logs_cause(caplog):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from archiver.main import Archiver
+
+    async def run():
+        stop = asyncio.Event()
+
+        async def poll():
+            stop.set()
+            raise OSError("bucket unreachable")
+
+        source = SimpleNamespace(
+            prepare=AsyncMock(), poll=poll, reset=AsyncMock(), drain=AsyncMock()
+        )
+        service = Archiver(SimpleNamespace(lateness=timedelta(0)), Mock(), Mock())
+        service.client = SimpleNamespace(is_connected=True)
+        await service.consume(stop, source)
+
+    with caplog.at_level("WARNING", logger="archiver.main"):
+        asyncio.run(run())
+    assert "Archive stream will retry" in caplog.text
+    assert "bucket unreachable" in caplog.text

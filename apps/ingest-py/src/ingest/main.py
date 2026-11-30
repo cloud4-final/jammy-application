@@ -365,7 +365,7 @@ async def _accept(request, config, sink, received_at, sample):
     try:
         duplicate = await sink.store(intake)
     except STORE_ERRORS as error:
-        LOGGER.warning("Batch storage failed (%s)", type(error).__name__)
+        LOGGER.warning("Batch storage failed (%s): %s", type(error).__name__, error)
         return _unavailable()
     finally:
         sample.store_duration = monotonic() - started
