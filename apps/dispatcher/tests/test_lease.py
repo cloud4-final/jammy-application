@@ -56,6 +56,21 @@ def table(dynamodb):
     )
 
 
+def operator_takeover(table, to, epoch):
+    """Mirror the AWS operator script (infra/aws/scripts/lease_ctl.py takeover)."""
+    now = int(time.time())
+    response = table.update_item(
+        Key={"lease_id": "db-primary"},
+        UpdateExpression="SET holder = :new, epoch = epoch + :one, expires_at = :x",
+        ConditionExpression="epoch = :e AND holder <> :new AND expires_at < :limit",
+        ExpressionAttributeValues={
+            ":new": to, ":one": 1, ":x": now + 15, ":e": epoch, ":limit": now - 5,
+        },
+        ReturnValues="ALL_NEW",
+    )
+    return int(response["Attributes"]["epoch"])
+
+
 def test_lease_disabled_is_active_epoch_zero(monkeypatch):
     monkeypatch.setenv("LEASE_MODE", "disabled")
     assert asyncio.run(Lease.from_env().tick()) == LeaseState(True, 0)
@@ -152,10 +167,10 @@ def test_lease_no_auto_acquire_on_site_b(table):
         first = {"lease_id": "db-primary", "holder": "site-a", "epoch": 4}
         table.put_item(Item=first | {"expires_at": int(time.time()) + 30})
         with pytest.raises(ClientError, match="ConditionalCheckFailed"):
-            await lease.takeover(confirm=True)
-        table.put_item(Item=first | {"expires_at": int(time.time()) - 1})
+            operator_takeover(table, "site-b", 4)
+        table.put_item(Item=first | {"expires_at": int(time.time()) - 10})
         assert not (await lease.tick()).active
-        assert await lease.takeover(confirm=True) == 5
+        assert operator_takeover(table, "site-b", 4) == 5
         assert await lease.tick() == LeaseState(True, 5)
 
     asyncio.run(exercise())
@@ -191,14 +206,13 @@ def test_tick_leaves_other_sites_lease_untouched(table, auto_acquire, expires_in
 
 def test_takeover_between_read_and_renewal_rejects_stale_write(table, monkeypatch):
     key = {"lease_id": "db-primary"}
-    table.put_item(Item=key | {"holder": "site-a", "epoch": 4, "expires_at": int(time.time()) - 1})
+    table.put_item(Item=key | {"holder": "site-a", "epoch": 4, "expires_at": int(time.time()) - 10})
     lease = Lease(table, holder="site-a", auto_acquire=False)
-    other = Lease(table, holder="site-b", auto_acquire=False)
     update = table.update_item
 
     def takeover_then_renew(**kwargs):
         monkeypatch.setattr(table, "update_item", update)
-        assert asyncio.run(other.takeover(confirm=True)) == 5
+        assert operator_takeover(table, "site-b", 4) == 5
         return update(**kwargs)
 
     monkeypatch.setattr(table, "update_item", takeover_then_renew)

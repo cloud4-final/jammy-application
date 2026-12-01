@@ -66,7 +66,7 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `LEASE_KEY_NAME` | `lease_id` | No | String partition key attribute. Use `lease_name` with the legacy table. |
 | `LEASE_KEY_VALUE` | `db-primary` | No | Partition key value. Use `active-site` with the legacy item. |
 | `LEASE_HOLDER` | `SITE_ID` | No | Value written to and matched against the lease item's `holder` attribute. |
-| `LEASE_AUTO_ACQUIRE` | — | In `dynamodb` mode | `true` permits automatic creation of a missing lease. The current holder can renew an expired lease with the same epoch. Use manual takeover to change the holder. |
+| `LEASE_AUTO_ACQUIRE` | — | In `dynamodb` mode | `true` permits automatic creation of a missing lease. The current holder can renew an expired lease with the same epoch. Change the holder only with the AWS operator script (`lease_ctl.py takeover` or `switch`). |
 | `LEASE_TTL_SECONDS` | `15` | No | Lease expiry. |
 | `LEASE_RENEW_SECONDS` | `5` | No | Target interval for conditional renewal, capped at half of `LEASE_FENCE_SECONDS`. |
 | `LEASE_FENCE_SECONDS` | `10` | No | Maximum time since renewal before the dispatcher and fenced writers stop. Must be positive and less than `LEASE_TTL_SECONDS`. |

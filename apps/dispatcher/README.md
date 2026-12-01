@@ -14,9 +14,9 @@ The default DynamoDB item is `lease_id=db-primary`, with `holder` set to `SITE_I
 Set `LEASE_KEY_NAME=lease_name` and `LEASE_KEY_VALUE=active-site` for the legacy
 table and item. `LEASE_HOLDER` overrides the holder value for an AWS-owned table.
 
-To acquire an absent or expired DynamoDB lease for the configured holder, run
-`uv run --package dispatcher python -m dispatcher.cli lease takeover --confirm`.
-The command prints the new fencing epoch.
+A person moves the lease to another site with the AWS operator script
+(`infra/aws/scripts/lease_ctl.py takeover` or `switch` in the infrastructure
+repository). The dispatcher never takes over another site's lease.
 
 The leader records each successful renewal in `jammy.site_lease_state`. When the
 lease has gone without a successful renewal for `LEASE_FENCE_SECONDS` (10 by
