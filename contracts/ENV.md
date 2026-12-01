@@ -55,6 +55,12 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | --- | --- | --- | --- |
 | `HMAC_KEYS_FILE` | — | Yes | Path to a JSON object mapping key IDs to secrets. |
 | `HMAC_MAX_SKEW_SECONDS` | `300` | No | Maximum timestamp skew in either direction. |
+| `HMAC_KEY_ID_HEADER` | `X-Jammy-Key-Id` | No | HTTP header carrying the HMAC signing key ID. |
+| `HMAC_TIMESTAMP_HEADER` | `X-Jammy-Timestamp` | No | HTTP header carrying the Unix request timestamp. |
+| `HMAC_SIGNATURE_HEADER` | `X-Jammy-Signature` | No | HTTP header carrying the HMAC-SHA256 hex digest. |
+| `LEASE_EPOCH_HEADER` | `X-Jammy-Lease-Epoch,X-Lease-Epoch` | No | Comma-separated lease epoch header names checked in order. |
+| `INSTRUCTION_ID_FIELD` | `instruction_id,command_id` | No | Comma-separated JSON ID fields checked in order when mapping to `instruction_id`. |
+| `INSTRUCTION_POST_PATHS` | `/v1/instructions,/commands` | No | Comma-separated POST intake paths registered by the API. |
 | `INSTRUCTION_MAX_BODY_BYTES` | `65536` | No | Maximum request body size for instruction endpoints. |
 
 ## dispatcher

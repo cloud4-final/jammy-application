@@ -1,6 +1,7 @@
 """Signed instruction intake and status API."""
 
 import asyncio
+import json
 import logging as std_logging
 import re
 from contextlib import contextmanager
@@ -37,6 +38,9 @@ from . import repo
 from .hmac_auth import HMACAuth
 
 SERVICE = "instruction-api"
+DEFAULT_EPOCH_HEADERS = "X-Jammy-Lease-Epoch,X-Lease-Epoch"
+DEFAULT_ID_FIELDS = "instruction_id,command_id"
+DEFAULT_POST_PATHS = "/v1/instructions,/commands"
 logger = std_logging.getLogger(__name__)
 REQUEST_RESULTS = {
     200: "existing",
@@ -69,6 +73,29 @@ def problem(code: str, *, status: int | None = None) -> JSONResponse:
     )
 
 
+def _csv_env(name: str, default: str, *, require_slash: bool = False) -> tuple[str, ...]:
+    items = tuple(dict.fromkeys(part.strip() for part in env(name, default).split(",") if part.strip()))
+    if not items:
+        raise ConfigError(f"{name} must not be empty")
+    if require_slash and any(not item.startswith("/") for item in items):
+        raise ConfigError(f"{name} entries must start with '/'")
+    return items
+
+
+def _parse_instruction(body: bytearray, id_fields: tuple[str, ...]) -> Instruction:
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return Instruction.model_validate_json(body)
+    if isinstance(payload, dict):
+        selected = next((payload[field] for field in id_fields if field in payload), None)
+        if "instruction_id" not in id_fields:
+            payload.pop("instruction_id", None)
+        if selected is not None:
+            payload["instruction_id"] = selected
+    return Instruction.model_validate(payload)
+
+
 def create_app(
     pool: AsyncConnectionPool,
     auth: HMACAuth,
@@ -78,11 +105,20 @@ def create_app(
     max_body: int | None = None,
     control_events: bool = False,
     fence: Fence | None = None,
+    epoch_headers: tuple[str, ...] | None = None,
+    id_fields: tuple[str, ...] | None = None,
+    post_paths: tuple[str, ...] | None = None,
 ) -> FastAPI:
     if site_id is None:
         site_id = env("SITE_ID")
     if max_body is None:
         max_body = positive_size("INSTRUCTION_MAX_BODY_BYTES", "65536")
+    if epoch_headers is None:
+        epoch_headers = _csv_env("LEASE_EPOCH_HEADER", DEFAULT_EPOCH_HEADERS)
+    if id_fields is None:
+        id_fields = _csv_env("INSTRUCTION_ID_FIELD", DEFAULT_ID_FIELDS)
+    if post_paths is None:
+        post_paths = _csv_env("INSTRUCTION_POST_PATHS", DEFAULT_POST_PATHS, require_slash=True)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     requests = meter.create_counter("jammy_instruction_requests")
     duration = meter.create_histogram("http.server.request.duration", unit="s")
@@ -115,7 +151,7 @@ def create_app(
         result = "error" if status >= 500 else REQUEST_RESULTS.get(status)
         if result is None and 400 <= status < 500:
             result = "invalid"
-        if route != "/" and result is not None:
+        if not (request.method == "GET" and route == "/") and result is not None:
             requests.add(1, {"result": result})
         duration.record(monotonic() - started, {
             "http_request_method": request.method,
@@ -155,13 +191,12 @@ def create_app(
     async def health():
         return {"status": "ok"}
 
-    @app.post("/v1/instructions")
     async def post_instruction(request: Request):
         body = await authenticated_body(request)
         if isinstance(body, JSONResponse):
             return body
         try:
-            instruction = Instruction.model_validate_json(body)
+            instruction = _parse_instruction(body, id_fields)
         except ValidationError:
             return problem("invalid_body")
         if "\0" in instruction.instruction_id or any(
@@ -170,7 +205,8 @@ def create_app(
             # PostgreSQL text cannot store a NUL character.
             return problem("invalid_body")
         lease_epoch = None
-        if (header := request.headers.get("X-Jammy-Lease-Epoch")) is not None:
+        header = next((v for name in epoch_headers if (v := request.headers.get(name)) is not None), None)
+        if header is not None:
             if not re.fullmatch(r"[0-9]{1,19}", header) or int(header) > 2**63 - 1:
                 return problem("bad_request")
             lease_epoch = int(header)
@@ -187,6 +223,9 @@ def create_app(
         except repo.ConflictError:
             return problem("conflict")
         return JSONResponse(jsonable_encoder(receipt), status_code=202 if created else 200)
+
+    for path in post_paths:
+        app.add_api_route(path, post_instruction, methods=["POST"])
 
     @app.get("/v1/instructions/{id:path}")
     async def get_instruction(id: str, request: Request):
@@ -216,6 +255,9 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig, auth: HMACAuth) -> None:
     if not cfg.instance_id:
         raise ConfigError("INSTANCE_ID must not be empty")
     max_body = positive_size("INSTRUCTION_MAX_BODY_BYTES", "65536")
+    epoch_headers = _csv_env("LEASE_EPOCH_HEADER", DEFAULT_EPOCH_HEADERS)
+    id_fields = _csv_env("INSTRUCTION_ID_FIELD", DEFAULT_ID_FIELDS)
+    post_paths = _csv_env("INSTRUCTION_POST_PATHS", DEFAULT_POST_PATHS, require_slash=True)
     control_events = parse_bool(
         "CONTROL_EVENTS_ENABLED", env("CONTROL_EVENTS_ENABLED", "false")
     )
@@ -228,6 +270,7 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig, auth: HMACAuth) -> None:
     app = create_app(
         pool, auth, meter, site_id=cfg.site_id, max_body=max_body,
         control_events=control_events, fence=fence,
+        epoch_headers=epoch_headers, id_fields=id_fields, post_paths=post_paths,
     )
     public = _PublicServer(uvicorn.Config(
         app,
