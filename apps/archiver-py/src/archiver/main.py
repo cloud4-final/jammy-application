@@ -25,6 +25,7 @@ from jammy_common.config import (
     parse_list,
     parse_size,
     positive_int,
+    positive_size,
     validate_database_url,
     validate_nats_url,
 )
@@ -72,17 +73,13 @@ class ArchiveConfig:
             validate_database_url(env("DATABASE_URL", required=True))
             db.worker_pool_limits(1, 0)
         seconds = env_duration("SEAL_LATENESS", "10m")
-        flush_bytes = parse_size("ARCHIVE_FLUSH_BYTES", env("ARCHIVE_FLUSH_BYTES", "64MiB"))
-        if not flush_bytes:
-            raise ConfigError("ARCHIVE_FLUSH_BYTES must be positive")
+        flush_bytes = positive_size("ARCHIVE_FLUSH_BYTES", "64MiB")
         flush_seconds = positive_int("ARCHIVE_FLUSH_SECONDS", 10)
         if flush_seconds > MAX_DURATION_SECONDS:
             raise ConfigError("ARCHIVE_FLUSH_SECONDS is too large")
         ack_wait = positive_int("ACK_WAIT_SECONDS", flush_seconds * 3 + 60)
         if ack_wait > MAX_DURATION_SECONDS:
             raise ConfigError("ACK_WAIT_SECONDS is too large")
-        if seconds > MAX_DURATION_SECONDS:
-            raise ConfigError("SEAL_LATENESS is too large")
         level = positive_int("ARCHIVE_ZSTD_LEVEL", 1)
         if level > 22:
             raise ConfigError("ARCHIVE_ZSTD_LEVEL must be in 1..22")
@@ -161,7 +158,9 @@ class Archiver:
             except RETRY_ERRORS as error:
                 if isinstance(error, NatsError):
                     await source.reset()
-                LOGGER.warning("Archive stream will retry (%s)", type(error).__name__)
+                LOGGER.warning(
+                    "Archive stream will retry (%s): %s", type(error).__name__, error
+                )
                 await asyncio.sleep(1)
         while True:
             try:

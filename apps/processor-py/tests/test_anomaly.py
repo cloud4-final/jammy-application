@@ -83,3 +83,32 @@ def test_drop_incident_has_contract_detail_keys():
         assert incident[-1].obj == {"last_mean": 20, "window_mean": 40, "ratio": 0.5}
 
     asyncio.run(run())
+
+
+def test_slow_asset_refresh_still_updates_capacities():
+    import asyncio
+    from contextlib import asynccontextmanager
+    from decimal import Decimal
+
+    from processor.anomaly import AnomalyDetector
+
+    class Rows:
+        async def fetchall(self):
+            return [("solar-1", Decimal("2.500"))]
+
+    class SlowConnection:
+        async def execute(self, *_args):
+            await asyncio.sleep(1.25)
+            return Rows()
+
+    class Pool:
+        @asynccontextmanager
+        async def connection(self, timeout):
+            yield SlowConnection()
+
+    async def run():
+        detector = AnomalyDetector(0.5)
+        await detector.refresh(Pool())
+        assert detector.capacities == {"solar-1": 2500}
+
+    asyncio.run(run())

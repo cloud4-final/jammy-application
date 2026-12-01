@@ -31,8 +31,8 @@ from jammy_common.config import (
     config_error_exit,
     env,
     parse_duration,
-    parse_size,
     positive_int,
+    positive_size,
     validate_database_url,
     validate_nats_url,
 )
@@ -50,16 +50,7 @@ from starlette.requests import ClientDisconnect
 LOGGER = logging.getLogger(__name__)
 ROUTE = "/v1/batches"
 STORE_ERRORS = (NatsError, psycopg.Error, TimeoutError, Fenced)
-_MAX_INT64 = 2**63 - 1
 _MAX_INT32 = 2**31 - 1
-_MAX_DURATION_SECONDS = _MAX_INT64 // 10**9
-
-
-def _positive_int64_size(name: str, default: str) -> int:
-    size = parse_size(name, env(name, default), signed_64_bit=True)
-    if size <= 0:
-        raise ConfigError(f"{name} must be positive")
-    return size
 
 
 def _bounded_duration(name: str, default: str, *, positive: bool = False) -> int:
@@ -68,7 +59,7 @@ def _bounded_duration(name: str, default: str, *, positive: bool = False) -> int
         seconds = parse_duration(name, value)
     except ValueError:
         raise ConfigError(f"invalid {name}") from None
-    if seconds > _MAX_DURATION_SECONDS or (positive and seconds == 0):
+    if positive and seconds == 0:
         raise ConfigError(f"invalid {name}")
     return seconds
 
@@ -107,8 +98,8 @@ class IngestConfig:
         return cls(
             common,
             workers,
-            _positive_int64_size("INGEST_MAX_BODY_BYTES", "16MiB"),
-            _positive_int64_size("INGEST_MAX_DECOMPRESSED_BYTES", "64MiB"),
+            positive_size("INGEST_MAX_BODY_BYTES", "16MiB"),
+            positive_size("INGEST_MAX_DECOMPRESSED_BYTES", "64MiB"),
             max_inflight,
             GateConfig(
                 timedelta(seconds=_bounded_duration("GATE_MAX_PAST", "24h")),
@@ -116,9 +107,9 @@ class IngestConfig:
             ),
             stream,
             _bounded_duration("JS_MAX_AGE", "45m"),
-            _positive_int64_size("JS_MAX_BYTES", "60GiB"),
+            positive_size("JS_MAX_BYTES", "60GiB"),
             _bounded_duration("QUARANTINE_MAX_AGE", "168h", positive=True),
-            _positive_int64_size("QUARANTINE_MAX_BYTES", "1GiB"),
+            positive_size("QUARANTINE_MAX_BYTES", "1GiB"),
             write_fence_age() if common.pipeline_mode == "direct-db" else None,
         )
 
@@ -365,7 +356,7 @@ async def _accept(request, config, sink, received_at, sample):
     try:
         duplicate = await sink.store(intake)
     except STORE_ERRORS as error:
-        LOGGER.warning("Batch storage failed (%s)", type(error).__name__)
+        LOGGER.warning("Batch storage failed (%s): %s", type(error).__name__, error)
         return _unavailable()
     finally:
         sample.store_duration = monotonic() - started

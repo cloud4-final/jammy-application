@@ -1135,3 +1135,112 @@ def test_export_backoff_starts_after_error_span_ends(monkeypatch):
 
     asyncio.run(run())
     provider.shutdown()
+
+
+def test_seal_keeps_an_existing_seal_written_by_another_instance(tmp_path, s3_fixture):
+    from unittest.mock import Mock
+
+    from archiver.parquet_writer import ObjectStore
+    from archiver.seal import Catalog, hour_prefix
+
+    s3, bucket, _ = s3_fixture
+    store = ObjectStore(s3, bucket, tmp_path, 1, 0, Mock())
+    prefix = hour_prefix("synth-small", HOUR)
+    seal_key = f"{prefix}_SEALED-i1.json"
+    watermark = HOUR + timedelta(hours=2)
+
+    def catalog_with(*sequences):
+        catalog = Catalog(store, timedelta(minutes=10))
+        for sequence in sequences:
+            catalog.add(
+                f"{prefix}i1-{sequence}-{sequence}.parquet",
+                {
+                    "source": "jetstream",
+                    "rows": 1,
+                    "min_event_time": HOUR.isoformat(),
+                    "max_event_time": watermark.isoformat(),
+                },
+            )
+        return catalog
+
+    assert not store.exists(seal_key)
+    catalog_with(1, 2).seal("jetstream")
+    original = store.read_json(seal_key)
+    assert original["files"] == [
+        f"{prefix}i1-1-1.parquet",
+        f"{prefix}i1-2-2.parquet",
+    ]
+
+    same = catalog_with(1, 2)
+    same.seal("jetstream")
+    assert seal_key in same.seals
+    assert store.read_json(seal_key) == original
+
+    # Another instance has the same files but a later watermark of its own.
+    later = catalog_with(1, 2)
+    later.advance("i1", (watermark + timedelta(hours=1)).isoformat())
+    later.seal("jetstream")
+    assert seal_key in later.seals
+    assert store.read_json(seal_key) == original
+
+    stale = catalog_with(1, 4)
+    with pytest.raises(OSError, match="seal differs"):
+        stale.seal("jetstream")
+    assert seal_key not in stale.seals
+    assert store.read_json(seal_key) == original
+
+
+def test_stream_retry_warning_logs_cause(caplog):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from archiver.main import Archiver
+
+    async def run():
+        stop = asyncio.Event()
+
+        async def poll():
+            stop.set()
+            raise OSError("bucket unreachable")
+
+        source = SimpleNamespace(
+            prepare=AsyncMock(), poll=poll, reset=AsyncMock(), drain=AsyncMock()
+        )
+        service = Archiver(SimpleNamespace(lateness=timedelta(0)), Mock(), Mock())
+        service.client = SimpleNamespace(is_connected=True)
+        await service.consume(stop, source)
+
+    with caplog.at_level("WARNING", logger="archiver.main"):
+        asyncio.run(run())
+    assert "Archive stream will retry" in caplog.text
+    assert "bucket unreachable" in caplog.text
+
+
+def test_shutdown_drain_retries_until_the_flush_succeeds(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from archiver.main import Archiver
+
+    now = [0.0]
+
+    async def pause(delay):
+        now[0] += delay
+
+    monkeypatch.setattr("archiver.main.asyncio.sleep", pause)
+    attempts = []
+
+    async def drain():
+        attempts.append(now[0])
+        # S3 recovers after timeout - min(2s, timeout/4) for SHUTDOWN_TIMEOUT_SECONDS=4.
+        if now[0] < 3.5:
+            raise OSError("bucket unreachable")
+
+    async def run():
+        stop = asyncio.Event()
+        stop.set()
+        service = Archiver(SimpleNamespace(lateness=timedelta(0)), Mock(), Mock())
+        await service.consume(stop, SimpleNamespace(drain=drain))
+
+    asyncio.run(run())
+    assert attempts == [0, 1, 2, 3, 4]

@@ -488,3 +488,97 @@ def test_inflight_gauges_track_active_requests(monkeypatch):
         asyncio.run(run())
     finally:
         provider.shutdown()
+
+
+def test_storage_failure_logs_cause(monkeypatch, caplog):
+    from ingest.main import IngestConfig, IntakeState, create_app
+    from nats.errors import Error as NatsError
+
+    for key, value in {
+        "SITE_ID": "test",
+        "NATS_URL": "nats://localhost",
+        "INGEST_STREAM": "raw",
+    }.items():
+        monkeypatch.setenv(key, value)
+    config = IngestConfig.from_env()
+    state = IntakeState(config)
+
+    class FailingSink:
+        async def store(self, intake):
+            raise NatsError("maximum bytes exceeded")
+
+    state.sink = FailingSink()
+    state.ready = True
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app(config, state)),
+            base_url="http://test",
+        ) as client:
+            response, _ = await post(client, batch())
+        assert response.status_code == 503
+
+    with caplog.at_level("WARNING", logger="ingest.main"):
+        asyncio.run(run())
+    assert "Batch storage failed" in caplog.text
+    assert "maximum bytes exceeded" in caplog.text
+
+
+def test_drain_finishes_a_request_that_completes_within_the_shutdown_timeout(monkeypatch):
+    from ingest import main
+    from ingest.main import IngestConfig, IntakeState
+
+    port = free_port()
+    for key, value in {
+        "SITE_ID": "test",
+        "NATS_URL": "nats://localhost",
+        "INGEST_STREAM": "raw",
+        "HTTP_PORT": str(port),
+        "SHUTDOWN_TIMEOUT_SECONDS": "4",
+    }.items():
+        monkeypatch.setenv(key, value)
+    config = IngestConfig.from_env()
+    state = IntakeState(config)
+
+    async def run():
+        entered = asyncio.Event()
+        closed = asyncio.Event()
+
+        class SlowSink:
+            async def store(self, intake):
+                entered.set()
+                # Finish after timeout - min(2s, timeout/4) = 3s but before the 4s timeout.
+                await asyncio.sleep(3.25)
+                return False
+
+            async def close(self):
+                closed.set()
+
+        async def maintain(_config, intake_state, _worker_index):
+            intake_state.sink = SlowSink()
+            intake_state.update_ready(True)
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(main, "_maintain", maintain)
+        stop = asyncio.Event()
+        serving = asyncio.create_task(main._serve_worker(config, state, stop))
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            for _ in range(50):
+                try:
+                    await client.get("/livez", timeout=0.2)
+                    break
+                except httpx.TransportError:
+                    await asyncio.sleep(0.1)
+            request = asyncio.create_task(post(client, batch()))
+            await asyncio.wait_for(entered.wait(), 5)
+            stop.set()
+            done, _ = await asyncio.wait({serving}, timeout=8)
+            if not done:
+                serving.cancel()
+                await asyncio.gather(serving, return_exceptions=True)
+            response, _ = await request
+        assert serving in done, "drain did not finish"
+        assert response.status_code == 202
+        assert closed.is_set()
+
+    asyncio.run(run())

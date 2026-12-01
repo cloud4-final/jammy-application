@@ -13,6 +13,7 @@ from time import monotonic
 import pyarrow as pa
 import pyarrow.parquet as pq
 from archiver.ratelimit import upload_config
+from botocore.exceptions import ClientError
 from jammy_common.profiles import project_primary_value
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -206,6 +207,15 @@ class ObjectStore:
             Bucket=self.bucket, Prefix=prefix
         )
         return [item["Key"] for page in pages for item in page.get("Contents", ())]
+
+    def exists(self, key):
+        try:
+            self.client.head_object(Bucket=self.bucket, Key=key)
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            raise
+        return True
 
     def read_json(self, key):
         with self.client.get_object(Bucket=self.bucket, Key=key)["Body"] as body:

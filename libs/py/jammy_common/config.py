@@ -147,12 +147,9 @@ def env_ratio[Number: (float, Decimal)](
         if number_type is Decimal
         else f"{name} must be in (0, 1]"
     )
+    value = env(name, default)
     try:
-        ratio = number_type(env(name, default))
-    except ConfigError:
-        if number_type is Decimal:
-            raise
-        raise ConfigError(message) from None
+        ratio = number_type(value)
     except (InvalidOperation, ValueError):
         raise ConfigError(message) from None
     finite = ratio.is_finite() if isinstance(ratio, Decimal) else isfinite(ratio)

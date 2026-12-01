@@ -18,6 +18,7 @@ def test_a_stream_flush_only_seals_its_committed_ingest_ids():
     from unittest.mock import Mock
 
     store = Mock()
+    store.exists.return_value = False
     catalog = Catalog(store, timedelta(minutes=10))
     prefix = hour_prefix("synth-small", HOUR)
     for ingest_id in ("ready", "incomplete"):
@@ -66,6 +67,9 @@ def test_catalog_with_s3_prefix_routes_raw_late_and_seals():
 
             def list(self, root):
                 return [k for k in self.data if k.startswith(root)]
+
+            def exists(self, key):
+                return key in self.data
 
             def read_json(self, key):
                 return self.data[key]
