@@ -13,8 +13,9 @@ logger = logging.getLogger(__name__)
 
 
 class SQSDrain:
-    def __init__(self, client, url, counter):
+    def __init__(self, client, url, counter, *, control_events=False, site_id=""):
         self.client, self.url, self.counter = client, url, counter
+        self.control_events, self.site_id = control_events, site_id
 
     async def ready(self) -> bool:
         try:
@@ -76,14 +77,28 @@ class SQSDrain:
         async with transaction() as conn:
             cursor = await conn.execute(
                 """
-                INSERT INTO jammy.instructions
-                    (instruction_id,body,body_sha256,target_reduction_kw,valid_from,valid_until,status,source)
-                VALUES (
-                    %s, %s, %s, %s, %s, %s,
-                    CASE WHEN %s <= clock_timestamp() THEN 'expired' ELSE 'accepted' END,
-                    'sqs'
+                WITH inserted AS (
+                    INSERT INTO jammy.instructions
+                        (instruction_id,body,body_sha256,target_reduction_kw,valid_from,valid_until,status,source)
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s,
+                        CASE WHEN %s <= clock_timestamp() THEN 'expired' ELSE 'accepted' END,
+                        'sqs'
+                    )
+                    ON CONFLICT (instruction_id) DO NOTHING RETURNING *
+                ), event AS (
+                    INSERT INTO jammy.control_events (event_type, site_id, instruction_id, data)
+                    SELECT 'instruction.received', %s, instruction_id,
+                        jsonb_build_object(
+                            'status', status, 'source', source,
+                            'target_reduction_kw', target_reduction_kw::text,
+                            'valid_from', jammy.rfc3339_ms(valid_from),
+                            'valid_until', jammy.rfc3339_ms(valid_until),
+                            'routing_keys', %s::text[], 'body_sha256', body_sha256
+                        )
+                    FROM inserted WHERE %s
                 )
-                ON CONFLICT (instruction_id) DO NOTHING RETURNING instruction_id
+                SELECT instruction_id FROM inserted
                 """,
                 (
                     instruction.instruction_id,
@@ -93,6 +108,9 @@ class SQSDrain:
                     instruction.valid_from,
                     instruction.valid_until,
                     instruction.valid_until,
+                    self.site_id,
+                    None if instruction.routing_keys is None else list(instruction.routing_keys),
+                    self.control_events,
                 ),
             )
             if await cursor.fetchone() is not None:
@@ -105,10 +123,23 @@ class SQSDrain:
             if row != (digest,):
                 return "conflict"
             await conn.execute(
-                """UPDATE jammy.instructions SET status = 'expired'
-                   WHERE instruction_id = %s AND status IN ('accepted', 'dispatching')
-                     AND valid_until <= clock_timestamp()""",
-                (instruction.instruction_id,),
+                """
+                WITH target AS (
+                    SELECT instruction_id, status FROM jammy.instructions
+                    WHERE instruction_id = %s AND status IN ('accepted', 'dispatching')
+                      AND valid_until <= clock_timestamp()
+                    FOR UPDATE
+                ), updated AS (
+                    UPDATE jammy.instructions AS i SET status = 'expired'
+                    FROM target WHERE i.instruction_id = target.instruction_id
+                    RETURNING i.instruction_id, target.status AS previous_status
+                )
+                INSERT INTO jammy.control_events (event_type, site_id, instruction_id, data)
+                SELECT 'instruction.status', %s, instruction_id,
+                    jsonb_build_object('status', 'expired', 'previous_status', previous_status)
+                FROM updated WHERE %s
+                """,
+                (instruction.instruction_id, self.site_id, self.control_events),
             )
             return "duplicate"
 

@@ -17,7 +17,7 @@ class StaleEpochError(Exception):
 
 async def submit(
     pool: AsyncConnectionPool, instruction: Instruction, body: bytes | bytearray,
-    *, site_id: str, lease_epoch: int | None,
+    *, site_id: str, lease_epoch: int | None, events: bool = False,
 ) -> tuple[dict, bool]:
     body_hash = hashlib.sha256(body).hexdigest()
     async with pool.connection(timeout=2) as conn, conn.cursor(row_factory=dict_row) as cursor:
@@ -31,15 +31,33 @@ async def submit(
                 raise StaleEpochError
         await cursor.execute(
             """
-            INSERT INTO jammy.instructions (
-                instruction_id, body, body_sha256, target_reduction_kw,
-                valid_from, valid_until, status, source, lease_epoch
+            WITH context AS (
+                SELECT %s::text AS site_id, %s::boolean AS events, %s::text[] AS routing_keys
+            ), inserted AS (
+                INSERT INTO jammy.instructions (
+                    instruction_id, body, body_sha256, target_reduction_kw,
+                    valid_from, valid_until, status, source, lease_epoch
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'accepted', 'https', %s)
+                ON CONFLICT (instruction_id) DO NOTHING
+                RETURNING *
+            ), event AS (
+                INSERT INTO jammy.control_events (event_type, site_id, instruction_id, epoch, data)
+                SELECT 'instruction.received', site_id, instruction_id, lease_epoch,
+                       jsonb_build_object(
+                           'status', status, 'source', source,
+                           'target_reduction_kw', target_reduction_kw::text,
+                           'valid_from', jammy.rfc3339_ms(valid_from),
+                           'valid_until', jammy.rfc3339_ms(valid_until),
+                           'routing_keys', routing_keys, 'body_sha256', body_sha256
+                       )
+                FROM inserted, context WHERE events
             )
-            VALUES (%s, %s, %s, %s, %s, %s, 'accepted', 'https', %s)
-            ON CONFLICT (instruction_id) DO NOTHING
-            RETURNING instruction_id, status, received_at
+            SELECT instruction_id, status, received_at FROM inserted
             """,
             (
+                site_id, events,
+                None if instruction.routing_keys is None else list(instruction.routing_keys),
                 instruction.instruction_id, body, body_hash, instruction.target_reduction_kw,
                 instruction.valid_from, instruction.valid_until, lease_epoch,
             ),

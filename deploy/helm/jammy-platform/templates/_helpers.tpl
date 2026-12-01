@@ -101,7 +101,9 @@ tolerations:
 {{- $s3 := $capabilities.s3 -}}
 {{- $hmac := $capabilities.hmac -}}
 {{- $dashboard := $capabilities.dashboard -}}
-{{- $natsCreds := and $jetstream $global.nats.existingSecret -}}
+{{- $controlEvents := $global.controlEvents.enabled -}}
+{{- $dispatcherEvents := and $controlEvents (eq $svc "dispatcher") -}}
+{{- $natsCreds := and (or $jetstream $dispatcherEvents) $global.nats.existingSecret -}}
 {{- $http := $capabilities.http -}}
 {{- $dispatcherHA := and (eq $svc "dispatcher") (gt (int $app.replicas) 1) -}}
 {{- $image := $svc -}}
@@ -125,9 +127,6 @@ tolerations:
 {{- end }}
 {{- if $jetstream }}
   {{- $_ := set $env "NATS_URL" (required "global.nats.url is required in jetstream mode" $global.nats.url) }}
-  {{- if $natsCreds }}
-    {{- $_ := set $env "NATS_CREDS_FILE" "/var/run/jammy/nats/credentials" }}
-  {{- end }}
   {{- if eq $svc "ingest" }}
     {{- $_ := set $env "INGEST_STREAM" (required "each ingest instance needs a stream in jetstream mode" .stream) }}
   {{- else }}
@@ -137,6 +136,22 @@ tolerations:
     {{- end }}
     {{- $_ := set $env "NATS_STREAMS" (join "," $streams) }}
   {{- end }}
+{{- end }}
+{{- if and $controlEvents (has $svc (list "instruction-api" "dispatcher")) }}
+  {{- $_ := set $env "CONTROL_EVENTS_ENABLED" "true" }}
+{{- end }}
+{{- if $dispatcherEvents }}
+  {{- $_ := set $env "NATS_URL" (required "global.nats.url is required when global.controlEvents.enabled" $global.nats.url) }}
+  {{- $_ := set $env "CONTROL_EVENTS_STREAM" (default (printf "control-%s" $global.siteId) $global.controlEvents.stream) }}
+  {{- with $global.controlEvents.maxAge }}
+    {{- $_ := set $env "CONTROL_EVENTS_MAX_AGE" . }}
+  {{- end }}
+  {{- with $global.controlEvents.maxBytes }}
+    {{- $_ := set $env "CONTROL_EVENTS_MAX_BYTES" . }}
+  {{- end }}
+{{- end }}
+{{- if $natsCreds }}
+  {{- $_ := set $env "NATS_CREDS_FILE" "/var/run/jammy/nats/credentials" }}
 {{- end }}
 {{- if $s3 }}
   {{- $_ := set $env "S3_BUCKET" (required "global.s3.bucket is required for S3 services" $global.s3.bucket) }}

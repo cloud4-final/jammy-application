@@ -4,7 +4,10 @@
 MAX_FUTURE_SECONDS = 300
 
 
-async def refresh_ranking(conn_or_cursor, *, state_max_age: int, abnormal_lookback: int):
+async def refresh_ranking(
+    conn_or_cursor, *, state_max_age: int, abnormal_lookback: int,
+    events=False, site_id="", generation=None, epoch=None,
+):
     result = await conn_or_cursor.execute(
         """
         WITH settings AS (
@@ -92,15 +95,33 @@ async def refresh_ranking(conn_or_cursor, *, state_max_age: int, abnormal_lookba
                 IS DISTINCT FROM
                   (EXCLUDED.rank_order, EXCLUDED.cumulative_reduction_kw,
                    EXCLUDED.last_curtailed_round_at, EXCLUDED.last_acked_at, EXCLUDED.abnormal)
+            RETURNING asset_id
         ), removed AS (
             DELETE FROM jammy.curtailment_ranking AS existing
             WHERE NOT EXISTS (SELECT 1 FROM ranked WHERE asset_id = existing.asset_id)
+            RETURNING asset_id
+        ), event AS (
+            INSERT INTO jammy.control_events (event_type, site_id, generation, epoch, data)
+            SELECT 'ranking.updated', %s, %s, %s, jsonb_build_object('rows', coalesce((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'asset_id', asset_id, 'rank_order', rank_order,
+                    'cumulative_reduction_kw', round(cumulative_reduction_kw, 3)::text,
+                    'last_curtailed_round_at', jammy.rfc3339_ms(last_curtailed_round_at),
+                    'last_acked_at', jammy.rfc3339_ms(last_acked_at),
+                    'abnormal', abnormal
+                ) ORDER BY rank_order NULLS LAST, asset_id COLLATE "C")
+                FROM ranked
+            ), '[]'))
+            WHERE %s AND (EXISTS (SELECT 1 FROM upserted) OR EXISTS (SELECT 1 FROM removed))
         )
         SELECT asset_id, rank_order, abnormal,
                CASE WHEN rank_order IS NOT NULL THEN power ELSE 0 END AS power
         FROM ranked
         ORDER BY rank_order NULLS LAST, asset_id COLLATE "C"
         """,
-        (state_max_age, abnormal_lookback, MAX_FUTURE_SECONDS),
+        (
+            state_max_age, abnormal_lookback, MAX_FUTURE_SECONDS,
+            site_id, generation, epoch, events,
+        ),
     )
     return await result.fetchall()

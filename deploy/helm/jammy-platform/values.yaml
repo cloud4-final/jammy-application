@@ -10,6 +10,13 @@ global:
     url: ""
     # Optional Secret with key NATS_CREDS when NATS requires credentials.
     existingSecret: ""
+  # Publish control state changes to JetStream. Requires nats.url in either pipeline mode.
+  controlEvents:
+    enabled: false
+    # Empty uses control-<siteId>, and the application defaults for age and size.
+    stream: ""
+    maxAge: ""
+    maxBytes: ""
   s3:
     bucket: ""
     prefix: ""

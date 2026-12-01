@@ -29,7 +29,7 @@ An invalid value fails startup. The shared [environment fixtures](testdata/env_c
 | `WRITE_FENCE` | `false` | No | Require a fresh local site lease from a DynamoDB-enabled dispatcher for processor and direct-db ingest writes. |
 | `DB_POOL_MIN` | `1` | No | Minimum PostgreSQL connections per container. The pool opens in the background; startup never waits for the DB (readiness reports it). |
 | `DB_POOL_MAX` | `10` | No | Maximum PostgreSQL connections per instance (per pod). Go services use one pool. |
-| `NATS_URL` | — | In `jetstream` mode | NATS endpoint for ingest, processor and archiver. |
+| `NATS_URL` | — | In `jetstream` mode, and for the dispatcher with control events | NATS endpoint for ingest, processor, archiver and dispatcher. |
 | `NATS_CREDS_FILE` | — | When NATS requires credentials | Path to the NATS credentials file. |
 | `INGEST_STREAM` | — | Ingest in `jetstream` mode | Instance-specific stream, for example `raw-a1`. |
 | `NATS_STREAMS` | — | Processor and archiver in `jetstream` mode | Comma-separated list of ingest streams with no spaces, for example `raw-a1,raw-a2`. |
@@ -84,6 +84,19 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `RANKING_ABNORMAL_LOOKBACK` | `15m` | No | Lookback window (`s`, `m`, or `h`) for `over_capacity`, `drop`, and `command_failed` abnormal checks in `ranking` mode. |
 
 The default liveness limit allows for two DynamoDB calls per renewal, each with a 2-second connect timeout, a 3-second read timeout and no SDK retries. It also leaves room for a serialized readiness read and the default 2.5-second loop delay. Size the limit for the configured renewal cadence and expected dependency latency.
+
+## control events
+
+| Variable | Default | Required | Use |
+| --- | --- | --- | --- |
+| `CONTROL_EVENTS_ENABLED` | `false` | No | instruction-api and dispatcher write [control events](CONTROL_EVENTS.md) to the outbox. The dispatcher also publishes them. |
+| `CONTROL_EVENTS_STREAM` | — | Dispatcher when enabled | JetStream stream name, without `>`, `*`, `.`, space, `/`, `\` or control whitespace. |
+| `CONTROL_EVENTS_MAX_AGE` | `168h` | No | Dispatcher. Stream retention age; must be positive. |
+| `CONTROL_EVENTS_MAX_BYTES` | `1GiB` | No | Dispatcher. Stream storage limit. |
+
+When enabled, the dispatcher also requires `NATS_URL` (and `NATS_CREDS_FILE` when needed) in either
+`PIPELINE_MODE`, and `DB_POOL_MAX` of at least `2`. Readiness does not depend on NATS.
+instruction-api does not connect to NATS.
 
 ## operator-dashboard
 

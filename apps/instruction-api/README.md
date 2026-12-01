@@ -11,6 +11,9 @@ migration. See [environment variables](../../contracts/ENV.md) for shared
 settings. The API listens on 8080 by default and the admin endpoints
 `/livez`, `/readyz`, and `/metrics` listen on 9090.
 
+With `CONTROL_EVENTS_ENABLED=true`, each new instruction also writes an
+`instruction.received` [control event](../../contracts/CONTROL_EVENTS.md) for the dispatcher to publish.
+
 From the repository root, run `uv run --package instruction-api python -m
 instruction_api.main`. Run the tests with `uv run --package instruction-api
 pytest apps/instruction-api -q`. The integration tests require Docker.
