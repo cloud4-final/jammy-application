@@ -31,6 +31,10 @@ Create the namespace and prepare the Secret before installation. The Secret uses
 
 The chart supplies the mode, stream names, probe ports, and standard Secret references. Use each service's `env` map for settings in [ENV.md](../../../contracts/ENV.md), and its `resources` map to size each workload for the site. Default Services are ClusterIP. To expose `instruction-api` or an ingest instance externally, set its `service.type` to `NodePort` and optionally set `service.nodePort`. Admin probes and Alloy scrapes use pod port 9090. The ingress NetworkPolicy allows API port 8080 and allows pods in `global.monitoringNamespace` to reach admin port 9090.
 
+## Per-stream archiver instances
+
+By default (`archiver.instances: []`), the chart runs a single `archiver` Deployment subscribed to all `ingest.instances` streams. In `jetstream` mode, set `archiver.instances` (each entry with `name`, `stream`, and optional `nodeSelector` merged over `archiver.nodeSelector`) to run one `archiver-<name>` Deployment (`strategy: Recreate`), Service, and PDB per stream. Every `ingest.instances` stream must be covered exactly once.
+
 ## Operator dashboard
 
 Before enabling the dashboard, add these keys to the Secret named by `global.existingSecret`.

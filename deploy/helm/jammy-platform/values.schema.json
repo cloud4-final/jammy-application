@@ -79,7 +79,19 @@
       ]
     },
     "processor": {"$ref": "#/definitions/pipelineApp"},
-    "archiver": {"$ref": "#/definitions/pipelineApp"},
+    "archiver": {
+      "allOf": [
+        {"$ref": "#/definitions/pipelineApp"},
+        {
+          "properties": {
+            "instances": {
+              "type": "array",
+              "items": {"$ref": "#/definitions/archiverInstance"}
+            }
+          }
+        }
+      ]
+    },
     "portal-publisher": {"$ref": "#/definitions/app"},
     "plantsim": {"$ref": "#/definitions/app"},
     "migrate": {"$ref": "#/definitions/app"}
@@ -114,6 +126,15 @@
         "stream": {"type": "string", "pattern": "^[^.,* >/[:space:]]+$"},
         "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
         "service": {"$ref": "#/definitions/service"}
+      }
+    },
+    "archiverInstance": {
+      "type": "object",
+      "required": ["name", "stream"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", "maxLength": 40},
+        "stream": {"type": "string", "pattern": "^[^.,* >/[:space:]]+$"},
+        "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}}
       }
     },
     "service": {
