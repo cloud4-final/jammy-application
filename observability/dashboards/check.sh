@@ -12,6 +12,7 @@ import sys
 root = Path(sys.argv[1])
 dashboard_dir = root / "observability/dashboards"
 dashboards = ("platform-overview", "data-pipeline", "control-path", "experiment-run")
+infra_dashboards = ("sre-saturation", "experiment-lab", "topology-and-logs")
 variables = {"run_id", "arm", "site", "service"}
 contract = (root / "contracts/METRICS.md").read_text()
 
@@ -35,7 +36,7 @@ for rule in re.findall(r"\brule\s*\{(.*?)^\s*\}", k8s, re.MULTILINE | re.DOTALL)
 for role in ("ingest", "processor", "archiver", "portal-publisher"):
     variants = ("-go", "-py") if role != "portal-publisher" else ("",)
     for variant in variants:
-        labels = {"__meta_kubernetes_pod_container_image": f"ghcr.io/cloud4-final/jammy-application/{role}{variant}:0.1.0"}
+        labels = {"__meta_kubernetes_pod_container_image": f"ghcr.io/cloud4-final/jammy-5th/{role}{variant}:0.1.0"}
         for source, regex, replacement in service_rules:
             match = re.fullmatch(regex, labels.get(source, ""))
             if match:
@@ -58,7 +59,7 @@ result_values = {
 selector_pattern = re.compile(rf"({metric_pattern})?\s*\{{([^{{}}]*)\}}")
 matcher_pattern = re.compile(rf'({label_pattern})\s*(=~|!~|!=|=)\s*("(?:\\.|[^"\\])*")')
 grouping_pattern = r"\b(?:by|without|on|ignoring|group_left|group_right)\s*\(([^()]*)\)"
-allowed_functions = {"rate", "sum", "histogram_quantile"}
+allowed_functions = {"rate", "sum", "histogram_quantile", "avg", "max", "min", "count", "clamp_min", "label_join"}
 metrics = set(re.findall(r"`(jammy_[a-z0-9_]+|http_server_request_duration_seconds)`", contract))
 if not metrics:
     raise SystemExit("No application metrics found in METRICS.md")
@@ -127,6 +128,9 @@ def validate_labels(expression, names):
 
 def panel_expressions(item):
     if isinstance(item, dict):
+        ds = item.get("datasource")
+        if isinstance(ds, dict) and ds.get("type") not in (None, "prometheus"):
+            return
         for key, value in item.items():
             if key == "expr":
                 yield value
@@ -171,7 +175,44 @@ for uid in dashboards:
     count += len(expressions)
     print(f"PASS {path.name}: {len(expressions)} PromQL expressions")
 
-print(f"PASS {len(dashboards)} dashboards, {count} expressions")
+infra_prefixes = (
+    "jammy_", "http_server_", "up",
+    "node_", "container_", "kube_", "pg_", "nats_", "jetstream_", "gnatsd_",
+    "nvme_", "probe_", "libvirt_", "ALERTS",
+)
+for uid in infra_dashboards:
+    path = dashboard_dir / f"{uid}.json"
+    if not path.is_file():
+        raise SystemExit(f"Missing dashboard: {path.relative_to(root)}")
+    data = json.loads(path.read_text())
+    if data.get("uid") != uid:
+        raise SystemExit(f"{path.name}: expected uid={uid}")
+    template = data["templating"]["list"]
+    if "site" not in {variable["name"] for variable in template}:
+        raise SystemExit(f"{path.name}: expected site variable")
+    expressions = list(panel_expressions(data["panels"]))
+    if not expressions:
+        raise SystemExit(f"{path.name}: no panel PromQL expressions")
+    for variable in template:
+        query = variable["query"]
+        if isinstance(query, dict):
+            query = query["query"]
+        match = re.fullmatch(r"label_values\((.+),\s*" + variable["name"] + r"\)", query)
+        if not match:
+            raise SystemExit(f"{path.name}: invalid query for variable {variable['name']}")
+        expressions.append(match.group(1))
+    for expression in expressions:
+        try:
+            names = metric_names(expression)
+            if not names or any(not name.startswith(infra_prefixes) for name in names):
+                bad = sorted(n for n in names if not n.startswith(infra_prefixes))
+                raise ValueError(f"unsupported infra metrics {bad}")
+        except ValueError as error:
+            raise SystemExit(f"{path.name}: {error} in {expression}") from error
+    count += len(expressions)
+    print(f"PASS {path.name}: {len(expressions)} PromQL expressions")
+
+print(f"PASS {len(dashboards) + len(infra_dashboards)} dashboards, {count} expressions")
 PY
 
 alloy_dir="$root/observability/alloy"

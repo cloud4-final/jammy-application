@@ -1,20 +1,25 @@
 {
   "uid": "experiment-run",
-  "title": "JAMMY Experiment Run",
+  "title": "JAMMY Experiment Run Comparison (run_id × arm)",
+  "tags": [
+    "jammy",
+    "experiment"
+  ],
+  "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
-  "editable": true,
-  "timezone": "utc",
+  "version": 3,
+  "editable": false,
+  "refresh": "10s",
+  "graphTooltip": 1,
   "time": {
-    "from": "now-1h",
+    "from": "now-30m",
     "to": "now"
   },
-  "refresh": "30s",
   "templating": {
     "list": [
       {
         "name": "run_id",
-        "label": "Run Id",
+        "label": "Run ID",
         "type": "query",
         "datasource": {
           "type": "prometheus",
@@ -25,6 +30,7 @@
         "allValue": ".*",
         "multi": true,
         "refresh": 1,
+        "sort": 1,
         "current": {
           "selected": true,
           "text": "All",
@@ -44,6 +50,7 @@
         "allValue": ".*",
         "multi": true,
         "refresh": 1,
+        "sort": 1,
         "current": {
           "selected": true,
           "text": "All",
@@ -63,6 +70,7 @@
         "allValue": ".*",
         "multi": true,
         "refresh": 1,
+        "sort": 1,
         "current": {
           "selected": true,
           "text": "All",
@@ -82,6 +90,7 @@
         "allValue": ".*",
         "multi": true,
         "refresh": 1,
+        "sort": 1,
         "current": {
           "selected": true,
           "text": "All",
@@ -92,9 +101,20 @@
   },
   "panels": [
     {
-      "id": 1,
+      "type": "row",
+      "title": "Experiment Throughput & Error Comparison",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
       "type": "timeseries",
-      "title": "Accepted ingest events by run and arm",
+      "title": "Accepted Ingest Events/s by Run & Arm",
       "datasource": {
         "type": "prometheus",
         "uid": "jammy-metrics"
@@ -103,30 +123,60 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 0
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops"
-        },
-        "overrides": []
+        "y": 1
       },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "jammy-metrics"
           },
-          "expr": "sum by (run_id, arm, site, service) (rate(jammy_ingest_events_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",result=\"accepted\"}[$__rate_interval]))",
-          "legendFormat": "{{run_id}} {{arm}} {{site}} {{service}}"
+          "expr": "sum by (run_id, arm, site) (rate(jammy_ingest_events_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",result=\"accepted\"}[$__rate_interval]))",
+          "legendFormat": "{{run_id}} / {{arm}} / {{site}}",
+          "refId": "A"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 2
     },
     {
-      "id": 2,
       "type": "timeseries",
-      "title": "Ingest wire throughput by run and arm",
+      "title": "Ingest Wire Throughput (B/s) by Run & Arm",
       "datasource": {
         "type": "prometheus",
         "uid": "jammy-metrics"
@@ -135,30 +185,60 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 0
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "Bps"
-        },
-        "overrides": []
+        "y": 1
       },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "jammy-metrics"
           },
-          "expr": "sum by (run_id, arm, site, service) (rate(jammy_ingest_bytes_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",kind=\"wire\"}[$__rate_interval]))",
-          "legendFormat": "{{run_id}} {{arm}} {{site}} {{service}}"
+          "expr": "sum by (run_id, arm, site) (rate(jammy_ingest_bytes_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",kind=\"wire\"}[$__rate_interval]))",
+          "legendFormat": "{{run_id}} / {{arm}} / {{site}}",
+          "refId": "A"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 3
     },
     {
-      "id": 3,
       "type": "timeseries",
-      "title": "Processor batch results by run and arm",
+      "title": "HTTP 5xx & Ingest Rejection Rate % by Run & Arm",
       "datasource": {
         "type": "prometheus",
         "uid": "jammy-metrics"
@@ -167,30 +247,70 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 8
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops"
-        },
-        "overrides": []
+        "y": 9
       },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "jammy-metrics"
           },
-          "expr": "sum by (run_id, arm, site, service, result) (rate(jammy_processor_batches_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval]))",
-          "legendFormat": "{{run_id}} {{arm}} {{site}} {{service}} {{result}}"
+          "expr": "100 * sum by (run_id, arm) (rate(http_server_request_duration_seconds_count{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",http_response_status_code=~\"5[0-9]{2}\"}[$__rate_interval])) / clamp_min(sum by (run_id, arm) (rate(http_server_request_duration_seconds_count{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval])), 0.0001)",
+          "legendFormat": "HTTP 5xx % ({{run_id}}/{{arm}})",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "100 * sum by (run_id, arm) (rate(jammy_ingest_events_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",result=\"rejected\"}[$__rate_interval])) / clamp_min(sum by (run_id, arm) (rate(jammy_ingest_events_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval])), 0.0001)",
+          "legendFormat": "Ingest rejected % ({{run_id}}/{{arm}})",
+          "refId": "B"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 4
     },
     {
-      "id": 4,
       "type": "timeseries",
-      "title": "Archiver upload throughput by run and arm",
+      "title": "Processor & Archiver Throughput by Run & Arm",
       "datasource": {
         "type": "prometheus",
         "uid": "jammy-metrics"
@@ -199,25 +319,229 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 8
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "Bps"
-        },
-        "overrides": []
+        "y": 9
       },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "jammy-metrics"
           },
-          "expr": "sum by (run_id, arm, site, service) (rate(jammy_archiver_upload_bytes_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval]))",
-          "legendFormat": "{{run_id}} {{arm}} {{site}} {{service}}"
+          "expr": "sum by (run_id, arm, result) (rate(jammy_processor_batches_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval]))",
+          "legendFormat": "proc {{run_id}}/{{arm}} {{result}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "sum by (run_id, arm) (rate(jammy_archiver_upload_bytes_total{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval]))",
+          "legendFormat": "arch {{run_id}}/{{arm}} B/s",
+          "refId": "B"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5
+    },
+    {
+      "type": "row",
+      "title": "Experiment Latency & Backlog Comparison",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
+      "id": 6
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP 2xx p99 & Worker p99 by Run & Arm",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jammy-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 18
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "histogram_quantile(0.99, sum by (run_id, arm, le) (rate(http_server_request_duration_seconds_bucket{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\",http_response_status_code=~\"2[0-9]{2}\"}[$__rate_interval])))",
+          "legendFormat": "HTTP 2xx p99 ({{run_id}}/{{arm}})",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "histogram_quantile(0.99, sum by (run_id, arm, le) (rate(jammy_processor_commit_duration_seconds_bucket{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval])))",
+          "legendFormat": "Proc commit p99 ({{run_id}}/{{arm}})",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "histogram_quantile(0.99, sum by (run_id, arm, le) (rate(jammy_archiver_upload_duration_seconds_bucket{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"}[$__rate_interval])))",
+          "legendFormat": "Arch upload p99 ({{run_id}}/{{arm}})",
+          "refId": "C"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Backlog: Processor Lag & Archiver Unacked by Run & Arm",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "jammy-metrics"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 18
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "max by (run_id, arm, site) (jammy_processor_lag_seconds{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"})",
+          "legendFormat": "proc lag s ({{run_id}}/{{arm}}/{{site}})",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "jammy-metrics"
+          },
+          "expr": "sum by (run_id, arm, site) (jammy_archiver_unacked_messages{run_id=~\"${run_id:regex}\",arm=~\"${arm:regex}\",site=~\"${site:regex}\",service=~\"${service:regex}\"})",
+          "legendFormat": "arch unacked ({{run_id}}/{{arm}}/{{site}})",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 8
     }
   ]
 }
