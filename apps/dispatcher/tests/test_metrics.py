@@ -65,7 +65,10 @@ def test_dispatcher_metrics_expose_expected_names_labels_and_buckets(monkeypatch
                         {"Body": "{}", "ReceiptHandle": "r4"},
                     ]
                 }
-            raise EndpointConnectionError(endpoint_url="http://127.0.0.1:1")
+            if self.calls == 2:
+                raise EndpointConnectionError(endpoint_url="http://127.0.0.1:1")
+            # The drain task may poll again before the test stops; keep counts exact.
+            return {}
 
         def delete_message(self, **_kwargs):
             pass
