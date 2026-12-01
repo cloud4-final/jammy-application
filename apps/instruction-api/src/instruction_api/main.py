@@ -19,6 +19,7 @@ from jammy_common.config import (
     ConfigError,
     config_error_exit,
     env,
+    parse_bool,
     positive_size,
 )
 from jammy_common.http import HeaderTimeoutProtocol
@@ -74,6 +75,7 @@ def create_app(
     *,
     site_id: str | None = None,
     max_body: int | None = None,
+    control_events: bool = False,
 ) -> FastAPI:
     if site_id is None:
         site_id = env("SITE_ID")
@@ -160,7 +162,9 @@ def create_app(
             instruction = Instruction.model_validate_json(body)
         except ValidationError:
             return problem("invalid_body")
-        if "\0" in instruction.instruction_id:
+        if "\0" in instruction.instruction_id or any(
+            "\0" in key for key in (instruction.routing_keys or ())
+        ):
             # PostgreSQL text cannot store a NUL character.
             return problem("invalid_body")
         lease_epoch = None
@@ -171,6 +175,7 @@ def create_app(
         try:
             receipt, created = await repo.submit(
                 pool, instruction, body, site_id=site_id, lease_epoch=lease_epoch,
+                events=control_events,
             )
         except repo.StaleEpochError:
             return problem("stale_epoch")
@@ -206,11 +211,17 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig, auth: HMACAuth) -> None:
     if not cfg.instance_id:
         raise ConfigError("INSTANCE_ID must not be empty")
     max_body = positive_size("INSTRUCTION_MAX_BODY_BYTES", "65536")
+    control_events = parse_bool(
+        "CONTROL_EVENTS_ENABLED", env("CONTROL_EVENTS_ENABLED", "false")
+    )
     logging.setup(SERVICE, cfg)
     meter = obs.setup(SERVICE, cfg)
     pool = await db.pool(cfg, workers=1)
 
-    app = create_app(pool, auth, meter, site_id=cfg.site_id, max_body=max_body)
+    app = create_app(
+        pool, auth, meter, site_id=cfg.site_id, max_body=max_body,
+        control_events=control_events,
+    )
     public = _PublicServer(uvicorn.Config(
         app,
         host="0.0.0.0",

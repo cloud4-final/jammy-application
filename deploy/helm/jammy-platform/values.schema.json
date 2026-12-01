@@ -27,6 +27,15 @@
             "existingSecret": {"type": "string"}
           }
         },
+        "controlEvents": {
+          "type": "object",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "stream": {"type": "string", "pattern": "^[^.,* >/\\\\[:space:]]*$"},
+            "maxAge": {"type": "string"},
+            "maxBytes": {"type": "string"}
+          }
+        },
         "s3": {
           "type": "object",
           "properties": {

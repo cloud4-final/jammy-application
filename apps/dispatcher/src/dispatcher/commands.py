@@ -39,6 +39,7 @@ class Dispatcher:
         abnormal_lookback=900,
         meter=None,
         site_id="",
+        control_events=False,
         clock=monotonic,
     ):
         self.http = http
@@ -50,6 +51,7 @@ class Dispatcher:
         self.allocation_mode = allocation_mode
         self.abnormal_lookback = abnormal_lookback
         self.site_id = site_id
+        self.control_events = control_events
         self.clock = clock
         self._lease_generation = None
         self._renewal = None
@@ -181,7 +183,7 @@ class Dispatcher:
                 )
                 if not can_continue:
                     return True
-            await self._finalize(instruction["instruction_id"])
+            await self._finalize(instruction["instruction_id"], generation, lease.epoch)
             return True
         finally:
             self.duration.record(monotonic() - started)
@@ -236,6 +238,10 @@ class Dispatcher:
                     conn,
                     state_max_age=self.allocation_max_age,
                     abnormal_lookback=self.abnormal_lookback,
+                    events=self.control_events,
+                    site_id=self.site_id,
+                    generation=self.leader.generation,
+                    epoch=lease.epoch,
                 )
         except _RankingFenceLost:
             return
@@ -277,10 +283,37 @@ class Dispatcher:
                 await self._allocate(cursor, instruction, generation, epoch)
                 await cursor.execute(
                     """
-                    UPDATE jammy.instructions SET status = 'dispatching', allocation_mode = %s
-                    WHERE instruction_id = %s
+                    WITH updated AS (
+                        UPDATE jammy.instructions SET status = 'dispatching', allocation_mode = %s
+                        WHERE instruction_id = %s
+                        RETURNING instruction_id, allocation_mode
+                    )
+                    INSERT INTO jammy.control_events
+                        (event_type, site_id, instruction_id, generation, epoch, data)
+                    SELECT 'instruction.allocated', %s, u.instruction_id, %s, %s,
+                        jsonb_build_object(
+                            'allocation_mode', u.allocation_mode,
+                            'commands', coalesce((
+                                SELECT jsonb_agg(jsonb_build_object(
+                                    'command_id', command_id, 'asset_id', asset_id,
+                                    'reduction_kw', reduction_kw::text
+                                ) ORDER BY asset_id)
+                                FROM jammy.commands WHERE instruction_id = u.instruction_id
+                            ), '[]'),
+                            'exclusions', coalesce((
+                                SELECT jsonb_agg(jsonb_build_object(
+                                    'asset_id', asset_id, 'reasons', reasons
+                                ) ORDER BY asset_id)
+                                FROM jammy.allocation_exclusions
+                                WHERE instruction_id = u.instruction_id
+                            ), '[]')
+                        )
+                    FROM updated AS u WHERE %s
                     """,
-                    (self.allocation_mode, instruction_id),
+                    (
+                        self.allocation_mode, instruction_id,
+                        self.site_id, generation, epoch, self.control_events,
+                    ),
                 )
 
             await cursor.execute(
@@ -295,7 +328,9 @@ class Dispatcher:
     async def _allocate(self, cursor, instruction, generation, epoch):
         wanted = json.loads(instruction["body"]).get("routing_keys")
         if self.allocation_mode == "ranking":
-            allocations = await self._allocate_ranked(cursor, instruction, wanted)
+            allocations = await self._allocate_ranked(
+                cursor, instruction, wanted, generation, epoch
+            )
         else:
             await cursor.execute(
                 """
@@ -334,11 +369,15 @@ class Dispatcher:
             ],
         )
 
-    async def _allocate_ranked(self, cursor, instruction, wanted):
+    async def _allocate_ranked(self, cursor, instruction, wanted, generation, epoch):
         rows = await refresh_ranking(
             cursor,
             state_max_age=self.allocation_max_age,
             abnormal_lookback=self.abnormal_lookback,
+            events=self.control_events,
+            site_id=self.site_id,
+            generation=generation,
+            epoch=epoch,
         )
         selected = set(wanted) if wanted is not None else None
         ranked, exclusions = [], []
@@ -430,36 +469,76 @@ class Dispatcher:
         async with self.leader.transaction() as conn:
             await conn.execute(
                 """
-                UPDATE jammy.commands SET status = %s,
-                    acked_at = CASE WHEN %s = 'acked' THEN now() END
-                WHERE command_id = %s AND status = 'pending' AND generation = %s AND epoch = %s
+                WITH updated AS (
+                    UPDATE jammy.commands SET status = %s,
+                        acked_at = CASE WHEN %s = 'acked' THEN now() END
+                    WHERE command_id = %s AND status = 'pending' AND generation = %s AND epoch = %s
+                    RETURNING *
+                )
+                INSERT INTO jammy.control_events
+                    (event_type, site_id, instruction_id, generation, epoch, data)
+                SELECT 'command.result', %s, instruction_id, generation, epoch,
+                    jsonb_build_object(
+                        'command_id', command_id, 'asset_id', asset_id,
+                        'reduction_kw', reduction_kw::text, 'status', status,
+                        'sent_at', jammy.rfc3339_ms(sent_at),
+                        'acked_at', jammy.rfc3339_ms(acked_at)
+                    )
+                FROM updated WHERE %s
                 """,
-                (result, result, command_id, generation, epoch),
+                (
+                    result, result, command_id, generation, epoch,
+                    self.site_id, self.control_events,
+                ),
             )
         return True
 
-    async def _finalize(self, instruction_id):
+    async def _finalize(self, instruction_id, generation, epoch):
         async with self.leader.transaction() as conn:
             await conn.execute(
                 """
-                UPDATE jammy.instructions AS i
-                SET status = CASE WHEN targets.acked_kw = i.target_reduction_kw
-                                  THEN 'dispatched' ELSE 'partially_dispatched' END
-                FROM (
-                    SELECT coalesce(sum(reduction_kw) FILTER (WHERE status = 'acked'), 0) AS acked_kw,
-                           count(*) FILTER (WHERE status = 'pending') AS pending
-                    FROM jammy.commands WHERE instruction_id = %s
-                ) AS targets
-                WHERE i.instruction_id = %s AND i.status = 'dispatching' AND targets.pending = 0
+                WITH updated AS (
+                    UPDATE jammy.instructions AS i
+                    SET status = CASE WHEN targets.acked_kw = i.target_reduction_kw
+                                      THEN 'dispatched' ELSE 'partially_dispatched' END
+                    FROM (
+                        SELECT coalesce(sum(reduction_kw) FILTER (WHERE status = 'acked'), 0) AS acked_kw,
+                               count(*) FILTER (WHERE status = 'pending') AS pending
+                        FROM jammy.commands WHERE instruction_id = %s
+                    ) AS targets
+                    WHERE i.instruction_id = %s AND i.status = 'dispatching' AND targets.pending = 0
+                    RETURNING i.instruction_id, i.status
+                )
+                INSERT INTO jammy.control_events
+                    (event_type, site_id, instruction_id, generation, epoch, data)
+                SELECT 'instruction.status', %s, instruction_id, %s, %s,
+                    jsonb_build_object('status', status, 'previous_status', 'dispatching')
+                FROM updated WHERE %s
                 """,
-                (instruction_id, instruction_id),
+                (
+                    instruction_id, instruction_id,
+                    self.site_id, generation, epoch, self.control_events,
+                ),
             )
 
     async def expire(self):
         async with self.leader.transaction() as conn:
             await conn.execute(
                 """
-                UPDATE jammy.instructions SET status = 'expired'
-                WHERE status IN ('accepted', 'dispatching') AND valid_until <= now()
-                """
+                WITH target AS (
+                    SELECT instruction_id, status FROM jammy.instructions
+                    WHERE status IN ('accepted', 'dispatching') AND valid_until <= now()
+                    FOR UPDATE
+                ), updated AS (
+                    UPDATE jammy.instructions AS i SET status = 'expired'
+                    FROM target WHERE i.instruction_id = target.instruction_id
+                    RETURNING i.instruction_id, target.status AS previous_status
+                )
+                INSERT INTO jammy.control_events
+                    (event_type, site_id, instruction_id, generation, epoch, data)
+                SELECT 'instruction.status', %s, instruction_id, %s, %s,
+                    jsonb_build_object('status', 'expired', 'previous_status', previous_status)
+                FROM updated WHERE %s
+                """,
+                (self.site_id, self.leader.generation, self._state.epoch, self.control_events),
             )

@@ -58,5 +58,12 @@ See [the design plan §4](../../docs/plans/2026-11-30-ranking-and-operator-dashb
 and [the review rulings](../../docs/plans/2026-11-30-ranking-and-operator-dashboard-rulings.md)
 for the full specification.
 
+## Control events
+
+With `CONTROL_EVENTS_ENABLED=true` the dispatcher records its state changes in
+`jammy.control_events` and publishes them to JetStream while its lease is active. A NATS outage
+leaves rows unpublished and does not stop dispatching or change readiness. See the
+[control event contract](../../contracts/CONTROL_EVENTS.md).
+
 Run the tests with `uv run --package dispatcher pytest apps/dispatcher -q`.
-They use Docker for PostgreSQL, DynamoDB Local, and ElasticMQ.
+They use Docker for PostgreSQL, DynamoDB Local, ElasticMQ, and NATS.

@@ -1,0 +1,146 @@
+suite: control events
+templates:
+  - deployment-app.yaml
+  # The pod template checksums the ConfigMap template.
+  - configmap.yaml
+values:
+  - ../values-mvp.yaml
+  - site-values.yaml
+tests:
+  - it: is_disabled_by_default
+    template: deployment-app.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_ENABLED}
+          any: true
+        documentSelector: &dispatcher
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_URL}
+          any: true
+        documentSelector: *dispatcher
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_ENABLED}
+          any: true
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+  - it: configures_dispatcher_and_instruction_api
+    template: deployment-app.yaml
+    set:
+      global.controlEvents.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_URL, value: "nats://nats:4222"}
+        documentSelector: &dispatcher
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_STREAM, value: control-jammy-a}
+        documentSelector: *dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_ENABLED, value: "true"}
+        documentSelector: *dispatcher
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_MAX_AGE}
+          any: true
+        documentSelector: *dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_ENABLED, value: "true"}
+        documentSelector: &api
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_URL}
+          any: true
+        documentSelector: *api
+  - it: passes_stream_overrides
+    template: deployment-app.yaml
+    set:
+      global.controlEvents:
+        enabled: true
+        stream: control-b
+        maxAge: 24h
+        maxBytes: 2GiB
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: dispatcher
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_STREAM, value: control-b}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_MAX_AGE, value: 24h}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_MAX_BYTES, value: 2GiB}
+  - it: rejects_backslash_in_stream
+    template: deployment-app.yaml
+    set:
+      global.controlEvents:
+        enabled: true
+        stream: control\b
+    asserts:
+      - failedTemplate: {}
+  - it: keeps_raw_stream_subscriptions
+    template: deployment-app.yaml
+    values:
+      - ../values-split.yaml
+      - site-values.yaml
+    set:
+      global.controlEvents.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_STREAMS, value: "raw-a1,raw-a2"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_STREAMS, value: "raw-a1,raw-a2"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: archiver
+  - it: requires_a_nats_url
+    template: deployment-app.yaml
+    set:
+      global.controlEvents.enabled: true
+      global.nats.url: ""
+    asserts:
+      - failedTemplate:
+          errorMessage: global.nats.url is required when global.controlEvents.enabled
+  - it: mounts_nats_credentials_on_the_dispatcher
+    template: deployment-app.yaml
+    set:
+      global.controlEvents.enabled: true
+      global.nats.existingSecret: nats-creds
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: dispatcher
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_CREDS_FILE, value: /var/run/jammy/nats/credentials}
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content: {name: nats, mountPath: /var/run/jammy/nats, readOnly: true}
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: nats
+            secret:
+              secretName: nats-creds
+              items:
+                - {key: NATS_CREDS, path: credentials}

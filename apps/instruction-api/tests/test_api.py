@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import re
 import socket
@@ -706,3 +707,63 @@ def test_metrics_use_closed_results_and_route_templates(dsn, monkeypatch):
         }
 
     with_api(dsn, exercise, meter=obs.setup("instruction-api", CommonConfig.from_env()))
+
+
+def control_events(dsn, instruction_id):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(
+            """
+            SELECT event_type, site_id, generation, epoch, data
+            FROM jammy.control_events WHERE instruction_id = %s ORDER BY seq
+            """,
+            (instruction_id,),
+        ).fetchall()
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_new_instruction_writes_one_control_event(dsn, enabled):
+    instruction_id = str(uuid4())
+    data = body(instruction_id=instruction_id, routing_keys=["solar-1"])
+
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            app = create_app(
+                pool, HMACAuth({"k": KEY}, 300), NoOpMeter("test"), site_id="a",
+                control_events=enabled,
+            )
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                assert (await send(client, data, lease_epoch="7")).status_code == 202
+                assert (await send(client, data)).status_code == 200
+                conflicting = body(instruction_id=instruction_id, target_reduction_kw="1.000")
+                assert (await send(client, conflicting)).status_code == 409
+
+    asyncio.run(exercise())
+    expected = ("instruction.received", "a", None, 7, {
+        "status": "accepted",
+        "source": "https",
+        "target_reduction_kw": "12.500",
+        "valid_from": "2026-11-23T01:00:00.000Z",
+        "valid_until": "2026-11-23T02:00:00.000Z",
+        "routing_keys": ["solar-1"],
+        "body_sha256": hashlib.sha256(data).hexdigest(),
+    })
+    assert control_events(dsn, instruction_id) == ([expected] if enabled else [])
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_nul_routing_key_is_invalid_body(dsn, enabled):
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            app = create_app(
+                pool, HMACAuth({"k": KEY}, 300), NoOpMeter("test"), site_id="a",
+                control_events=enabled,
+            )
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                data = body(routing_keys=["solar-1", "bad\0key"])
+                problem(await send(client, data), 422, "invalid_body")
+
+    asyncio.run(exercise())

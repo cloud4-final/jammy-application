@@ -17,13 +17,17 @@ from jammy_common.config import (
     env_duration,
     env_int,
     env_ratio,
+    parse_bool,
     positive_int,
+    positive_size,
+    validate_nats_url,
 )
 from psycopg import Error
 from psycopg_pool import PoolTimeout
 
 from .commands import Dispatcher
 from .compliance import check_compliance
+from .control_events import ControlEventRelay
 from .leader import Leader
 from .lease import AWS_CONFIG, Lease
 from .sqs_drain import SQSDrain
@@ -36,6 +40,21 @@ ERROR_BACKOFF_SECONDS = 1
 
 def _tolerance() -> Decimal:
     return env_ratio("COMPLIANCE_TOLERANCE", "0.05", Decimal)
+
+
+def _control_event_settings() -> dict:
+    stream = env("CONTROL_EVENTS_STREAM", required=True)
+    if any(char in stream for char in ">*. /\\\t\r\n"):
+        raise ConfigError("invalid CONTROL_EVENTS_STREAM")
+    max_age = env_duration("CONTROL_EVENTS_MAX_AGE", "168h")
+    if max_age < 1:
+        raise ConfigError("CONTROL_EVENTS_MAX_AGE must be positive")
+    max_bytes = positive_size("CONTROL_EVENTS_MAX_BYTES", "1GiB")
+    validate_nats_url(env("NATS_URL", required=True))
+    # One connection holds the leader lock and the relay needs another.
+    if env_int("DB_POOL_MAX", 10) < 2:
+        raise ConfigError("DB_POOL_MAX must be at least 2")
+    return {"stream": stream, "max_age": max_age, "max_bytes": max_bytes}
 
 
 async def _postgres_ready(pool, leader: Leader) -> bool:
@@ -102,6 +121,10 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
         raise ConfigError("ALLOCATION_MODE must be proportional or ranking")
     abnormal_lookback = env_duration("RANKING_ABNORMAL_LOOKBACK", "15m")
     tolerance = _tolerance()
+    control_events = parse_bool(
+        "CONTROL_EVENTS_ENABLED", env("CONTROL_EVENTS_ENABLED", "false")
+    )
+    relay_settings = _control_event_settings() if control_events else None
     lease = Lease.from_env()
     liveness_seconds = (
         positive_int("LEASE_LIVENESS_SECONDS", 20) if lease.table is not None else None
@@ -117,7 +140,13 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
         client = boto3.client(
             "sqs", endpoint_url=env("SQS_ENDPOINT") or None, config=AWS_CONFIG
         )
-        sqs = SQSDrain(client, queue_url, meter.create_counter("jammy_dispatcher_sqs"))
+        sqs = SQSDrain(
+            client,
+            queue_url,
+            meter.create_counter("jammy_dispatcher_sqs"),
+            control_events=control_events,
+            site_id=cfg.site_id,
+        )
 
     pool = await db.pool(cfg, workers=1)
     leader = Leader(pool, holder=cfg.instance_id)
@@ -156,9 +185,21 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
                 abnormal_lookback=abnormal_lookback,
                 meter=meter,
                 site_id=cfg.site_id,
+                control_events=control_events,
             )
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(watch_shutdown())
+                if relay_settings is not None:
+                    relay = ControlEventRelay(
+                        pool,
+                        dispatcher.active_lease,
+                        counter=meter.create_counter("jammy_dispatcher_control_events"),
+                        backlog=meter.create_gauge(
+                            "jammy_dispatcher_control_events_backlog"
+                        ),
+                        **relay_settings,
+                    )
+                    tasks.create_task(relay.run(stop, cfg))
                 if lease.table is not None:
                     tasks.create_task(_renew(stop, renew_requested, dispatcher))
                     tasks.create_task(_watch_fence(stop, dispatcher))
