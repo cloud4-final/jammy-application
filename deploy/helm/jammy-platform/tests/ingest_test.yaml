@@ -94,7 +94,7 @@ tests:
             name: NATS_URL
             valueFrom:
               secretKeyRef:
-                name: jammy-secrets
+                name: jammy-platform-test
                 key: NATS_URL_A1
         documentIndex: 0
       - contains:
