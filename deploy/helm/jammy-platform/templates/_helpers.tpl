@@ -129,6 +129,8 @@ tolerations:
   {{- $_ := set $env "NATS_URL" (required "global.nats.url is required in jetstream mode" $global.nats.url) }}
   {{- if eq $svc "ingest" }}
     {{- $_ := set $env "INGEST_STREAM" (required "each ingest instance needs a stream in jetstream mode" .stream) }}
+  {{- else if .stream }}
+    {{- $_ := set $env "NATS_STREAMS" .stream }}
   {{- else }}
     {{- $streams := list }}
     {{- range $root.Values.ingest.instances }}
@@ -214,7 +216,7 @@ spec:
   selector:
     matchLabels:
       {{- include "jammy.selector" . | nindent 6 }}
-  {{- if eq $svc "ingest" }}
+  {{- if or (eq $svc "ingest") (and (eq $svc "archiver") .stream) }}
   strategy:
     type: Recreate
   {{- else if $dispatcherHA }}
