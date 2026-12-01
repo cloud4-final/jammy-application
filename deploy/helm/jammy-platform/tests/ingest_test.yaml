@@ -79,3 +79,25 @@ tests:
       - equal:
           path: spec.template.spec.imagePullSecrets
           value: [{name: ghcr-pull}]
+  - it: per_instance_nats_url_uses_secret_key_ref
+    set:
+      ingest.instances:
+        - name: a1
+          stream: raw-a1
+          natsUrlSecretKey: NATS_URL_A1
+        - name: a2
+          stream: raw-a2
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: NATS_URL
+            valueFrom:
+              secretKeyRef:
+                name: jammy-platform-test
+                key: NATS_URL_A1
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_URL, value: "nats://nats:4222"}
+        documentIndex: 1

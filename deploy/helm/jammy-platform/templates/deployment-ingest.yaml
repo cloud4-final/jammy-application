@@ -18,6 +18,6 @@
     {{- end }}
     {{- $selector := mergeOverwrite (deepCopy $.Values.ingest.nodeSelector) (default dict .nodeSelector) }}
 ---
-{{ include "jammy.workload" (dict "root" $ "service" "ingest" "component" (printf "ingest-%s" .name) "app" $.Values.ingest "stream" .stream "nodeSelector" $selector) }}
+{{ include "jammy.workload" (dict "root" $ "service" "ingest" "component" (printf "ingest-%s" .name) "app" $.Values.ingest "stream" .stream "natsUrlSecretKey" .natsUrlSecretKey "nodeSelector" $selector) }}
   {{- end }}
 {{- end }}

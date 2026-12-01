@@ -125,6 +125,7 @@
       "properties": {
         "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", "maxLength": 40},
         "stream": {"type": "string", "pattern": "^[^.,* >/[:space:]]+$"},
+        "natsUrlSecretKey": {"type": "string", "minLength": 1},
         "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
         "service": {"$ref": "#/definitions/service"}
       }
