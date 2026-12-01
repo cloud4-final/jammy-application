@@ -3,6 +3,7 @@
 import hashlib
 
 from jammy_common.instructions import Instruction
+from jammy_common.write_fence import Fence, write_connection
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -18,9 +19,13 @@ class StaleEpochError(Exception):
 async def submit(
     pool: AsyncConnectionPool, instruction: Instruction, body: bytes | bytearray,
     *, site_id: str, lease_epoch: int | None, events: bool = False,
+    fence: Fence | None = None,
 ) -> tuple[dict, bool]:
     body_hash = hashlib.sha256(body).hexdigest()
-    async with pool.connection(timeout=2) as conn, conn.cursor(row_factory=dict_row) as cursor:
+    async with (
+        write_connection(pool, fence, timeout=2) as conn,
+        conn.cursor(row_factory=dict_row) as cursor,
+    ):
         if lease_epoch is not None:
             await cursor.execute(
                 "SELECT epoch FROM jammy.site_lease_state WHERE site_id = %s FOR SHARE",

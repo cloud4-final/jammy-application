@@ -24,6 +24,7 @@ from jammy_common.config import (
 )
 from jammy_common.http import HeaderTimeoutProtocol
 from jammy_common.instructions import Instruction
+from jammy_common.write_fence import Fence, Fenced, write_fence_age
 from opentelemetry import trace
 from opentelemetry.metrics import Meter
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
@@ -76,6 +77,7 @@ def create_app(
     site_id: str | None = None,
     max_body: int | None = None,
     control_events: bool = False,
+    fence: Fence | None = None,
 ) -> FastAPI:
     if site_id is None:
         site_id = env("SITE_ID")
@@ -175,8 +177,11 @@ def create_app(
         try:
             receipt, created = await repo.submit(
                 pool, instruction, body, site_id=site_id, lease_epoch=lease_epoch,
-                events=control_events,
+                events=control_events, fence=fence,
             )
+        except Fenced:
+            # The command router keeps the command in SQS for the lease holder.
+            return problem("unavailable")
         except repo.StaleEpochError:
             return problem("stale_epoch")
         except repo.ConflictError:
@@ -214,13 +219,15 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig, auth: HMACAuth) -> None:
     control_events = parse_bool(
         "CONTROL_EVENTS_ENABLED", env("CONTROL_EVENTS_ENABLED", "false")
     )
+    fence_age = write_fence_age()
     logging.setup(SERVICE, cfg)
     meter = obs.setup(SERVICE, cfg)
     pool = await db.pool(cfg, workers=1)
 
+    fence = Fence(cfg.site_id, fence_age) if fence_age else None
     app = create_app(
         pool, auth, meter, site_id=cfg.site_id, max_body=max_body,
-        control_events=control_events,
+        control_events=control_events, fence=fence,
     )
     public = _PublicServer(uvicorn.Config(
         app,

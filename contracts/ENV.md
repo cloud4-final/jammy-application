@@ -26,7 +26,7 @@ An invalid value fails startup. The shared [environment fixtures](testdata/env_c
 | `SHUTDOWN_TIMEOUT_SECONDS` | `25` | No | SIGTERM drain deadline. Kubernetes termination grace period is 30 seconds. |
 | `PIPELINE_MODE` | `jetstream` | No | `jetstream` or `direct-db` for ingest, processor and archiver. |
 | `DATABASE_URL` / `DATABASE_URL_FILE` | — | When using PostgreSQL | PostgreSQL connection URL or file containing it. |
-| `WRITE_FENCE` | `false` | No | Require a fresh local site lease from a DynamoDB-enabled dispatcher for processor and direct-db ingest writes. |
+| `WRITE_FENCE` | `false` | No | Require a fresh local site lease from a DynamoDB-enabled dispatcher for processor, instruction-api and direct-db ingest writes. instruction-api answers `503` while fenced. |
 | `DB_POOL_MIN` | `1` | No | Minimum PostgreSQL connections per container. The pool opens in the background; startup never waits for the DB (readiness reports it). |
 | `DB_POOL_MAX` | `10` | No | Maximum PostgreSQL connections per instance (per pod). Go services use one pool. |
 | `NATS_URL` | — | In `jetstream` mode, and for the dispatcher with control events | NATS endpoint for ingest, processor, archiver and dispatcher. |
