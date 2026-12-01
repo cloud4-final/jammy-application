@@ -830,3 +830,160 @@ def test_nul_routing_key_is_invalid_body(dsn, enabled):
                 problem(await send(client, data), 422, "invalid_body")
 
     asyncio.run(exercise())
+
+
+def test_aws_command_router_defaults_epoch_command_id_and_commands_route(dsn):
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            async with pool.connection() as conn:
+                await conn.execute(
+                    "INSERT INTO jammy.site_lease_state VALUES ('aws-compat', true, 11, false, now()) "
+                    "ON CONFLICT (site_id) DO UPDATE SET epoch = EXCLUDED.epoch"
+                )
+            app = create_app(pool, HMACAuth({"k": KEY}, 300), NoOpMeter("test"), site_id="aws-compat")
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                cid = str(uuid4())
+                payload = json.dumps({
+                    "command_id": cid,
+                    "target_reduction_kw": "12.500",
+                    "valid_from": "2026-11-23T01:00:00Z",
+                    "valid_until": "2026-11-23T02:00:00Z",
+                }).encode()
+                ts = int(time.time())
+                headers = {
+                    "Content-Type": "application/json",
+                    "X-Jammy-Key-Id": "k",
+                    "X-Jammy-Timestamp": str(ts),
+                    "X-Jammy-Signature": sign(KEY, ts, "POST", "/commands", payload),
+                    "X-Lease-Epoch": "11",
+                }
+                created = await client.post("/commands", content=payload, headers=headers)
+                assert created.status_code == 202
+                assert created.json()["instruction_id"] == cid
+
+                duplicate = await client.post("/commands", content=payload, headers=headers)
+                assert duplicate.status_code == 200
+
+                payload2 = json.dumps({
+                    "command_id": str(uuid4()),
+                    "target_reduction_kw": "12.500",
+                    "valid_from": "2026-11-23T01:00:00Z",
+                    "valid_until": "2026-11-23T02:00:00Z",
+                }).encode()
+                stale_headers = {
+                    **headers,
+                    "X-Jammy-Signature": sign(KEY, ts, "POST", "/commands", payload2),
+                    "X-Lease-Epoch": "10",
+                }
+                problem(await client.post("/commands", content=payload2, headers=stale_headers), 409, "stale_epoch")
+
+                # X-Jammy-Lease-Epoch precedes X-Lease-Epoch in default LEASE_EPOCH_HEADER.
+                precedence_headers = {**stale_headers, "X-Jammy-Lease-Epoch": "11", "X-Lease-Epoch": "10"}
+                assert (await client.post("/commands", content=payload2, headers=precedence_headers)).status_code == 202
+
+                nul_payload = json.dumps({
+                    "command_id": "bad\0id",
+                    "target_reduction_kw": "12.500",
+                    "valid_from": "2026-11-23T01:00:00Z",
+                    "valid_until": "2026-11-23T02:00:00Z",
+                }).encode()
+                nul_headers = {**headers, "X-Jammy-Signature": sign(KEY, ts, "POST", "/commands", nul_payload)}
+                problem(await client.post("/commands", content=nul_payload, headers=nul_headers), 422, "invalid_body")
+
+    asyncio.run(exercise())
+
+
+def test_custom_header_and_route_env_configuration(dsn, tmp_path, monkeypatch):
+    keys_file = tmp_path / "keys.json"
+    keys_file.write_text(json.dumps({"k": KEY.decode()}), encoding="utf-8")
+    monkeypatch.setenv("HMAC_KEY_ID_HEADER", "X-Custom-Key")
+    monkeypatch.setenv("HMAC_TIMESTAMP_HEADER", "X-Custom-Ts")
+    monkeypatch.setenv("HMAC_SIGNATURE_HEADER", "X-Custom-Sig")
+    monkeypatch.setenv("LEASE_EPOCH_HEADER", "X-Custom-Epoch")
+    monkeypatch.setenv("INSTRUCTION_ID_FIELD", "command_id,instruction_id")
+    monkeypatch.setenv("INSTRUCTION_POST_PATHS", "/ingest/cmd")
+
+    auth = HMACAuth.from_file(str(keys_file))
+
+    async def exercise():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            async with pool.connection() as conn:
+                await conn.execute(
+                    "INSERT INTO jammy.site_lease_state VALUES ('custom-env', true, 3, false, now()) "
+                    "ON CONFLICT (site_id) DO UPDATE SET epoch = EXCLUDED.epoch"
+                )
+            app = create_app(pool, auth, NoOpMeter("test"), site_id="custom-env")
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                cid = str(uuid4())
+                both_ids = json.dumps({
+                    "instruction_id": str(uuid4()),
+                    "command_id": cid,
+                    "target_reduction_kw": "12.500",
+                    "valid_from": "2026-11-23T01:00:00Z",
+                    "valid_until": "2026-11-23T02:00:00Z",
+                }).encode()
+                ts = int(time.time())
+                custom_headers = {
+                    "Content-Type": "application/json",
+                    "X-Custom-Key": "k",
+                    "X-Custom-Ts": str(ts),
+                    "X-Custom-Sig": sign(KEY, ts, "POST", "/ingest/cmd", both_ids),
+                    "X-Custom-Epoch": "3",
+                }
+                created = await client.post("/ingest/cmd", content=both_ids, headers=custom_headers)
+                assert created.status_code == 202
+                assert created.json()["instruction_id"] == cid
+
+                problem(await send(client, both_ids, path="/ingest/cmd"), 401, "bad_signature")
+                problem(await client.post("/commands", content=both_ids, headers=custom_headers), 404, "not_found")
+
+                stale_data = body()
+                stale_headers = {
+                    **custom_headers,
+                    "X-Custom-Sig": sign(KEY, ts, "POST", "/ingest/cmd", stale_data),
+                    "X-Custom-Epoch": "2",
+                }
+                problem(await client.post("/ingest/cmd", content=stale_data, headers=stale_headers), 409, "stale_epoch")
+
+                # When INSTRUCTION_ID_FIELD excludes instruction_id, instruction_id-only bodies are rejected.
+                strict_app = create_app(
+                    pool, auth, NoOpMeter("test"), site_id="custom-env", id_fields=("command_id",),
+                )
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=strict_app), base_url="http://test",
+                ) as strict_client:
+                    inst_only = body()
+                    strict_headers = {
+                        **custom_headers,
+                        "X-Custom-Sig": sign(KEY, ts, "POST", "/ingest/cmd", inst_only),
+                    }
+                    problem(await strict_client.post("/ingest/cmd", content=inst_only, headers=strict_headers), 422, "invalid_body")
+
+    asyncio.run(exercise())
+
+
+def test_invalid_env_header_or_route_config_raises(tmp_path, monkeypatch):
+    keys_file = tmp_path / "keys.json"
+    keys_file.write_text(json.dumps({"k": KEY.decode()}), encoding="utf-8")
+    for var in ("HMAC_KEY_ID_HEADER", "HMAC_TIMESTAMP_HEADER", "HMAC_SIGNATURE_HEADER"):
+        monkeypatch.setenv(var, "   ")
+        with pytest.raises(ConfigError):
+            HMACAuth.from_file(str(keys_file))
+        monkeypatch.delenv(var, raising=False)
+
+    monkeypatch.setenv("INSTRUCTION_POST_PATHS", "commands")
+    with pytest.raises(ConfigError):
+        api_main._csv_env("INSTRUCTION_POST_PATHS", api_main.DEFAULT_POST_PATHS, require_slash=True)
+
+    for var, default in (
+        ("LEASE_EPOCH_HEADER", api_main.DEFAULT_EPOCH_HEADERS),
+        ("INSTRUCTION_ID_FIELD", api_main.DEFAULT_ID_FIELDS),
+    ):
+        monkeypatch.setenv(var, " , ")
+        with pytest.raises(ConfigError):
+            api_main._csv_env(var, default)
+        monkeypatch.delenv(var, raising=False)
