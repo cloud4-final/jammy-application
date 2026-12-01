@@ -54,10 +54,14 @@ tolerations:
 {{- end -}}
 
 {{- define "jammy.secretEnv" -}}
+{{- $secretName := .secretName -}}
+{{- if not $secretName -}}
+  {{- $secretName = required "global.existingSecret is required for the enabled services" .global.existingSecret -}}
+{{- end -}}
 - name: {{ default .key .envKey }}
   valueFrom:
     secretKeyRef:
-      name: {{ required "global.existingSecret is required for the enabled services" .global.existingSecret | quote }}
+      name: {{ $secretName | quote }}
       key: {{ .key }}
       {{- if .optional }}
       optional: true
@@ -94,12 +98,13 @@ tolerations:
 {{- $global := $root.Values.global -}}
 {{- $svc := .service -}}
 {{- $app := .app -}}
-{{- $natsUrlSecretKey := .natsUrlSecretKey -}}
+{{- $natsUrlSecretKey := default $global.nats.urlSecretKey .natsUrlSecretKey -}}
 {{- $capabilities := include "jammy.serviceCapabilities" $svc | fromJson -}}
 {{- $pipeline := $capabilities.pipeline -}}
 {{- $jetstream := and $pipeline (eq $global.pipelineMode "jetstream") -}}
 {{- $database := or $capabilities.database (and $pipeline (not $jetstream)) -}}
 {{- $s3 := $capabilities.s3 -}}
+{{- $s3Ca := and $s3 $global.s3.caConfigMap -}}
 {{- $hmac := $capabilities.hmac -}}
 {{- $dashboard := $capabilities.dashboard -}}
 {{- $controlEvents := $global.controlEvents.enabled -}}
@@ -148,7 +153,11 @@ tolerations:
   {{- $_ := set $env "CONTROL_EVENTS_ENABLED" "true" }}
 {{- end }}
 {{- if $dispatcherEvents }}
-  {{- $_ := set $env "NATS_URL" (required "global.nats.url is required when global.controlEvents.enabled" $global.nats.url) }}
+  {{- if not $natsUrlSecretKey }}
+    {{- $_ := set $env "NATS_URL" (required "global.nats.url is required when global.controlEvents.enabled" $global.nats.url) }}
+  {{- else }}
+    {{- $_ := unset $env "NATS_URL" }}
+  {{- end }}
   {{- $_ := set $env "CONTROL_EVENTS_STREAM" (default (printf "control-%s" $global.siteId) $global.controlEvents.stream) }}
   {{- with $global.controlEvents.maxAge }}
     {{- $_ := set $env "CONTROL_EVENTS_MAX_AGE" . }}
@@ -174,6 +183,9 @@ tolerations:
   {{- end }}
   {{- $_ := set $env "S3_REGION" $global.s3.region }}
   {{- $_ := set $env "S3_FORCE_PATH_STYLE" $global.s3.forcePathStyle }}
+  {{- if $s3Ca }}
+    {{- $_ := set $env "AWS_CA_BUNDLE" "/var/run/jammy/s3-ca/ca.crt" }}
+  {{- end }}
 {{- end }}
 {{- if eq $svc "dispatcher" }}
   {{- if and (hasKey $env "ALLOCATION_MODE") (not (has $env.ALLOCATION_MODE (list "proportional" "ranking"))) }}
@@ -294,10 +306,15 @@ spec:
             {{- if $database }}
             {{- include "jammy.secretEnv" (dict "key" "DATABASE_URL" "global" $global) | nindent 12 }}
             {{- end }}
-            {{- if and $jetstream $natsUrlSecretKey }}
+            {{- if and (or $jetstream $dispatcherEvents) $natsUrlSecretKey }}
             {{- include "jammy.secretEnv" (dict "envKey" "NATS_URL" "key" $natsUrlSecretKey "global" $global) | nindent 12 }}
             {{- end }}
-            {{- if or $s3 $lease (and (eq $svc "dispatcher") $app.env.SQS_QUEUE_URL) }}
+            {{- if $s3 }}
+            {{- $s3Secret := $global.s3.existingSecret }}
+            {{- range list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" }}
+            {{- include "jammy.secretEnv" (dict "key" . "global" $global "secretName" $s3Secret "optional" (not $s3Secret)) | nindent 12 }}
+            {{- end }}
+            {{- else if or $lease (and (eq $svc "dispatcher") $app.env.SQS_QUEUE_URL) }}
             {{- range list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" }}
             {{- include "jammy.secretEnv" (dict "key" . "global" $global "optional" true) | nindent 12 }}
             {{- end }}
@@ -315,6 +332,9 @@ spec:
             {{- end }}
             {{- if $natsCreds }}
             - {name: nats, mountPath: /var/run/jammy/nats, readOnly: true}
+            {{- end }}
+            {{- if $s3Ca }}
+            - {name: s3-ca, mountPath: /var/run/jammy/s3-ca, readOnly: true}
             {{- end }}
       volumes:
         - name: tmp
@@ -344,6 +364,13 @@ spec:
             secretName: {{ $global.nats.existingSecret | quote }}
             items:
               - {key: NATS_CREDS, path: credentials}
+        {{- end }}
+        {{- if $s3Ca }}
+        - name: s3-ca
+          configMap:
+            name: {{ $global.s3.caConfigMap | quote }}
+            items:
+              - {key: {{ default "ca.crt" $global.s3.caConfigMapKey | quote }}, path: ca.crt}
         {{- end }}
 {{- end -}}
 
