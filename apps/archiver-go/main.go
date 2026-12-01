@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,7 +13,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -130,7 +128,7 @@ func load() (settings, error) {
 		if natsURL == "" {
 			return cfg, errors.New("NATS_URL is required")
 		}
-		if err := validateNATSURL(natsURL); err != nil {
+		if err := natsx.ValidateURL(natsURL); err != nil {
 			return cfg, err
 		}
 		streams, err := config.Lookup("NATS_STREAMS", "")
@@ -149,31 +147,8 @@ func load() (settings, error) {
 			seen[stream] = struct{}{}
 		}
 	} else {
-		dbURL, err := config.Lookup("DATABASE_URL", "")
-		if err != nil {
+		if _, err := dbx.LoadConfig(); err != nil {
 			return cfg, err
-		}
-		if dbURL == "" {
-			return cfg, errors.New("DATABASE_URL is required")
-		}
-		if _, err := pgxpool.ParseConfig(dbURL); err != nil {
-			return cfg, errors.New("invalid DATABASE_URL")
-		}
-		minimum, err := config.Lookup("DB_POOL_MIN", "1")
-		if err != nil {
-			return cfg, err
-		}
-		maximum, err := config.Lookup("DB_POOL_MAX", "10")
-		if err != nil {
-			return cfg, err
-		}
-		minConns, err := strconv.ParseUint(minimum, 10, 31)
-		if err != nil {
-			return cfg, errors.New("invalid DB_POOL_MIN")
-		}
-		maxConns, err := strconv.ParseUint(maximum, 10, 31)
-		if err != nil || maxConns == 0 || maxConns < minConns {
-			return cfg, errors.New("DB_POOL_MAX must be positive and at least DB_POOL_MIN")
 		}
 	}
 	const ackWaitName = "ACK_WAIT_SECONDS"
@@ -350,7 +325,7 @@ func (cfg settings) run(ctx context.Context) error {
 							}, func(n int) { status.unacked.Store(int64(n)) })
 						}
 						if err != nil && ctx.Err() == nil {
-							slog.WarnContext(ctx, "JetStream archive consumer unavailable")
+							slog.WarnContext(ctx, "JetStream archive consumer unavailable", "stream", stream, "error", err)
 						}
 					}
 					status.ready.Store(false)
@@ -393,34 +368,6 @@ func s3Ready(ctx context.Context, client *s3.Client, bucket string) bool {
 	defer cancel()
 	_, err := client.HeadBucket(check, &s3.HeadBucketInput{Bucket: &bucket})
 	return err == nil
-}
-
-func validateNATSURL(raw string) error {
-	invalid := errors.New("invalid NATS_URL")
-	var hasTCP, hasWebSocket bool
-	for part := range strings.SplitSeq(raw, ",") {
-		parsed, err := url.Parse(strings.TrimSpace(part))
-		if err != nil || parsed.Hostname() == "" || strings.ContainsFunc(parsed.Hostname(), unicode.IsSpace) {
-			return invalid
-		}
-		if port := parsed.Port(); port != "" {
-			if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-				return invalid
-			}
-		}
-		switch parsed.Scheme {
-		case "nats", "tls":
-			hasTCP = true
-		case "ws", "wss":
-			hasWebSocket = true
-		default:
-			return invalid
-		}
-	}
-	if hasTCP && hasWebSocket {
-		return invalid
-	}
-	return nil
 }
 
 func prepareStage(dir string) error {

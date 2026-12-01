@@ -70,6 +70,11 @@ func TestLoadValidatesDatabaseAndNATSURL(t *testing.T) {
 		t.Fatalf("invalid DATABASE_URL: got %v", err)
 	}
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")
+	t.Setenv("DB_POOL_MAX", "0")
+	if _, err := load(); err == nil || err.Error() != "DB_POOL_MAX must be positive and at least DB_POOL_MIN" {
+		t.Fatalf("DB_POOL_MAX=0: got %v", err)
+	}
+	t.Setenv("DB_POOL_MAX", "10")
 	if _, err := load(); err != nil {
 		t.Fatalf("valid direct-db config failed: %v", err)
 	}
@@ -80,7 +85,7 @@ func TestLoadValidatesDatabaseAndNATSURL(t *testing.T) {
 	if _, err := load(); err == nil || err.Error() != "NATS_URL is required" {
 		t.Fatalf("missing NATS_URL: got %v", err)
 	}
-	for _, value := range []string{"://bad", "https://localhost", "localhost:4222", "nats://:4222", "nats://localhost:65536", "nats://localhost,ws://localhost"} {
+	for _, value := range []string{"://bad", "https://localhost", "localhost:4222", "nats://:4222", "nats://localhost:65536", "nats://localhost:0", "nats://localhost,ws://localhost"} {
 		t.Setenv("NATS_URL", value)
 		if _, err := load(); err == nil || err.Error() != "invalid NATS_URL" {
 			t.Fatalf("NATS_URL=%q: got %v, want invalid NATS_URL", value, err)

@@ -22,7 +22,6 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
 	"github.com/cloud4-final/jammy-application/libs/go/natsx"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -110,31 +109,8 @@ func load() (settings, error) {
 			return settings{}, errors.New("invalid INGEST_STREAM")
 		}
 	} else {
-		dbURL, err := config.Lookup("DATABASE_URL", "")
-		if err != nil {
+		if _, err := dbx.LoadConfig(); err != nil {
 			return settings{}, err
-		}
-		if dbURL == "" {
-			return settings{}, errors.New("DATABASE_URL is required")
-		}
-		if _, err := pgxpool.ParseConfig(dbURL); err != nil {
-			return settings{}, errors.New("invalid DATABASE_URL")
-		}
-		minimum, err := config.Lookup("DB_POOL_MIN", "1")
-		if err != nil {
-			return settings{}, err
-		}
-		maximum, err := config.Lookup("DB_POOL_MAX", "10")
-		if err != nil {
-			return settings{}, err
-		}
-		minConns, err := strconv.ParseUint(minimum, 10, 31)
-		if err != nil {
-			return settings{}, errors.New("invalid DB_POOL_MIN")
-		}
-		maxConns, err := strconv.ParseUint(maximum, 10, 31)
-		if err != nil || maxConns == 0 || maxConns < minConns {
-			return settings{}, errors.New("DB_POOL_MAX must be positive and at least DB_POOL_MIN")
 		}
 		cfg.fence, err = leasefence.FromEnv(common.SiteID)
 		if err != nil {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/nats-io/nats.go"
@@ -22,8 +23,8 @@ func Connect() (*nats.Conn, error) {
 	if endpoint == "" {
 		return nil, errors.New("NATS_URL is required")
 	}
-	if !validEndpoints(endpoint) {
-		return nil, errors.New("invalid NATS_URL")
+	if err := ValidateURL(endpoint); err != nil {
+		return nil, err
 	}
 	opts := []nats.Option{
 		nats.RetryOnFailedConnect(true),
@@ -41,11 +42,19 @@ func Connect() (*nats.Conn, error) {
 	return conn, err
 }
 
+// ValidateURL applies the NATS_URL checks that Connect uses.
+func ValidateURL(endpoint string) error {
+	if !validEndpoints(endpoint) {
+		return errors.New("invalid NATS_URL")
+	}
+	return nil
+}
+
 func validEndpoints(endpoint string) bool {
 	var tcp, websocket bool
 	for raw := range strings.SplitSeq(endpoint, ",") {
 		parsed, err := url.Parse(strings.TrimSpace(raw))
-		if err != nil || parsed.Hostname() == "" {
+		if err != nil || parsed.Hostname() == "" || strings.ContainsFunc(parsed.Hostname(), unicode.IsSpace) {
 			return false
 		}
 		switch parsed.Scheme {

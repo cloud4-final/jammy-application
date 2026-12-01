@@ -64,10 +64,6 @@ type Document struct {
 	SealedAt  string   `json:"sealed_at"`
 }
 
-func Load(ctx context.Context, store pq.Objects, include func(pq.Manifest) bool) (*Index, error) {
-	return LoadWithPrefix(ctx, store, "", include)
-}
-
 func LoadWithPrefix(ctx context.Context, store pq.Objects, keyPrefix string, include func(pq.Manifest) bool) (*Index, error) {
 	keyPrefix = s3x.NormalizePrefix(keyPrefix)
 	index := &Index{

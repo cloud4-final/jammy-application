@@ -214,7 +214,7 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	})
 	i.storage.Record(ctx, time.Since(start).Seconds())
 	if err != nil {
-		slog.WarnContext(ctx, "Batch storage failed")
+		slog.WarnContext(ctx, "Batch storage failed", "error", err)
 		return unavailable(w)
 	}
 

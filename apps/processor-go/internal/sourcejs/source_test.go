@@ -330,7 +330,7 @@ func TestJetStreamProcessor(t *testing.T) {
 			VALUES ('processor','old',now()-interval '25 hours'),('ingest','old',now()-interval '25 hours'),
 			('processor','recent',now()-interval '23 hours')`)
 		must(t, err)
-		must(t, store.Prune(ctx))
+		must(t, store.Prepare(ctx))
 		var rows int
 		must(t, pool.QueryRow(ctx, `SELECT count(*) FROM jammy.processed_batches WHERE batch_id IN ('old','recent')
 			AND (consumer,batch_id) <> ('processor','old')`).Scan(&rows))

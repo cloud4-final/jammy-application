@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode"
 
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb"
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs"
@@ -26,7 +24,6 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
 	"github.com/cloud4-final/jammy-application/libs/go/natsx"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
@@ -130,49 +127,14 @@ func load() (settings, error) {
 		if natsURL == "" {
 			return cfg, errors.New("NATS_URL is required")
 		}
-		if err := validateNATSURL(natsURL); err != nil {
+		if err := natsx.ValidateURL(natsURL); err != nil {
 			return cfg, err
 		}
 	}
-	dbURL, err := config.Lookup("DATABASE_URL", "")
-	if err != nil {
+	if _, err := dbx.LoadConfig(); err != nil {
 		return cfg, err
 	}
-	if dbURL == "" {
-		return cfg, errors.New("DATABASE_URL is required")
-	}
-	if _, err := pgxpool.ParseConfig(dbURL); err != nil {
-		return cfg, errors.New("invalid DATABASE_URL")
-	}
 	return cfg, nil
-}
-
-func validateNATSURL(raw string) error {
-	errInvalid := errors.New("invalid NATS_URL")
-	var websocket, tcp bool
-	for part := range strings.SplitSeq(raw, ",") {
-		parsed, err := url.Parse(strings.TrimSpace(part))
-		if err != nil || parsed.Hostname() == "" || strings.ContainsFunc(parsed.Hostname(), unicode.IsSpace) {
-			return errInvalid
-		}
-		if port := parsed.Port(); port != "" {
-			if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-				return errInvalid
-			}
-		}
-		switch parsed.Scheme {
-		case "nats", "tls":
-			tcp = true
-		case "ws", "wss":
-			websocket = true
-		default:
-			return errInvalid
-		}
-	}
-	if tcp && websocket {
-		return errInvalid
-	}
-	return nil
 }
 
 type observation struct {

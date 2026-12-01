@@ -876,7 +876,7 @@ func TestLoadValidatesBackendEnv(t *testing.T) {
 		assertErr(t, err, "NATS_URL is required")
 
 		for _, bad := range []string{"://bad", "nats://", "   ", "nats://localhost:4222,", "http://localhost:4222",
-			"localhost:4222", "nats://:4222", "nats://localhost:65536", "nats://localhost,wss://localhost"} {
+			"localhost:4222", "nats://:4222", "nats://localhost:65536", "nats://localhost:0", "nats://localhost,wss://localhost"} {
 			t.Setenv("NATS_URL", bad)
 			_, err := load()
 			assertErr(t, err, "invalid NATS_URL")

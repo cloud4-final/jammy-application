@@ -9,9 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Open creates one pool per process. Connection establishment runs in the
-// background and readiness checks can call Ping on the returned pool.
-func Open(ctx context.Context) (*pgxpool.Pool, error) {
+// LoadConfig reads and validates DATABASE_URL, DB_POOL_MIN and DB_POOL_MAX.
+func LoadConfig() (*pgxpool.Config, error) {
 	url, err := config.Lookup("DATABASE_URL", "")
 	if err != nil {
 		return nil, err
@@ -41,5 +40,15 @@ func Open(ctx context.Context) (*pgxpool.Pool, error) {
 	}
 	cfg.MinConns = int32(minConns)
 	cfg.MaxConns = int32(maxConns)
+	return cfg, nil
+}
+
+// Open creates one pool per process. Connection establishment runs in the
+// background and readiness checks can call Ping on the returned pool.
+func Open(ctx context.Context) (*pgxpool.Pool, error) {
+	cfg, err := LoadConfig()
+	if err != nil {
+		return nil, err
+	}
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
