@@ -29,8 +29,8 @@ from .commands import Dispatcher
 from .compliance import check_compliance
 from .control_events import ControlEventRelay
 from .leader import Leader
-from .lease import AWS_CONFIG, Lease
-from .sqs_drain import SQSDrain
+from .lease import Lease
+from .sqs_drain import SQS_CONFIG, SQSDrain
 
 SERVICE = "dispatcher"
 logger = std_logging.getLogger(__name__)
@@ -102,6 +102,41 @@ async def _watch_fence(stop, dispatcher):
             pass
 
 
+async def _drain_sqs(stop, sqs, leader, dispatcher, interval):
+    """Long-poll SQS beside the dispatch loop so a 20s receive never delays dispatch."""
+    while not stop.is_set():
+        delay = 0
+        try:
+            if leader.generation is None or not (await dispatcher.active_lease()).active:
+                delay = interval
+            else:
+                drain = asyncio.create_task(
+                    sqs.drain_once(leader.transaction, dispatcher.active_lease)
+                )
+                stopping = asyncio.create_task(stop.wait())
+                await asyncio.wait({drain, stopping}, return_when=asyncio.FIRST_COMPLETED)
+                stopping.cancel()
+                if not drain.done():
+                    # Undeleted messages return after the queue's visibility timeout.
+                    drain.cancel()
+                    await asyncio.gather(drain, return_exceptions=True)
+                    return
+                if not drain.result():
+                    delay = ERROR_BACKOFF_SECONDS
+        except DEPENDENCY_ERRORS as error:
+            logger.warning("SQS drain cycle failed (%s)", type(error).__name__)
+            delay = ERROR_BACKOFF_SECONDS
+        if delay:
+            await _pause(stop, delay)
+
+
+async def _pause(stop, delay):
+    try:
+        await asyncio.wait_for(stop.wait(), timeout=delay)
+    except TimeoutError:
+        pass
+
+
 async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     if not cfg.instance_id:
         raise ConfigError("INSTANCE_ID must not be empty")
@@ -138,7 +173,7 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     sqs = None
     if queue_url := env("SQS_QUEUE_URL"):
         client = boto3.client(
-            "sqs", endpoint_url=env("SQS_ENDPOINT") or None, config=AWS_CONFIG
+            "sqs", endpoint_url=env("SQS_ENDPOINT") or None, config=SQS_CONFIG
         )
         sqs = SQSDrain(
             client,
@@ -203,6 +238,8 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
                 if lease.table is not None:
                     tasks.create_task(_renew(stop, renew_requested, dispatcher))
                     tasks.create_task(_watch_fence(stop, dispatcher))
+                if sqs is not None:
+                    tasks.create_task(_drain_sqs(stop, sqs, leader, dispatcher, interval))
                 while not stop.is_set():
                     delay = interval
                     is_leader = False
@@ -218,12 +255,6 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
                                 and not stop.is_set()
                             )
                             if lease_active:
-                                if sqs is not None:
-                                    drained = await sqs.drain_once(
-                                        leader.transaction, dispatcher.active_lease
-                                    )
-                                    if not drained:
-                                        delay = ERROR_BACKOFF_SECONDS
                                 if not stop.is_set():
                                     await dispatcher.dispatch_one()
                                 lease_active = (await dispatcher.active_lease()).active

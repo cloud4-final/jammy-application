@@ -2,20 +2,35 @@
 
 import asyncio
 import hashlib
+import json
 import logging
+import threading
+import time
 
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from jammy_common.instructions import Instruction
 from psycopg import Error
 from pydantic import ValidationError
 
 logger = logging.getLogger(__name__)
+# Receive rule agreed with the AWS side (SQS command queue, section 3).
+WAIT_SECONDS = 20
+VALID_UNTIL = "valid_until"
+# The read timeout must outlast the long poll, or every empty receive fails.
+SQS_CONFIG = Config(
+    connect_timeout=2, read_timeout=WAIT_SECONDS + 5, retries={"total_max_attempts": 1}
+)
 
 
 class SQSDrain:
-    def __init__(self, client, url, counter, *, control_events=False, site_id=""):
+    def __init__(
+        self, client, url, counter, *, control_events=False, site_id="",
+        wait_seconds=WAIT_SECONDS,
+    ):
         self.client, self.url, self.counter = client, url, counter
         self.control_events, self.site_id = control_events, site_id
+        self.wait_seconds = wait_seconds
 
     async def ready(self) -> bool:
         try:
@@ -33,12 +48,7 @@ class SQSDrain:
         if not (await active()).active:
             return True
         try:
-            response = await asyncio.to_thread(
-                self.client.receive_message,
-                QueueUrl=self.url,
-                MaxNumberOfMessages=10,
-                WaitTimeSeconds=0,
-            )
+            response = await self._receive()
         except (BotoCoreError, ClientError) as error:
             self._count_error(error)
             return False
@@ -48,8 +58,14 @@ class SQSDrain:
             if not (await active()).active:
                 break
             try:
-                result = await self._insert(transaction, message["Body"].encode())
-                if result in {"inserted", "duplicate"}:
+                if _router_expired(message):
+                    result = "expired"
+                    logger.warning(
+                        "Discarded expired SQS instruction %s", _instruction_id(message["Body"])
+                    )
+                else:
+                    result = await self._insert(transaction, message["Body"].encode())
+                if result in {"inserted", "duplicate", "expired"}:
                     if not (await active()).active:
                         break
                     await asyncio.to_thread(
@@ -62,6 +78,35 @@ class SQSDrain:
                 self._count_error(error)
                 succeeded = False
         return succeeded
+
+    async def _receive(self):
+        # A daemon thread: shutdown must not wait for a 20s long poll to return.
+        # Messages received after cancellation stay undeleted and reappear later.
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+
+        def run():
+            try:
+                outcome = future.set_result, self.client.receive_message(
+                    QueueUrl=self.url,
+                    MaxNumberOfMessages=10,
+                    WaitTimeSeconds=self.wait_seconds,
+                    MessageAttributeNames=[VALID_UNTIL],
+                )
+            except BaseException as error:  # noqa: BLE001 - Re-raised in the awaiting task.
+                outcome = future.set_exception, error
+
+            def deliver():
+                if not future.done():
+                    outcome[0](outcome[1])
+
+            try:
+                loop.call_soon_threadsafe(deliver)
+            except RuntimeError:
+                pass  # The event loop already closed during shutdown.
+
+        threading.Thread(target=run, name="sqs-receive", daemon=True).start()
+        return await future
 
     async def _insert(self, transaction, body):
         try:
@@ -146,3 +191,19 @@ class SQSDrain:
     def _count_error(self, error):
         self.counter.add(1, {"result": "error"})
         logger.warning("SQS drain failed (%s)", type(error).__name__)
+
+
+def _router_expired(message) -> bool:
+    """The command router stamps valid_until (Unix seconds) when it queues a command."""
+    attribute = (message.get("MessageAttributes") or {}).get(VALID_UNTIL) or {}
+    try:
+        return float(attribute["StringValue"]) < time.time()
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _instruction_id(body: str) -> str:
+    try:
+        return repr(str(json.loads(body)["instruction_id"]))
+    except (TypeError, ValueError, KeyError):
+        return "(unreadable body)"

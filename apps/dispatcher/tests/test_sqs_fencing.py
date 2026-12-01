@@ -1,8 +1,12 @@
 import asyncio
 import json
+import threading
+import time
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, Mock
 
+import pytest
+from dispatcher import sqs_drain
 from dispatcher.lease import LeaseState
 from dispatcher.sqs_drain import SQSDrain
 
@@ -48,7 +52,8 @@ def test_fifo_drain_only_receives_as_holder_and_deletes_after_committing_expired
         assert "expired" in sql and "valid_until" in sql
         assert params[0] == "expired"
         client.receive_message.assert_called_with(
-            QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=0,
+            QueueUrl=url, MaxNumberOfMessages=10, WaitTimeSeconds=20,
+            MessageAttributeNames=["valid_until"],
         )
         client.delete_message.assert_called_once_with(QueueUrl=url, ReceiptHandle="receipt")
 
@@ -94,5 +99,93 @@ def test_sqs_drain_treats_nul_bytes_as_invalid_without_querying_postgres():
             conn.execute.assert_not_awaited()
             client.delete_message.assert_not_called()
             counter.add.assert_called_once_with(1, {"result": "invalid"})
+
+    asyncio.run(exercise())
+
+
+def test_sqs_drain_discards_messages_past_the_router_valid_until():
+    async def exercise():
+        now = int(time.time())
+        payload = {
+            "instruction_id": "router-expired",
+            "target_reduction_kw": "12.500",
+            "valid_from": "2026-11-23T01:00:00Z",
+            "valid_until": "2099-11-23T02:00:00Z",
+        }
+
+        def message(valid_until, receipt):
+            return {
+                "Body": json.dumps(payload),
+                "ReceiptHandle": receipt,
+                "MessageAttributes": {
+                    "valid_until": {"DataType": "Number", "StringValue": str(valid_until)},
+                },
+            }
+
+        client = Mock()
+        client.receive_message.return_value = {
+            "Messages": [message(now - 1, "expired"), message(now + 900, "valid")]
+        }
+        conn = AsyncMock()
+        conn.execute.return_value.fetchone.return_value = ("router-expired",)
+        counter = Mock()
+        drain = SQSDrain(client, "https://queue.example/commands.fifo", counter)
+
+        @asynccontextmanager
+        async def transaction():
+            yield conn
+
+        assert await drain.drain_once(transaction, AsyncMock(return_value=LeaseState(True, 1)))
+        assert [call.kwargs["ReceiptHandle"] for call in client.delete_message.call_args_list] == [
+            "expired", "valid",
+        ]
+        # Only the valid message reaches PostgreSQL.
+        assert conn.execute.await_count == 1
+        assert [call.args[1] for call in counter.add.call_args_list] == [
+            {"result": "expired"}, {"result": "inserted"},
+        ]
+
+    asyncio.run(exercise())
+
+
+def test_sqs_read_timeout_outlasts_the_long_poll():
+    assert sqs_drain.SQS_CONFIG.read_timeout > sqs_drain.WAIT_SECONDS
+
+
+def test_sqs_drain_tolerates_missing_message_attributes():
+    assert not sqs_drain._router_expired({"Body": "{}", "MessageAttributes": None})
+    assert not sqs_drain._router_expired(
+        {"MessageAttributes": {"valid_until": {"StringValue": "soon"}}}
+    )
+
+
+def test_cancelled_long_poll_does_not_block_and_runs_in_a_daemon_thread():
+    async def exercise():
+        started, release = threading.Event(), threading.Event()
+        daemon = []
+
+        class Queue:
+            def receive_message(self, **kwargs):
+                daemon.append(threading.current_thread().daemon)
+                started.set()
+                release.wait(5)
+                return {"Messages": [{"Body": "{}", "ReceiptHandle": "late"}]}
+
+            def delete_message(self, **kwargs):
+                raise AssertionError("a cancelled receive must not delete")
+
+        drain = SQSDrain(Queue(), "u", Mock())
+        task = asyncio.create_task(
+            drain.drain_once(None, AsyncMock(return_value=LeaseState(True, 1)))
+        )
+        await asyncio.to_thread(started.wait, 5)
+        began = time.monotonic()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert time.monotonic() - began < 1
+        assert daemon == [True]
+        release.set()
+        await asyncio.sleep(0.05)
 
     asyncio.run(exercise())

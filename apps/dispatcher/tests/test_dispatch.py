@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
@@ -20,7 +20,7 @@ from dispatcher import commands as dispatcher_commands
 from dispatcher import main
 from dispatcher.commands import Dispatcher
 from dispatcher.leader import Leader
-from dispatcher.lease import Lease
+from dispatcher.lease import Lease, LeaseState
 from dispatcher.main import serve
 from dispatcher.sqs_drain import SQSDrain
 from jammy_common.admin import AdminServer
@@ -281,7 +281,7 @@ def test_dispatcher_rejects_invalid_env(monkeypatch, name, value):
     asyncio.run(exercise())
 
 
-@pytest.mark.parametrize("dependency", ["postgres", "sqs"])
+@pytest.mark.parametrize("dependency", ["postgres"])
 def test_dispatch_cycle_retries_after_one_second(dsn, monkeypatch, dependency):
     monkeypatch.setenv("SITE_ID", "site-a")
     monkeypatch.setenv("DATABASE_URL", dsn)
@@ -800,3 +800,58 @@ def test_send_creates_client_span_and_injects_traceparent(monkeypatch):
     )
     assert err_span.attributes["http.response.status_code"] == 503
     assert err_span.status.status_code == trace.StatusCode.ERROR
+
+
+def test_sqs_loop_backs_off_one_second_after_errors(monkeypatch):
+    async def exercise():
+        stop = asyncio.Event()
+        delays = []
+
+        async def pause(_stop, delay):
+            delays.append(delay)
+            if len(delays) == 3:
+                stop.set()
+
+        class Queue:
+            def receive_message(self, **kwargs):
+                assert kwargs["WaitTimeSeconds"] == 20
+                raise EndpointConnectionError(endpoint_url="http://127.0.0.1:1")
+
+        class Owner:
+            generation = 1
+            transaction = None
+
+            @staticmethod
+            async def active_lease():
+                return LeaseState(True, 1)
+
+        monkeypatch.setattr(main, "_pause", pause)
+        sqs = SQSDrain(Queue(), "http://127.0.0.1:1/queue", Mock())
+        async with asyncio.timeout(10):
+            await main._drain_sqs(stop, sqs, Owner, Owner, 60)
+        assert delays == [1, 1, 1]
+
+    asyncio.run(exercise())
+
+
+def test_sqs_loop_waits_while_not_lease_holder(monkeypatch):
+    async def exercise():
+        stop = asyncio.Event()
+        delays = []
+
+        async def pause(_stop, delay):
+            delays.append(delay)
+            stop.set()
+
+        class Queue:
+            def receive_message(self, **kwargs):
+                raise AssertionError("standby must not receive")
+
+        class Owner:
+            generation = None
+
+        monkeypatch.setattr(main, "_pause", pause)
+        await main._drain_sqs(stop, SQSDrain(Queue(), "u", Mock()), Owner, Owner, 7)
+        assert delays == [7]
+
+    asyncio.run(exercise())

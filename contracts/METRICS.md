@@ -33,7 +33,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Dispatcher | `jammy_dispatcher_lease_active` | — |
 | Dispatcher | `jammy_dispatcher_commands_total` | `result` (`acked`, `stale_epoch`, `timeout`, `error`) |
 | Dispatcher | `jammy_dispatcher_dispatch_duration_seconds` | — |
-| Dispatcher | `jammy_dispatcher_sqs_total` | `result` (`inserted`, `duplicate`, `conflict`, `invalid`, `error`) |
+| Dispatcher | `jammy_dispatcher_sqs_total` | `result` (`inserted`, `duplicate`, `expired`, `conflict`, `invalid`, `error`) |
 | Dispatcher | `jammy_dispatcher_control_events_total` | `result` (`published` for events, `error` for failed relay cycles); present when control events are enabled |
 | Dispatcher | `jammy_dispatcher_control_events_backlog` | — (unpublished outbox rows at the last relay cycle) |
 | Portal publisher | `jammy_portal_publish_total` | `result` (`ok`, `skipped`, `error`) |

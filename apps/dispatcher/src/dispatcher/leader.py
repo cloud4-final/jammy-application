@@ -61,15 +61,17 @@ class Leader:
         return generation
 
     async def is_held(self) -> bool:
-        conn = self._conn
-        if conn is None:
-            return False
-        try:
-            await conn.execute("SELECT 1")
-            return self._conn is conn
-        except (OperationalError, InterfaceError):
-            await self.release()
-            return False
+        # The SQS drain task shares this connection; never probe inside its transaction.
+        async with self._transaction_lock:
+            conn = self._conn
+            if conn is None:
+                return False
+            try:
+                await conn.execute("SELECT 1")
+                return True
+            except (OperationalError, InterfaceError):
+                await self._release()
+                return False
 
     async def ping(self) -> bool | None:
         async with self._transaction_lock:

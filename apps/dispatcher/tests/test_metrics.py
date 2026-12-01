@@ -173,7 +173,13 @@ def test_dispatcher_metrics_expose_expected_names_labels_and_buckets(monkeypatch
         monkeypatch.setattr(main.db, "pool", fake_pool)
         monkeypatch.setattr(main, "Leader", FakeLeader)
         monkeypatch.setattr(main, "check_compliance", fake_check_compliance)
-        monkeypatch.setattr(main.boto3, "client", lambda *_a, **_kw: FakeQueue())
+        queue = FakeQueue()
+        monkeypatch.setattr(main.boto3, "client", lambda *_a, **_kw: queue)
+
+        async def fast_pause(_stop, _delay):
+            await asyncio.sleep(0.01)
+
+        monkeypatch.setattr(main, "_pause", fast_pause)
         monkeypatch.setattr(Dispatcher, "dispatch_one", fake_dispatch_one)
 
         scrapes = []
@@ -186,7 +192,7 @@ def test_dispatcher_metrics_expose_expected_names_labels_and_buckets(monkeypatch
                 response = await client.get("/metrics")
                 assert response.status_code == 200
                 scrapes.append(response.text)
-            if len(scrapes) == 2:
+            if len(scrapes) >= 2 and queue.calls >= 2:
                 stop.set()
 
         monkeypatch.setattr(
@@ -197,6 +203,11 @@ def test_dispatcher_metrics_expose_expected_names_labels_and_buckets(monkeypatch
                 TaskGroup=asyncio.TaskGroup,
                 timeout=asyncio.timeout,
                 wait_for=wait_for_cycle,
+                create_task=asyncio.create_task,
+                wait=asyncio.wait,
+                gather=asyncio.gather,
+                FIRST_COMPLETED=asyncio.FIRST_COMPLETED,
+                sleep=asyncio.sleep,
             ),
         )
         await main.serve(stop, CommonConfig.from_env())
@@ -369,6 +380,11 @@ def test_leader_and_lease_gauges_do_not_flicker_to_zero_during_checks(monkeypatc
                 TaskGroup=asyncio.TaskGroup,
                 timeout=asyncio.timeout,
                 wait_for=wait_for_cycle,
+                create_task=asyncio.create_task,
+                wait=asyncio.wait,
+                gather=asyncio.gather,
+                FIRST_COMPLETED=asyncio.FIRST_COMPLETED,
+                sleep=asyncio.sleep,
             ),
         )
         await main.serve(stop, CommonConfig.from_env())
