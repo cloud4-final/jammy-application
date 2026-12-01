@@ -8,9 +8,11 @@ global:
   existingSecret: ""
   nats:
     url: ""
+    # Optional key in global.existingSecret holding NATS_URL (avoids credentials in Helm values).
+    urlSecretKey: ""
     # Optional Secret with key NATS_CREDS when NATS requires credentials.
     existingSecret: ""
-  # Publish control state changes to JetStream. Requires nats.url in either pipeline mode.
+  # Publish control state changes to JetStream. Requires nats.url or nats.urlSecretKey in either pipeline mode.
   controlEvents:
     enabled: false
     # Empty uses control-<siteId>, and the application defaults for age and size.
@@ -23,6 +25,11 @@ global:
     endpoint: ""
     region: ap-northeast-2
     forcePathStyle: false
+    # Optional Secret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY for S3 clients only.
+    existingSecret: ""
+    # Optional ConfigMap containing a CA certificate mounted as AWS_CA_BUNDLE for S3 clients only.
+    caConfigMap: ""
+    caConfigMapKey: ca.crt
   otlpEndpoint: ""
   monitoringNamespace: monitoring
   environment: production

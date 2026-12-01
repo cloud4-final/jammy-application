@@ -24,6 +24,7 @@
           "type": "object",
           "properties": {
             "url": {"type": "string"},
+            "urlSecretKey": {"type": "string"},
             "existingSecret": {"type": "string"}
           }
         },
@@ -43,7 +44,10 @@
             "prefix": {"type": "string"},
             "endpoint": {"type": "string"},
             "region": {"type": "string"},
-            "forcePathStyle": {"type": "boolean"}
+            "forcePathStyle": {"type": "boolean"},
+            "existingSecret": {"type": "string"},
+            "caConfigMap": {"type": "string"},
+            "caConfigMapKey": {"type": "string", "minLength": 1}
           }
         },
         "otlpEndpoint": {"type": "string"},
