@@ -187,9 +187,9 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 이유: 정상적인 리더 경합 패배를 치명 오류로 취급하면 불필요한 파드 재시작 루프가 발생한다.
   - 검증: `rg -n "ConditionalCheckFailedException" apps/dispatcher/src/dispatcher/lease.py`.
   - 출처: [DynamoDB Error Handling](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/Programming.Errors.html)
-- [ ] **테이블 접근 직렬화와 수동 takeover 가드**: `asyncio.Lock`으로 리스 tick과 readiness 프로브의 테이블 접근을 직렬화하고, 스탠바이 사이트의 강제 인수(`takeover`)는 `--confirm` 플래그 없이는 거부한다.
+- [ ] **테이블 접근 직렬화와 수동 takeover 가드**: `asyncio.Lock`으로 리스 tick과 readiness 프로브의 테이블 접근을 직렬화하고, 거점 간 인수는 dispatcher가 하지 않고 AWS operator 스크립트(`lease_ctl.py`)만 한다.
   - 이유: 동시 tick/프로브 경합과 실수에 의한 스탠바이 자동 인수는 이중 제어를 초래한다.
-  - 검증: `rg -n "_lock|takeover|--confirm|LEASE_AUTO_ACQUIRE" apps/dispatcher/src/dispatcher/lease.py`.
+  - 검증: `rg -n "_lock|LEASE_AUTO_ACQUIRE" apps/dispatcher/src/dispatcher/lease.py`.
   - 출처: [Google SRE Managing Critical State](https://sre.google/sre-book/managing-critical-state/)
 
 ## 7. SQS (`sqs v1.52.11`, `boto3 1.43.127`, `ElasticMQ 1.7.1`)
@@ -427,9 +427,9 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 이유: 영구 오류와 일시 오류를 구분하지 못하면 불필요한 재시도 폭풍이나 데이터 조용한 유실이 발생한다.
   - 검증: `rg -n "quarantine|stale_epoch|reason|HTTPError" contracts/METRICS.md libs/ apps/`.
   - 출처: [Google SRE Handling Overload](https://sre.google/sre-book/handling-overload/)
-- [ ] **런북 친화성과 안전 가드(Runbook-Friendliness)**: 기동 실패 시 명확한 1줄 원인 출력, `/readyz` 컴포넌트별 JSON 상태 반환, 운영 수동 개입(`takeover --confirm`) 가드, `HANDOVER.md`·`VERSIONS.md` 문서화를 유지한다.
+- [ ] **런북 친화성과 안전 가드(Runbook-Friendliness)**: 기동 실패 시 명확한 1줄 원인 출력, `/readyz` 컴포넌트별 JSON 상태 반환, 거점 간 lease 이동은 AWS operator 스크립트(`lease_ctl.py`)만 허용, `HANDOVER.md`·`VERSIONS.md` 문서화를 유지한다.
   - 이유: 온콜 엔지니어가 새벽 장애 시 소스 코드를 읽지 않고도 로그·프로브·런북만으로 즉시 진단·조치할 수 있어야 한다.
-  - 검증: `ls docs/backend/ && rg -n "readyz|confirm" libs/go/admin/ libs/py/jammy_common/admin.py apps/dispatcher/`.
+  - 검증: `ls docs/backend/ && rg -n "readyz" libs/go/admin/ libs/py/jammy_common/admin.py apps/dispatcher/`.
   - 출처: [Google SRE Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
 - [ ] **의존성 위생(Dependency Hygiene)과 60일 성숙 정책**: 신규/업그레이드 버전은 [VERSIONS.md](./VERSIONS.md)의 60일 경과·패치·EOL 6개월 기준과 보안 패치 예외 기록을 준수하고, `go.mod`·`uv.lock`·이미지 다이제스트로 재현 가능하게 고정한다.
   - 이유: 검증되지 않은 `.0` 최신판 채택이나 미고정 의존성은 예기치 않은 회귀와 공급망 사고를 부른다.

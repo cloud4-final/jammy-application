@@ -41,7 +41,7 @@ done
 - **NATS JetStream**. split에서 Pod가 연결할 JetStream 서버와 파일 저장 공간을 준비한다. ingest에는 stream 생성·조회·publish, processor와 archiver에는 durable consumer 생성·조회·pull·ACK에 필요한 권한을 부여한다. raw와 quarantine stream은 ingest가 만든다. [JetStream 계약](../design/specs/2026-11-23-backend-platform-design.md#41-arm-2-pipeline_modejetstream)
 - **제어 이벤트** (선택). `global.controlEvents.enabled: true`로 켜며 arm과 관계없이 `global.nats.url`이 필요하다. dispatcher에 `jammy.control.>` publish와 stream 생성·조회·갱신 권한을 부여한다. JetStream 파일 저장 공간은 raw·quarantine 합계에 control stream 상한(기본 1GiB)을 더해 잡는다. migration 0005는 이 기능을 끈 상태에서도 새 instruction-api와 dispatcher 이미지를 실행하기 전에 적용해야 한다. 두 서비스의 SQL이 `jammy.control_events`를 참조한다. Helm의 `pre-upgrade` migrate hook은 이를 처리하지만, `migrate.enabled: false`이거나 이미지만 직접 교체할 때는 먼저 적용한다. 활성화 후 `jammy_dispatcher_control_events_backlog`가 0 근처로 돌아오는지 확인한다. [제어 이벤트 계약](../../contracts/CONTROL_EVENTS.md)
 - **S3**. 두 arm 모두 Helm 설치 전에 archiver와 portal-publisher가 접근할 bucket을 만든다. SeaweedFS나 MinIO에 path-style로 접속할 때는 `global.s3.forcePathStyle: true`를 지정한다. SDK 자격 증명으로 bucket 확인 및 객체 업로드가 가능해야 하며, archiver는 이관 결과 검증을 위해 객체도 읽을 수 있어야 한다. [배치 인계 계약](../../contracts/BATCH_HANDOFF.md)
-- **DynamoDB와 SQS**. split에서 `LEASE_MODE: dynamodb`를 쓰면 Helm 설치 전에 두 거점이 공유할 lease table을 만든다. 파티션 키는 문자열 `lease_id`이며 `LEASE_KEY_NAME`으로 설정한다. dispatcher는 최초 lease 획득 시 `UpdateItem`으로 `LEASE_KEY_VALUE` (기본값 `db-primary`) 항목을 생성하므로 사전 입력은 생략한다. dispatcher에 `dynamodb:GetItem`, `dynamodb:UpdateItem` 권한을 부여한다. `expires_at`은 애플리케이션이 만료를 판단하는 속성이다. epoch를 이어가려면 DynamoDB TTL 자동 삭제를 이 항목에 적용하거나 항목을 직접 삭제하는 운영을 피한다. SQS 수집을 활성화한다면 Helm 설치 전에 원본 큐와 DLQ를 만들고 redrive 정책으로 연결한다. dispatcher에 원본 큐의 `sqs:GetQueueAttributes`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` 권한을 부여한다. [SQS 계약](../design/specs/2026-11-23-backend-platform-design.md#54-명령--plantsim) · [lease 구현](../../apps/dispatcher/src/dispatcher/lease.py)
+- **DynamoDB와 SQS**. split에서 `LEASE_MODE: dynamodb`를 쓰면 Helm 설치 전에 두 거점이 공유할 lease table을 만든다. 파티션 키는 문자열 `lease_id`이며 `LEASE_KEY_NAME`으로 설정한다. AWS 운영 환경의 table(`jammy-lease`)과 항목은 인프라 저장소의 Terraform과 `lease_ctl.py init --holder A`가 만든다. 이때 values에 `LEASE_TABLE: jammy-lease`, `LEASE_HOLDER`(거점 A는 `A`, B는 `B`), `LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 로컬 시험에서만 `LEASE_AUTO_ACQUIRE: "true"`로 dispatcher가 없는 항목을 만들게 한다. dispatcher에 `dynamodb:GetItem`, `dynamodb:UpdateItem` 권한을 부여한다. `expires_at`은 애플리케이션이 만료를 판단하는 속성이다. epoch를 이어가려면 DynamoDB TTL 자동 삭제를 이 항목에 적용하거나 항목을 직접 삭제하는 운영을 피한다. SQS 수집을 활성화한다면 Helm 설치 전에 원본 큐와 DLQ를 만들고 redrive 정책으로 연결한다. dispatcher에 원본 큐의 `sqs:GetQueueAttributes`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` 권한을 부여한다. [SQS 계약](../design/specs/2026-11-23-backend-platform-design.md#54-명령--plantsim) · [lease 구현](../../apps/dispatcher/src/dispatcher/lease.py)
 
 로컬 S3에서 bucket을 만드는 예시다. `s3_endpoint`는 운영자 터미널에서 접근 가능한 주소, `s3_bucket`은 `global.s3.bucket`에 넣을 이름이다. bucket 생성 권한이 있는 자격 증명을 사용한다. [MinIO Client endpoint 설정](https://docs.min.io/aistor/reference/cli/mc-alias/mc-alias-set/) · [bucket 생성](https://docs.min.io/aistor/reference/cli/mc-mb/)
 
@@ -112,8 +112,8 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 | `dispatcher.env.ALLOCATION_MODE` | 기본값은 `proportional`이다. 순번표를 갱신하고 순번대로 배분하려면 `ranking`을 지정한다. |
 | `dispatcher.env.RANKING_ABNORMAL_LOOKBACK` | 순번표 이상 판정에 쓰는 조회 기간. 기본값은 `15m`이다. |
 | `operator-dashboard.enabled` | 기본값은 `false`다. 활성화하려면 instruction-api도 활성화하고 2절의 Secret을 준비한다. |
-| `dispatcher.env.LEASE_TABLE`, `dispatcher.env.LEASE_AUTO_ACQUIRE` | DynamoDB 모드에서 공용 lease table을 지정한다. 자동 획득은 A에 `"true"`, B에 `"false"`를 설정한다. |
-| `dispatcher.env.SQS_QUEUE_URL` | SQS 수집을 사용할 때 원본 큐 URL을 지정한다. 생략하거나 빈 문자열이면 SQS 수집을 끈다. |
+| `dispatcher.env.LEASE_TABLE`, `dispatcher.env.LEASE_AUTO_ACQUIRE` | DynamoDB 모드에서 공용 lease table을 지정한다. AWS 운영에서는 A·B 모두 `"false"`(항목은 `lease_ctl.py init`이 만든다), 로컬 시험에서만 `"true"`. `LEASE_HOLDER`는 A `A`, B `B`. |
+| `dispatcher.env.SQS_QUEUE_URL` | SQS 수집을 사용할 때 원본 큐 URL을 지정한다(AWS: `jammy-commands.fifo`). 생략하거나 빈 문자열이면 SQS 수집을 끈다. |
 | `dispatcher.env.DYNAMODB_ENDPOINT`, `dispatcher.env.SQS_ENDPOINT` | DynamoDB Local, ElasticMQ, LocalStack 등을 사용할 때 각 서비스의 Pod 접근 주소를 지정한다. 관리형 AWS 서비스는 기본 SDK endpoint를 사용한다. SDK 리전은 `dispatcher.env.AWS_DEFAULT_REGION`으로 지정한다. [dispatcher 환경 변수 계약](../../contracts/ENV.md#dispatcher) |
 | `dispatcher.env.PLANT_GATEWAY_URL` | 두 arm의 명령 수신 gateway base URL. 시뮬레이터를 쓰려면 `plantsim.enabled: true`로 설정하고 같은 namespace에서 `http://jammy-platform-plantsim:8080`을 사용한다. |
 | `global.s3.bucket`, `global.s3.endpoint` | 두 arm의 사전 생성 bucket과 Pod에서 접근 가능한 endpoint. `global.s3.region`을 서비스에 맞추고, SeaweedFS·MinIO를 path-style로 사용하면 기본값 `false`를 `global.s3.forcePathStyle: true`로 덮어쓴다. |
@@ -260,7 +260,7 @@ SELECT routing_key, minute, count, sum FROM jammy.summary_1m
 SQL
 ```
 
-split의 활성 거점에서는 DynamoDB lease도 조회한다. 2절의 `dynamodb_endpoint`, `aws_region`, `lease_table`을 사용한다. 관리형 DynamoDB를 사용하면 `--endpoint-url`을 뺀다. 반환된 `holder`가 활성 거점의 `global.siteId`와 일치하는지 확인한다. [DynamoDB 항목 조회](https://docs.aws.amazon.com/cli/latest/reference/dynamodb/get-item.html)
+split의 활성 거점에서는 DynamoDB lease도 조회한다. 2절의 `dynamodb_endpoint`, `aws_region`, `lease_table`을 사용한다. 관리형 DynamoDB를 사용하면 `--endpoint-url`을 뺀다. 반환된 `holder`가 활성 거점의 `LEASE_HOLDER`(기본값 `global.siteId`)와 일치하는지 확인한다. [DynamoDB 항목 조회](https://docs.aws.amazon.com/cli/latest/reference/dynamodb/get-item.html)
 
 ```sh
 aws dynamodb get-item --endpoint-url "$dynamodb_endpoint" --region "$aws_region" \
@@ -270,17 +270,17 @@ aws dynamodb get-item --endpoint-url "$dynamodb_endpoint" --region "$aws_region"
 
 ## 8. 거점 B 수동 인수
 
-1. B의 사이트 values에 고유한 `global.siteId`, `dispatcher.env.LEASE_MODE: dynamodb`, `dispatcher.env.LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 두 거점이 같은 lease table을 보는지 확인하고 B의 DB와 SQS 큐를 준비한다.
-2. A의 기존 DB writer를 차단하고 A의 dispatcher가 명령 전송, SQS 수거, lease 갱신을 재개할 수 없도록 한다. 기존 lease가 만료된 뒤 B 클러스터 context에서 아래 명령을 실행한다. 유효한 lease가 남아 있으면 조건부 갱신이 실패하므로 A 차단 상태와 만료 여부를 재확인한다.
+1. B의 사이트 values에 고유한 `global.siteId`, `dispatcher.env.LEASE_MODE: dynamodb`, `dispatcher.env.LEASE_TABLE: jammy-lease`, `dispatcher.env.LEASE_HOLDER: B`, `dispatcher.env.LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 두 거점이 같은 lease table을 보는지 확인하고 B의 DB와 SQS 큐를 준비한다.
+2. A의 기존 DB writer를 차단하고 A의 dispatcher가 명령 전송, SQS 수거, lease 갱신을 재개할 수 없도록 한다. 기존 lease가 만료된 뒤 AWS operator 역할(MFA)로 인프라 저장소의 `infra/aws/scripts/lease_ctl.py`를 실행한다. 스크립트는 만료 후 5초가 지났고 `show`로 확인한 epoch가 그대로일 때만 인수한다.
 
    ```sh
-   kubectl -n jammy exec deployment/jammy-platform-dispatcher -c dispatcher -- \
-     /workspace/.venv/bin/python -m dispatcher.cli lease takeover --confirm
+   python infra/aws/scripts/lease_ctl.py show
+   python infra/aws/scripts/lease_ctl.py takeover --to B --epoch <show의 epoch> --reason "<사유>"
    ```
 
-3. 명령이 출력한 새 epoch를 기록한다. 7절의 lease 조회로 `holder`가 B의 `global.siteId`인지 확인한 뒤 B의 DB를 승격한다. B의 Pod가 Ready인지 확인하고, dispatcher의 DB leader에서 `jammy_dispatcher_is_leader`와 `jammy_dispatcher_lease_active`가 각각 1인지 확인한 뒤 명령 전송과 SQS 처리를 확인한다. [dispatcher metric 계약](../../contracts/METRICS.md)
+3. 스크립트가 출력한 새 epoch를 기록한다. 7절의 lease 조회로 `holder`가 B의 `LEASE_HOLDER`(`B`)인지 확인한 뒤 B의 DB를 승격한다. B의 Pod가 Ready인지 확인하고, dispatcher의 DB leader에서 `jammy_dispatcher_is_leader`와 `jammy_dispatcher_lease_active`가 각각 1인지 확인한 뒤 명령 전송과 SQS 처리를 확인한다. [dispatcher metric 계약](../../contracts/METRICS.md)
 
-B에서 A로 복귀할 때도 같은 순서를 적용한다. B의 writer와 lease 갱신을 차단하고, A에서 `lease takeover --confirm`으로 lease를 인수한 뒤 A의 DB를 승격한다.
+B에서 A로 복귀할 때도 같은 순서를 적용한다. B의 writer와 lease 갱신을 차단하고, `lease_ctl.py switch --holder B --to A --epoch <epoch>`(계획 전환) 또는 `takeover --to A`로 lease를 옮긴 뒤 A의 DB를 승격한다.
 
 JetStream의 `JS_MAX_AGE`는 버텨야 할 최장 장애 시간보다 길게 설정한다. `JS_MAX_BYTES`는 그 시간에 쌓일 데이터의 최대 용량보다 크게 잡아 복구 전에 backlog가 삭제되지 않도록 한다. [JetStream 환경변수 계약](../../contracts/ENV.md#ingest)
 

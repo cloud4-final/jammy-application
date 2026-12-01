@@ -166,12 +166,9 @@ class Lease:
             self.renewal = renewal
         return LeaseState(True, epoch)
 
-    def _acquire(self, now: int, *, takeover: bool = False) -> int:
+    def _acquire(self, now: int) -> int:
         condition = "attribute_not_exists(#key)"
         values = {":holder": self.holder, ":expires": now + self.ttl_seconds, ":one": 1}
-        if takeover:
-            condition += " OR expires_at <= :now"
-            values[":now"] = now
         response = self.table.update_item(
             Key=self.key,
             UpdateExpression="SET holder = :holder, expires_at = :expires ADD epoch :one",
@@ -181,11 +178,3 @@ class Lease:
             ReturnValues="UPDATED_NEW",
         )
         return int(response["Attributes"]["epoch"])
-
-    async def takeover(self, confirm: bool) -> int:
-        if not confirm:
-            raise ValueError("Lease takeover requires --confirm")
-        if self.table is None:
-            raise ValueError("Lease takeover requires LEASE_MODE=dynamodb")
-        async with self._lock:
-            return await asyncio.to_thread(self._acquire, int(time.time()), takeover=True)
