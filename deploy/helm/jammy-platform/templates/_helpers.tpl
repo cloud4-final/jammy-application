@@ -54,7 +54,7 @@ tolerations:
 {{- end -}}
 
 {{- define "jammy.secretEnv" -}}
-- name: {{ .key }}
+- name: {{ default .key .envKey }}
   valueFrom:
     secretKeyRef:
       name: {{ required "global.existingSecret is required for the enabled services" .global.existingSecret | quote }}
@@ -94,6 +94,7 @@ tolerations:
 {{- $global := $root.Values.global -}}
 {{- $svc := .service -}}
 {{- $app := .app -}}
+{{- $natsUrlSecretKey := .natsUrlSecretKey -}}
 {{- $capabilities := include "jammy.serviceCapabilities" $svc | fromJson -}}
 {{- $pipeline := $capabilities.pipeline -}}
 {{- $jetstream := and $pipeline (eq $global.pipelineMode "jetstream") -}}
@@ -126,7 +127,11 @@ tolerations:
   {{- $_ := set $env "PIPELINE_MODE" $global.pipelineMode }}
 {{- end }}
 {{- if $jetstream }}
-  {{- $_ := set $env "NATS_URL" (required "global.nats.url is required in jetstream mode" $global.nats.url) }}
+  {{- if not $natsUrlSecretKey }}
+    {{- $_ := set $env "NATS_URL" (required "global.nats.url is required in jetstream mode" $global.nats.url) }}
+  {{- else }}
+    {{- $_ := unset $env "NATS_URL" }}
+  {{- end }}
   {{- if eq $svc "ingest" }}
     {{- $_ := set $env "INGEST_STREAM" (required "each ingest instance needs a stream in jetstream mode" .stream) }}
   {{- else if .stream }}
@@ -288,6 +293,9 @@ spec:
             {{- end }}
             {{- if $database }}
             {{- include "jammy.secretEnv" (dict "key" "DATABASE_URL" "global" $global) | nindent 12 }}
+            {{- end }}
+            {{- if and $jetstream $natsUrlSecretKey }}
+            {{- include "jammy.secretEnv" (dict "envKey" "NATS_URL" "key" $natsUrlSecretKey "global" $global) | nindent 12 }}
             {{- end }}
             {{- if or $s3 $lease (and (eq $svc "dispatcher") $app.env.SQS_QUEUE_URL) }}
             {{- range list "AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY" }}
