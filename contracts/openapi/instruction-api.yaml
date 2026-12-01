@@ -71,6 +71,11 @@ paths:
         '422':
           description: invalid_body.
           content: *problemContent
+        '503':
+          description: >-
+            Unavailable: writes are fenced for this site or the database is unavailable.
+            Retry later, or leave the command in SQS.
+          content: *problemContent
         default:
           description: Request failed.
           content: *problemContent

@@ -115,6 +115,7 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 | `dispatcher.env.LEASE_TABLE`, `dispatcher.env.LEASE_AUTO_ACQUIRE` | DynamoDB 모드에서 공용 lease table을 지정한다. AWS 운영에서는 A·B 모두 `"false"`(항목은 `lease_ctl.py init`이 만든다), 로컬 시험에서만 `"true"`. `LEASE_HOLDER`는 A `A`, B `B`. |
 | `dispatcher.env.SQS_QUEUE_URL` | SQS 수집을 사용할 때 원본 큐 URL을 지정한다(AWS: `jammy-commands.fifo`). 생략하거나 빈 문자열이면 SQS 수집을 끈다. |
 | `dispatcher.env.DYNAMODB_ENDPOINT`, `dispatcher.env.SQS_ENDPOINT` | DynamoDB Local, ElasticMQ, LocalStack 등을 사용할 때 각 서비스의 Pod 접근 주소를 지정한다. 관리형 AWS 서비스는 기본 SDK endpoint를 사용한다. SDK 리전은 `dispatcher.env.AWS_DEFAULT_REGION`으로 지정한다. [dispatcher 환경 변수 계약](../../contracts/ENV.md#dispatcher) |
+| `instruction-api.env.WRITE_FENCE`, `processor.env.WRITE_FENCE` | instruction-api와 processor에 `WRITE_FENCE: "true"`를 줄 때 `LEASE_FENCE_SECONDS`, `LEASE_TTL_SECONDS`를 dispatcher와 같은 값으로 지정한다. |
 | `dispatcher.env.PLANT_GATEWAY_URL` | 두 arm의 명령 수신 gateway base URL. 시뮬레이터를 쓰려면 `plantsim.enabled: true`로 설정하고 같은 namespace에서 `http://jammy-platform-plantsim:8080`을 사용한다. |
 | `global.s3.bucket`, `global.s3.endpoint` | 두 arm의 사전 생성 bucket과 Pod에서 접근 가능한 endpoint. `global.s3.region`을 서비스에 맞추고, SeaweedFS·MinIO를 path-style로 사용하면 기본값 `false`를 `global.s3.forcePathStyle: true`로 덮어쓴다. |
 | `global.nats.url` | split의 NATS endpoint. 인증 시 `global.nats.existingSecret`도 지정한다. |

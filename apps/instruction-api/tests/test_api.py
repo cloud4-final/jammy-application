@@ -341,6 +341,69 @@ def test_new_instruction_202(dsn):
     with_api(dsn, exercise)
 
 
+def test_write_fence_rejects_posts_without_a_fresh_local_lease(dsn):
+    from jammy_common.write_fence import Fence
+
+    async def run():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            async with pool.connection() as conn:
+                await conn.execute("DELETE FROM jammy.site_lease_state WHERE site_id = 'fenced'")
+            app = create_app(
+                pool, HMACAuth({"k": KEY}, 300), NoOpMeter("instruction-api"),
+                site_id="fenced", fence=Fence("fenced", 10),
+            )
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                data = body()
+                problem(await send(client, data), 503, "unavailable")
+                async with pool.connection() as conn:
+                    cursor = await conn.execute(
+                        "SELECT count(*) FROM jammy.instructions WHERE instruction_id = %s",
+                        (json.loads(data)["instruction_id"],),
+                    )
+                    assert await cursor.fetchone() == (0,)
+                    await conn.execute(
+                        "INSERT INTO jammy.site_lease_state VALUES ('fenced', true, 1, false, now())"
+                    )
+                await asyncio.sleep(1.1)  # The fence caches a refusal for one second.
+                assert (await send(client, data)).status_code == 202
+
+    asyncio.run(run())
+
+
+def test_fence_lost_before_commit_rolls_back_the_insert(dsn):
+    from jammy_common.write_fence import Fence, Fenced
+
+    class LostBeforeCommit(Fence):
+        calls = 0
+
+        async def check(self, conn):
+            self.calls += 1
+            if self.calls == 2:
+                raise Fenced("lease lost during the transaction")
+
+    async def run():
+        async with AsyncConnectionPool(dsn, open=False) as pool:
+            app = create_app(
+                pool, HMACAuth({"k": KEY}, 300), NoOpMeter("instruction-api"),
+                site_id="a", fence=LostBeforeCommit("a", 10),
+            )
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test",
+            ) as client:
+                data = body()
+                problem(await send(client, data), 503, "unavailable")
+            async with pool.connection() as conn:
+                cursor = await conn.execute(
+                    "SELECT count(*) FROM jammy.instructions WHERE instruction_id = %s",
+                    (json.loads(data)["instruction_id"],),
+                )
+                assert await cursor.fetchone() == (0,)
+
+    asyncio.run(run())
+
+
 def test_lease_epoch_is_persisted_and_stale_replays_are_rejected(dsn):
     async def exercise(client, pool):
         async with pool.connection() as conn:
