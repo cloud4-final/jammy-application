@@ -29,7 +29,7 @@ from .commands import Dispatcher
 from .compliance import check_compliance
 from .control_events import ControlEventRelay
 from .leader import Leader
-from .lease import Lease
+from .lease import AWS_CONFIG, Lease
 from .sqs_drain import SQS_CONFIG, SQSDrain
 
 SERVICE = "dispatcher"
@@ -172,13 +172,14 @@ async def serve(stop: asyncio.Event, cfg: CommonConfig) -> None:
     meter = obs.setup(SERVICE, cfg)
     sqs = None
     if queue_url := env("SQS_QUEUE_URL"):
-        client = boto3.client(
-            "sqs", endpoint_url=env("SQS_ENDPOINT") or None, config=SQS_CONFIG
-        )
+        endpoint_url = env("SQS_ENDPOINT") or None
+        client = boto3.client("sqs", endpoint_url=endpoint_url, config=AWS_CONFIG)
+        receiver = boto3.client("sqs", endpoint_url=endpoint_url, config=SQS_CONFIG)
         sqs = SQSDrain(
             client,
             queue_url,
             meter.create_counter("jammy_dispatcher_sqs"),
+            receiver=receiver,
             control_events=control_events,
             site_id=cfg.site_id,
         )

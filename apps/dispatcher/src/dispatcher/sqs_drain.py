@@ -25,10 +25,11 @@ SQS_CONFIG = Config(
 
 class SQSDrain:
     def __init__(
-        self, client, url, counter, *, control_events=False, site_id="",
+        self, client, url, counter, *, receiver=None, control_events=False, site_id="",
         wait_seconds=WAIT_SECONDS,
     ):
-        self.client, self.url, self.counter = client, url, counter
+        self.client, self.receiver = client, receiver or client
+        self.url, self.counter = url, counter
         self.control_events, self.site_id = control_events, site_id
         self.wait_seconds = wait_seconds
 
@@ -53,9 +54,12 @@ class SQSDrain:
             self._count_error(error)
             return False
 
+        messages = response.get("Messages", [])
         succeeded = True
-        for message in response.get("Messages", []):
+        release_from = None
+        for index, message in enumerate(messages):
             if not (await active()).active:
+                release_from = index
                 break
             try:
                 if _router_expired(message):
@@ -67,6 +71,7 @@ class SQSDrain:
                     result = await self._insert(transaction, message["Body"].encode())
                 if result in {"inserted", "duplicate", "expired"}:
                     if not (await active()).active:
+                        release_from = index
                         break
                     await asyncio.to_thread(
                         self.client.delete_message,
@@ -77,7 +82,30 @@ class SQSDrain:
             except (BotoCoreError, ClientError, Error) as error:
                 self._count_error(error)
                 succeeded = False
+                release_from = index
+                break
+        if release_from is not None:
+            await self._release_messages(messages[release_from:])
         return succeeded
+
+    async def _release_messages(self, messages) -> None:
+        for offset in range(0, len(messages), 10):
+            entries = [
+                {
+                    "Id": str(index),
+                    "ReceiptHandle": message["ReceiptHandle"],
+                    "VisibilityTimeout": 0,
+                }
+                for index, message in enumerate(messages[offset : offset + 10])
+            ]
+            try:
+                await asyncio.to_thread(
+                    self.client.change_message_visibility_batch,
+                    QueueUrl=self.url,
+                    Entries=entries,
+                )
+            except (BotoCoreError, ClientError) as error:
+                logger.warning("SQS visibility reset failed (%s)", type(error).__name__)
 
     async def _receive(self):
         # A daemon thread: shutdown must not wait for a 20s long poll to return.
@@ -87,7 +115,7 @@ class SQSDrain:
 
         def run():
             try:
-                outcome = future.set_result, self.client.receive_message(
+                outcome = future.set_result, self.receiver.receive_message(
                     QueueUrl=self.url,
                     MaxNumberOfMessages=10,
                     WaitTimeSeconds=self.wait_seconds,

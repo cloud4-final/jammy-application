@@ -74,7 +74,7 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `DYNAMODB_ENDPOINT` | — | No | DynamoDB endpoint override. |
 | `PLANT_GATEWAY_URL` | — | Yes | Base URL for `POST /v1/commands`. |
 | `COMMAND_TIMEOUT_SECONDS` | `10` | No | Command request timeout. |
-| `SQS_QUEUE_URL` | Empty | No | Empty disables SQS ingestion. The lease holder long-polls 20 s for up to 10 messages and deletes, without storing, messages whose `valid_until` attribute (Unix seconds, set by the command router) has passed. |
+| `SQS_QUEUE_URL` | Empty | No | Empty disables SQS ingestion. The lease holder long-polls 20 s for up to 10 messages and deletes, without storing, messages whose `valid_until` attribute (Unix seconds, set by the command router) has passed. Unprocessed messages are made visible again at once when the lease is lost or a message fails. |
 | `SQS_ENDPOINT` | — | No | SQS endpoint override. |
 | `DISPATCH_POLL_SECONDS` | `1` | No | Dispatch polling interval. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance check grace period. |
