@@ -30,6 +30,7 @@ global:
 instruction-api:
   enabled: true
   replicas: 1
+  spread: false
   service:
     type: ClusterIP
   resources:
@@ -42,6 +43,7 @@ instruction-api:
 operator-dashboard:
   enabled: false
   replicas: 1
+  spread: false
   service:
     type: ClusterIP
   resources:
@@ -54,6 +56,7 @@ operator-dashboard:
 dispatcher:
   enabled: true
   replicas: 1
+  spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: "1", memory: 512Mi}
@@ -67,6 +70,7 @@ ingest:
   enabled: true
   impl: go
   replicas: 1
+  spread: false
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: "2", memory: 1Gi}
@@ -83,6 +87,7 @@ processor:
   enabled: true
   impl: go
   replicas: 1
+  spread: false
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: "2", memory: 1Gi}
@@ -94,6 +99,7 @@ archiver:
   enabled: true
   impl: go
   replicas: 1
+  spread: false
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: "2", memory: 1Gi}
@@ -105,6 +111,7 @@ archiver:
 portal-publisher:
   enabled: true
   replicas: 1
+  spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: "1", memory: 512Mi}
@@ -115,6 +122,7 @@ portal-publisher:
 plantsim:
   enabled: false
   replicas: 1
+  spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: "1", memory: 512Mi}

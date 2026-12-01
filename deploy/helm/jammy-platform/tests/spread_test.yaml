@@ -1,0 +1,68 @@
+suite: soft node spreading
+templates:
+  - deployment-app.yaml
+values:
+  - ../values-split.yaml
+  - site-values.yaml
+tests:
+  - it: omits topologySpreadConstraints when spread is false by default
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: processor
+    asserts:
+      - notExists:
+          path: spec.template.spec.topologySpreadConstraints
+  - it: renders ScheduleAnyway topologySpreadConstraints when spread is true
+    set:
+      processor:
+        replicas: 4
+        spread: true
+      instruction-api:
+        replicas: 2
+        spread: true
+      operator-dashboard:
+        enabled: true
+        replicas: 2
+        spread: true
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].maxSkew
+          value: 1
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].topologyKey
+          value: kubernetes.io/hostname
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable
+          value: ScheduleAnyway
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: processor
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - notExists:
+          path: spec.template.spec.affinity
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable
+          value: ScheduleAnyway
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: operator-dashboard
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: operator-dashboard

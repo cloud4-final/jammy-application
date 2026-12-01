@@ -239,6 +239,15 @@ spec:
     spec:
       {{- include "jammy.podSettings" (merge (dict "stageDir" $stageDir) .) | nindent 6 }}
       terminationGracePeriodSeconds: 30
+      {{- if $app.spread }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "jammy.selector" . | nindent 14 }}
+      {{- end }}
       {{- if $dispatcherHA }}
       affinity:
         podAntiAffinity:
