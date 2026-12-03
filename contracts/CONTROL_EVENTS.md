@@ -22,8 +22,8 @@ lease. This contract ends at that stream. Replication to B1 and the B1 consumer 
 - Headers: `Nats-Msg-Id: <event_id>`, `Content-Type: application/json`,
   `Jammy-Event-Type: <event_type>`.
 - Stream: `CONTROL_EVENTS_STREAM` with subjects `jammy.control.<stream>.>`, file storage,
-  1 replica, limits retention, discard new, no compression, a 2-minute duplicate window,
-  `CONTROL_EVENTS_MAX_AGE` and `CONTROL_EVENTS_MAX_BYTES`. The dispatcher creates and updates it.
+  `CONTROL_EVENTS_REPLICAS` replicas (default 1), limits retention, discard new, no compression, a 2-minute duplicate window,
+  `CONTROL_EVENTS_MAX_AGE` and `CONTROL_EVENTS_MAX_BYTES`. The dispatcher creates it when missing without modifying an existing stream.
 
 ## Envelope
 

@@ -376,6 +376,27 @@ func TestJetStreamProcessor(t *testing.T) {
 			t.Fatal("claim retention affected wrong rows")
 		}
 	})
+	t.Run("summary_only_skips_raw_partitions", func(t *testing.T) {
+		rawHour := "jammy.raw_events_" + time.Now().UTC().Format("2006010215")
+		_, err := pool.Exec(ctx, "DROP TABLE IF EXISTS "+rawHour)
+		must(t, err)
+		var rawBefore int
+		must(t, pool.QueryRow(ctx, "SELECT count(*) FROM pg_inherits WHERE inhparent = 'jammy.raw_events'::regclass").Scan(&rawBefore))
+		summaryStore := state.New(pool, "processor", 72*time.Hour, .5, nil)
+		summaryStore.SummaryOnly = true
+		must(t, summaryStore.Prepare(ctx))
+		var rawAfter int
+		must(t, pool.QueryRow(ctx, "SELECT count(*) FROM pg_inherits WHERE inhparent = 'jammy.raw_events'::regclass").Scan(&rawAfter))
+		if rawAfter != rawBefore {
+			t.Fatalf("SummaryOnly created raw_events partitions: before=%d after=%d", rawBefore, rawAfter)
+		}
+		summaryDay := "jammy.summary_1m_" + time.Now().UTC().Add(-72*time.Hour).Format("20060102")
+		var exists bool
+		must(t, pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", summaryDay).Scan(&exists))
+		if !exists {
+			t.Fatalf("expected summary partition %s to be created", summaryDay)
+		}
+	})
 }
 
 // outageStore fails every commit until the outage ends.

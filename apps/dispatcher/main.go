@@ -69,6 +69,7 @@ type relaySettings struct {
 	stream   string
 	maxAge   time.Duration
 	maxBytes int64
+	replicas int
 }
 
 // load validates every setting before any client is created. Order follows the
@@ -202,6 +203,15 @@ func loadRelay() (*relaySettings, error) {
 	if err := natsx.ValidateURL(natsURL); err != nil {
 		return nil, err
 	}
+	replicas, err := config.Lookup("CONTROL_EVENTS_REPLICAS", "1")
+	if err != nil {
+		return nil, err
+	}
+	rep, err := strconv.Atoi(replicas)
+	if err != nil || rep < 1 || rep > 5 {
+		return nil, errors.New("invalid CONTROL_EVENTS_REPLICAS")
+	}
+	r.replicas = rep
 	// One connection holds the leader lock and the relay needs another.
 	poolMax, err := config.Lookup("DB_POOL_MAX", "10")
 	if err != nil {
@@ -465,7 +475,7 @@ func startRelay(ctx context.Context, wg *sync.WaitGroup, pool *pgxpool.Pool, d *
 		return nil, err
 	}
 	relay := controlevents.NewRelay(pool, js, controlevents.RelayConfig{
-		Stream: cfg.stream, MaxAge: cfg.maxAge, MaxBytes: cfg.maxBytes,
+		Stream: cfg.stream, MaxAge: cfg.maxAge, MaxBytes: cfg.maxBytes, Replicas: cfg.replicas,
 		Active: func(ctx context.Context) (bool, error) { return d.ActiveLease(ctx).Active, nil },
 	}, meter)
 	wg.Go(func() { relay.Run(ctx) })

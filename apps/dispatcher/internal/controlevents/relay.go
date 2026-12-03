@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -44,6 +47,8 @@ type RelayConfig struct {
 	MaxAge time.Duration
 	// MaxBytes is CONTROL_EVENTS_MAX_BYTES.
 	MaxBytes int64
+	// Replicas is CONTROL_EVENTS_REPLICAS when creating a missing stream (defaults to 1).
+	Replicas int
 	Active   ActiveLease
 }
 
@@ -73,9 +78,14 @@ func NewRelay(pool *pgxpool.Pool, js jetstream.JetStream, cfg RelayConfig, meter
 	return r
 }
 
-// EnsureStream creates the stream or updates its configuration.
+// EnsureStream creates the stream when missing and leaves an existing stream's
+// retention and replication settings untouched.
 func (r *Relay) EnsureStream(ctx context.Context) error {
-	_, err := r.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+	replicas := r.cfg.Replicas
+	if replicas <= 0 {
+		replicas = 1
+	}
+	desired := jetstream.StreamConfig{
 		Name:        r.cfg.Stream,
 		Subjects:    []string{"jammy.control." + r.cfg.Stream + ".>"},
 		MaxAge:      r.cfg.MaxAge,
@@ -83,10 +93,42 @@ func (r *Relay) EnsureStream(ctx context.Context) error {
 		Discard:     jetstream.DiscardNew,
 		Storage:     jetstream.FileStorage,
 		Compression: jetstream.NoCompression,
-		Replicas:    1,
+		Replicas:    replicas,
 		Duplicates:  DuplicateWindow,
-	})
-	return err
+	}
+	stream, err := r.js.Stream(ctx, desired.Name)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		_, err = r.js.CreateStream(ctx, desired)
+		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+			return nil
+		}
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	actual := stream.CachedInfo().Config
+	subject := desired.Subjects[0]
+	if !slices.Contains(actual.Subjects, subject) {
+		return fmt.Errorf("existing stream %s does not capture subject %s", desired.Name, subject)
+	}
+	var fields, have, want []string
+	differs := func(field string, a, d any) {
+		if a != d {
+			fields = append(fields, field)
+			have = append(have, fmt.Sprint(a))
+			want = append(want, fmt.Sprint(d))
+		}
+	}
+	differs("replicas", actual.Replicas, desired.Replicas)
+	differs("max_bytes", actual.MaxBytes, desired.MaxBytes)
+	differs("max_age", actual.MaxAge, desired.MaxAge)
+	differs("discard", actual.Discard, desired.Discard)
+	if len(fields) > 0 {
+		slog.WarnContext(ctx, "Control events stream config differs from desired; not modified", "stream", desired.Name,
+			"field", strings.Join(fields, ","), "actual", strings.Join(have, ","), "desired", strings.Join(want, ","))
+	}
+	return nil
 }
 
 // RunOnce publishes one batch while the lease stays active and returns how

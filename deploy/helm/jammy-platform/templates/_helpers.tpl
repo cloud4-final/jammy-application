@@ -154,6 +154,16 @@ tolerations:
     {{- $_ := set $env "INGEST_STREAM" (required "each ingest instance needs a stream in jetstream mode" .stream) }}
     {{- $js := $app.jetstream }}
     {{- $_ := set $env "JS_REPLICAS" $js.replicas }}
+    {{- with $js.maxAge }}
+      {{- if not (hasKey $env "JS_MAX_AGE") }}
+        {{- $_ := set $env "JS_MAX_AGE" . }}
+      {{- end }}
+    {{- end }}
+    {{- with $js.maxBytes }}
+      {{- if not (hasKey $env "JS_MAX_BYTES") }}
+        {{- $_ := set $env "JS_MAX_BYTES" . }}
+      {{- end }}
+    {{- end }}
     {{- with $js.quarantine.replicas }}
       {{- $_ := set $env "QUARANTINE_REPLICAS" . }}
     {{- end }}
@@ -190,6 +200,9 @@ tolerations:
     {{- $_ := unset $env "NATS_URL" }}
   {{- end }}
   {{- $_ := set $env "CONTROL_EVENTS_STREAM" (default (printf "control-%s" $global.siteId) $global.controlEvents.stream) }}
+  {{- with $global.controlEvents.replicas }}
+    {{- $_ := set $env "CONTROL_EVENTS_REPLICAS" . }}
+  {{- end }}
   {{- with $global.controlEvents.maxAge }}
     {{- $_ := set $env "CONTROL_EVENTS_MAX_AGE" . }}
   {{- end }}

@@ -691,3 +691,46 @@ func TestBlockedPublishDoesNotBlockWrites(t *testing.T) {
 		t.Fatal("want publish error")
 	}
 }
+
+func TestEnsureStreamDoesNotOverwriteExistingStream(t *testing.T) {
+	pool := newDB(t)
+	js := connectJS(t, newNATS(t))
+	ctx := context.Background()
+	stream := streamName()
+	existing := jetstream.StreamConfig{
+		Name:     stream,
+		Subjects: []string{"jammy.control." + stream + ".>"},
+		MaxAge:   2 * time.Hour,
+		MaxBytes: 2 * 1024 * 1024,
+		Replicas: 1,
+		Discard:  jetstream.DiscardOld,
+	}
+	if _, err := js.CreateStream(ctx, existing); err != nil {
+		t.Fatal(err)
+	}
+
+	relay, _ := relayFor(t, pool, js, stream, nil)
+	if err := relay.EnsureStream(ctx); err != nil {
+		t.Fatalf("EnsureStream: %v", err)
+	}
+	info, err := js.Stream(ctx, stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := info.CachedInfo().Config
+	if actual.MaxAge != existing.MaxAge || actual.MaxBytes != existing.MaxBytes || actual.Discard != existing.Discard {
+		t.Fatalf("existing stream was modified: got %+v, want %+v", actual, existing)
+	}
+
+	mismatch := streamName()
+	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:     mismatch,
+		Subjects: []string{"other.subject"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	badRelay, _ := relayFor(t, pool, js, mismatch, nil)
+	if err := badRelay.EnsureStream(ctx); err == nil {
+		t.Fatal("expected error for existing stream missing control subject")
+	}
+}

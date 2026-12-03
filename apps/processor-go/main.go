@@ -169,6 +169,7 @@ func (cfg settings) run(ctx context.Context) error {
 	}
 	defer pool.Close()
 	store := state.New(pool, cfg.consumer, cfg.lookback, cfg.ratio, cfg.fence)
+	store.SummaryOnly = cfg.PipelineMode == "jetstream"
 	store.TxTimeout = min(10*time.Second, cfg.ackWait/2)
 	numSources := max(1, len(cfg.streams))
 	sources := make([]observation, numSources)
