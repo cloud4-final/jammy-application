@@ -150,8 +150,16 @@ func (cfg settings) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// stopBy is the single shutdown deadline; see shutdownDeadline.
+	var stopBy time.Time
+	shutdownDeadline := func() time.Time {
+		if stopBy.IsZero() {
+			stopBy = time.Now().Add(cfg.ShutdownTimeout - time.Second)
+		}
+		return stopBy
+	}
 	defer func() {
-		c, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		c, cancel := context.WithDeadline(context.Background(), shutdownDeadline())
 		defer cancel()
 		_ = stop(c)
 	}()
@@ -161,9 +169,10 @@ func (cfg settings) run(ctx context.Context) error {
 	}
 	defer pool.Close()
 	store := state.New(pool, cfg.consumer, cfg.lookback, cfg.ratio, cfg.fence)
+	store.TxTimeout = min(10*time.Second, cfg.ackWait/2)
 	numSources := max(1, len(cfg.streams))
 	sources := make([]observation, numSources)
-	var dbReady atomic.Bool
+	var db dbHealth
 	var nc *nats.Conn
 	var js jetstream.JetStream
 	if cfg.PipelineMode == "jetstream" {
@@ -188,7 +197,7 @@ func (cfg settings) run(ctx context.Context) error {
 	ready := func(ctx context.Context) bool {
 		return checkDependencies(
 			ctx,
-			dbReady.Load(),
+			db.reachable.Load(),
 			assetsReady.Load(),
 			sources,
 			cfg.streams,
@@ -202,7 +211,7 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	defer func() {
-		c, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		c, cancel := context.WithDeadline(context.Background(), shutdownDeadline())
 		defer cancel()
 		_ = probe.Shutdown(c)
 	}()
@@ -233,21 +242,16 @@ func (cfg settings) run(ctx context.Context) error {
 	tracer := otel.Tracer("jammy.processor")
 	var workers sync.WaitGroup
 	workers.Go(func() {
-		var maintenance time.Time
+		primary := func(check context.Context) (bool, error) {
+			var ok bool
+			err := pool.QueryRow(check, "SELECT NOT pg_is_in_recovery()").Scan(&ok)
+			return ok, err
+		}
+		prepare := func(context.Context) error { return store.Prepare(ctx) } // bounded by store.TxTimeout
 		for ctx.Err() == nil {
 			check, cancel := context.WithTimeout(ctx, 2*time.Second)
-			err := pool.Ping(check)
-			if err == nil && time.Now().After(maintenance) {
-				err = store.Prepare(check)
-				if err == nil {
-					maintenance = time.Now().Add(10 * time.Minute)
-				}
-			}
+			db.check(check, time.Now(), pool.Ping, primary, prepare)
 			cancel()
-			dbReady.Store(err == nil || errors.Is(err, leasefence.ErrFenced))
-			if err != nil && !errors.Is(err, leasefence.ErrFenced) {
-				maintenance = time.Time{}
-			}
 			pause(ctx, retryDelay)
 		}
 	})
@@ -286,9 +290,21 @@ func (cfg settings) run(ctx context.Context) error {
 		workers.Go(func() {
 			source := &sources[i]
 			var consumer jetstream.Consumer
+			var consumerWarn, fetchWarn warnThrottle
 			for ctx.Err() == nil {
-				if !dbReady.Load() || !assetsReady.Load() || (nc != nil && !nc.IsConnected()) {
-					source.ready.Store(false)
+				natsUp := nc == nil || nc.IsConnected()
+				if !canConsume(db.reachable.Load(), db.writable.Load(), assetsReady.Load(), natsUp) {
+					// A fenced standby stays ready: it is healthy, only not allowed to write.
+					isStandby := standby(db.reachable.Load(), db.fenced.Load(), assetsReady.Load(), natsUp)
+					source.ready.Store(isStandby)
+					// A standby binds its consumer without pulling (PR #22), so it resumes at once when the fence lifts.
+					if isStandby && js != nil && consumer == nil {
+						if c, err := js.CreateOrUpdateConsumer(ctx, cfg.streams[i], cfg.consumerConfig(cfg.streams[i])); err == nil {
+							consumer = c
+						} else if consumerWarn.allow(time.Now(), err) {
+							slog.WarnContext(ctx, "JetStream consumer setup failed", "stream", cfg.streams[i], "error", err)
+						}
+					}
 					pause(ctx, retryDelay)
 					continue
 				}
@@ -300,6 +316,7 @@ func (cfg settings) run(ctx context.Context) error {
 					fenced := errors.Is(err, leasefence.ErrFenced)
 					source.ready.Store(err == nil || fenced)
 					if err != nil {
+						db.commitFailed(err)
 						if fenced {
 							record(work, "fenced", 1)
 						} else {
@@ -327,47 +344,53 @@ func (cfg settings) run(ctx context.Context) error {
 				if consumer == nil {
 					c, err := js.CreateOrUpdateConsumer(ctx, cfg.streams[i], cfg.consumerConfig(cfg.streams[i]))
 					if err != nil {
+						if consumerWarn.allow(time.Now(), err) {
+							slog.WarnContext(work, "JetStream consumer setup failed", "stream", cfg.streams[i], "error", err)
+						}
 						source.ready.Store(false)
 						pause(ctx, retryDelay)
 						continue
 					}
 					consumer = c
 				}
-				var fenceErr error
+				// Never pull while fenced (PR #22): the fence check and canConsume must both allow it.
 				if cfg.fence != nil {
 					check, cancel := context.WithTimeout(ctx, 2*time.Second)
-					fenceErr = cfg.fence.Check(check, pool)
+					fenceErr := cfg.fence.Check(check, pool)
 					cancel()
-				}
-				fenced := errors.Is(fenceErr, leasefence.ErrFenced)
-				if fenceErr != nil && !fenced {
-					source.ready.Store(false)
-					slog.WarnContext(work, "Write fence check failed", "stream", cfg.streams[i], "error", fenceErr)
-					pause(ctx, retryDelay)
-					continue
-				}
-				var messages jetstream.MessageBatch
-				if !fenced {
-					var err error
-					messages, err = consumer.Fetch(cfg.fetch, jetstream.FetchMaxWait(fetchWait))
-					if err != nil {
-						consumer = nil
-						source.ready.Store(false)
+					if fenceErr != nil {
+						fenced := errors.Is(fenceErr, leasefence.ErrFenced)
+						if fenced {
+							db.commitFailed(fenceErr)
+						} else {
+							slog.WarnContext(work, "Write fence check failed", "stream", cfg.streams[i], "error", fenceErr)
+						}
+						source.ready.Store(fenced)
 						pause(ctx, retryDelay)
 						continue
 					}
 				}
+				messages, err := consumer.Fetch(cfg.fetch, jetstream.FetchMaxWait(fetchWait))
+				if err != nil {
+					if fetchWarn.allow(time.Now(), err) {
+						slog.WarnContext(work, "JetStream fetch failed", "stream", cfg.streams[i], "error", err)
+					}
+					consumer = nil
+					source.ready.Store(false)
+					pause(ctx, retryDelay)
+					continue
+				}
 				source.ready.Store(true)
 				var fetched []jetstream.Msg
-				if messages != nil {
-					for message := range messages.Messages() {
-						fetched = append(fetched, message)
-					}
+				for message := range messages.Messages() {
+					fetched = append(fetched, message)
 				}
 				if len(fetched) > 0 {
 					work, span := startBatchSpan(work, tracer, cfg.streams[i], fetched)
 					start := time.Now()
-					duplicates, lastReceived, err := sourcejs.Process(work, store, fetched, func() { record(work, "poison", 1) })
+					duplicates, lastReceived, err := sourcejs.Process(work, store, fetched, cfg.maxDeliver,
+						func() { record(work, "poison", 1) },
+						func(n int) { record(work, "dead_letter", n) })
 					if len(duplicates) > 0 {
 						commit.Record(work, time.Since(start).Seconds())
 						for _, duplicate := range duplicates {
@@ -382,6 +405,10 @@ func (cfg settings) run(ctx context.Context) error {
 						source.lag.Store(receivedLag(time.Now(), lastReceived))
 					}
 					if err != nil {
+						if sourcejs.CommitFailed(err) {
+							// Stop fetching until the health loop confirms the DB is writable again.
+							db.commitFailed(err)
+						}
 						if errors.Is(err, leasefence.ErrFenced) {
 							record(work, "fenced", sourcejs.FailedCount(err))
 						} else {
@@ -398,11 +425,10 @@ func (cfg settings) run(ctx context.Context) error {
 				} else {
 					source.lag.Store(0)
 				}
-				var fetchErr error
-				if messages != nil {
-					fetchErr = messages.Error()
-				}
-				if fetchErr != nil && !errors.Is(fetchErr, jetstream.ErrNoMessages) {
+				if err := messages.Error(); err != nil && !errors.Is(err, jetstream.ErrNoMessages) {
+					if fetchWarn.allow(time.Now(), err) {
+						slog.WarnContext(work, "JetStream fetch failed", "stream", cfg.streams[i], "error", err)
+					}
 					consumer = nil
 					source.ready.Store(false)
 					pause(ctx, retryDelay)
@@ -427,14 +453,132 @@ func (cfg settings) run(ctx context.Context) error {
 	}
 	<-ctx.Done()
 	probe.SetDraining()
-	workers.Wait()
-	drain, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-	err = store.FlushLatest(drain)
-	if errors.Is(err, leasefence.ErrFenced) {
-		return nil
+	stopBy = time.Now().Add(cfg.ShutdownTimeout - time.Second)
+	if !waitUntil(&workers, stopBy.Add(-workerStopMargin)) {
+		slog.Warn("Processor workers still running at shutdown; in-flight commits end by transaction timeout")
 	}
-	return err
+	return flushAtShutdown(stopBy.Add(-flushStopMargin), store.FlushLatest, store.PendingLatest)
+}
+
+const (
+	workerStopMargin = 8 * time.Second
+	flushStopMargin  = 2 * time.Second
+	flushRetryMin    = 500 * time.Millisecond
+	flushRetryMax    = 2 * time.Second
+	warnInterval     = 30 * time.Second
+)
+
+// waitUntil waits for wg until deadline and reports whether it finished.
+func waitUntil(wg *sync.WaitGroup, deadline time.Time) bool {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// flushAtShutdown retries flush until deadline with 500ms, 1s, 2s (capped)
+// pauses. A fenced store must not write, so ErrFenced stops at once.
+func flushAtShutdown(deadline time.Time, flush func(context.Context) error, pending func() int) error {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	delay := flushRetryMin
+	for {
+		err := flush(ctx)
+		if err == nil || errors.Is(err, leasefence.ErrFenced) {
+			return nil
+		}
+		if time.Until(deadline) <= delay {
+			slog.ErrorContext(ctx, "Latest state not flushed at shutdown", "keys", pending(), "error", err)
+			return err
+		}
+		slog.WarnContext(ctx, "Latest state flush failed at shutdown; retrying", "error", err)
+		pause(ctx, delay)
+		delay = min(2*delay, flushRetryMax)
+	}
+}
+
+// dbHealth separates readiness (the DB answers) from the worker gate (the DB
+// accepts this pod's writes).
+type dbHealth struct {
+	reachable, writable, fenced atomic.Bool
+	maintenance                 time.Time // used only by check
+}
+
+// check runs one health loop pass. Prepare runs every 10 minutes, and on
+// every pass while fenced so the gate reopens once the fence lifts.
+func (h *dbHealth) check(
+	ctx context.Context,
+	now time.Time,
+	ping func(context.Context) error,
+	primary func(context.Context) (bool, error),
+	prepare func(context.Context) error,
+) {
+	if err := ping(ctx); err != nil {
+		h.reachable.Store(false)
+		h.writable.Store(false)
+		h.maintenance = time.Time{}
+		return
+	}
+	h.reachable.Store(true)
+	if ok, err := primary(ctx); err != nil || !ok {
+		h.writable.Store(false)
+		return
+	}
+	if h.fenced.Load() || now.After(h.maintenance) {
+		err := prepare(ctx)
+		switch {
+		case err == nil:
+			h.fenced.Store(false)
+			h.maintenance = now.Add(10 * time.Minute)
+		case errors.Is(err, leasefence.ErrFenced):
+			h.fenced.Store(true)
+		default:
+			h.writable.Store(false)
+			h.maintenance = time.Time{}
+			return
+		}
+	}
+	h.writable.Store(!h.fenced.Load())
+}
+
+// commitFailed closes the worker gate until the next successful check.
+func (h *dbHealth) commitFailed(err error) {
+	if errors.Is(err, leasefence.ErrFenced) {
+		h.fenced.Store(true)
+	}
+	h.writable.Store(false)
+}
+
+func canConsume(reachable, writable, assets, natsUp bool) bool {
+	return reachable && writable && assets && natsUp
+}
+
+// standby reports a pod that is healthy but fenced from writing.
+func standby(reachable, fenced, assets, natsUp bool) bool {
+	return reachable && fenced && assets && natsUp
+}
+
+// warnThrottle limits a repeated error to one log line per warnInterval.
+type warnThrottle struct {
+	last time.Time
+	msg  string
+}
+
+func (w *warnThrottle) allow(now time.Time, err error) bool {
+	if msg := err.Error(); msg != w.msg || now.Sub(w.last) >= warnInterval {
+		w.msg, w.last = msg, now
+		return true
+	}
+	return false
 }
 
 const (
@@ -531,24 +675,30 @@ func updateSourceObservation(source *observation, pending int64) {
 	}
 }
 
+// refreshAssetCache keeps ready once a load has succeeded: a failed refresh
+// leaves the previous cache in use.
 func refreshAssetCache(ctx context.Context, ready *atomic.Bool, refresh func(context.Context) error) error {
-	check, cancel := context.WithTimeout(ctx, time.Second)
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	err := refresh(check)
-	ready.Store(err == nil)
+	if err == nil {
+		ready.Store(true)
+	} else if ready.Load() {
+		slog.WarnContext(ctx, "Asset cache refresh failed; using previous cache", "error", err)
+	}
 	return err
 }
 
 func checkDependencies(
 	ctx context.Context,
-	dbReady, assetsReady bool,
+	dbReachable, assetsReady bool,
 	sources []observation,
 	streams []string,
 	natsConnected bool,
 	streamCheck func(context.Context, string) error,
 	dbPing func(context.Context) error,
 ) bool {
-	if !dbReady || !assetsReady {
+	if !dbReachable || !assetsReady {
 		return false
 	}
 	for i := range sources {

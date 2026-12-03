@@ -131,7 +131,7 @@ func TestJetStreamProcessor(t *testing.T) {
 
 	t.Run("TestSummaryCountsMatchPublished", func(t *testing.T) {
 		c := setup(t, "count", 10000)
-		_, _, err := Process(ctx, store, []jetstream.Msg{fetch(t, c)}, func() { t.Fatal("unexpected poison message") })
+		_, _, err := Process(ctx, store, []jetstream.Msg{fetch(t, c)}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
 		must(t, err)
 		count(t, "count", 10000)
 		var before int
@@ -210,6 +210,21 @@ func TestJetStreamProcessor(t *testing.T) {
 		}
 	})
 
+	t.Run("TestZeroWindowMeanRaisesNoDrop", func(t *testing.T) {
+		minute := time.Now().UTC().Truncate(time.Minute)
+		events := make([]aggregate.Event, 0, 5)
+		for i := range 5 {
+			events = append(events, aggregate.Event{Profile: "synth-small", RoutingKey: "zero-drop", Time: minute.Add(time.Duration(i-4) * time.Minute), Value: 0})
+		}
+		_, err := store.Commit(ctx, []state.Batch{{ID: "zero-drop", Events: events}})
+		must(t, err)
+		var drops int
+		must(t, pool.QueryRow(ctx, "SELECT count(*) FROM jammy.incidents WHERE routing_key='zero-drop' AND kind='drop'").Scan(&drops))
+		if drops != 0 {
+			t.Fatalf("zero window mean raised %d drop incidents", drops)
+		}
+	})
+
 	t.Run("TestSortedClaimsAndResultOrder", func(t *testing.T) {
 		_, err := pool.Exec(ctx, `CREATE TABLE jammy.claim_order (sequence bigserial, batch_id text);
             CREATE FUNCTION jammy.record_claim_order() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -252,7 +267,7 @@ func TestJetStreamProcessor(t *testing.T) {
 			CREATE CONSTRAINT TRIGGER interrupt_processor AFTER INSERT ON jammy.processed_batches
 			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION jammy.interrupt_processor()`)
 		must(t, err)
-		_, _, err = Process(ctx, store, []jetstream.Msg{fetch(t, c)}, func() { t.Fatal("unexpected poison message") })
+		_, _, err = Process(ctx, store, []jetstream.Msg{fetch(t, c)}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
 		if err == nil {
 			t.Fatal("expected transaction to lose its DB connection at commit")
 		}
@@ -265,7 +280,7 @@ func TestJetStreamProcessor(t *testing.T) {
 		if meta.NumDelivered < 2 {
 			t.Fatal("message was not redelivered after failed commit")
 		}
-		_, _, err = Process(ctx, store, []jetstream.Msg{msg}, func() { t.Fatal("unexpected poison message") })
+		_, _, err = Process(ctx, store, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
 		must(t, err)
 		count(t, "rollback", 12)
 	})
@@ -275,7 +290,7 @@ func TestJetStreamProcessor(t *testing.T) {
 		first := fetch(t, c)
 		time.Sleep(2 * time.Second)
 		second := fetch(t, c)
-		results, _, err := Process(ctx, store, []jetstream.Msg{first, second}, func() { t.Fatal("unexpected poison message") })
+		results, _, err := Process(ctx, store, []jetstream.Msg{first, second}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
 		must(t, err)
 		if len(results) != 2 || results[0] || !results[1] {
 			t.Fatalf("incorrect duplicate result %v", results)
@@ -317,12 +332,33 @@ func TestJetStreamProcessor(t *testing.T) {
 		if err := <-finished; err == nil {
 			t.Fatal("expected SIGKILL")
 		}
-		results, _, err := Process(ctx, store, []jetstream.Msg{fetch(t, c)}, func() { t.Fatal("unexpected poison message") })
+		results, _, err := Process(ctx, store, []jetstream.Msg{fetch(t, c)}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
 		must(t, err)
 		if len(results) != 1 || !results[0] {
 			t.Fatalf("expected durable claim after SIGKILL, got %v", results)
 		}
 		count(t, "restart", 20)
+	})
+
+	t.Run("TestTenSecondCommitOutageRecoversWithinFourDeliveries", func(t *testing.T) {
+		c := setup(t, "outage", 5)
+		flaky := &outageStore{Store: store, until: time.Now().Add(10 * time.Second)}
+		for {
+			msg := fetch(t, c)
+			meta, err := msg.Metadata()
+			must(t, err)
+			_, _, err = Process(ctx, flaky, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
+			if err == nil {
+				if time.Now().Before(flaky.until) || meta.NumDelivered > 4 {
+					t.Fatalf("recovered with NumDelivered=%d, want after outage and <= 4", meta.NumDelivered)
+				}
+				break
+			}
+			if meta.NumDelivered >= 4 {
+				t.Fatalf("delivery %d still failed: %v", meta.NumDelivered, err)
+			}
+		}
+		count(t, "outage", 5)
 	})
 
 	t.Run("TestProcessedBatchesPrunedAfter1d", func(t *testing.T) {
@@ -340,6 +376,19 @@ func TestJetStreamProcessor(t *testing.T) {
 			t.Fatal("claim retention affected wrong rows")
 		}
 	})
+}
+
+// outageStore fails every commit until the outage ends.
+type outageStore struct {
+	*state.Store
+	until time.Time
+}
+
+func (o *outageStore) Commit(ctx context.Context, batches []state.Batch) ([]bool, error) {
+	if time.Now().Before(o.until) {
+		return nil, errors.New("simulated failover")
+	}
+	return o.Store.Commit(ctx, batches)
 }
 
 type crashAfterCommit struct{ *state.Store }
@@ -371,7 +420,7 @@ func TestCrashHelper(t *testing.T) {
 	msg, err := c.Next(jetstream.FetchMaxWait(15 * time.Second))
 	must(t, err)
 	store := state.New(pool, "processor", 24*time.Hour, .5, nil)
-	_, _, err = Process(ctx, crashAfterCommit{store}, []jetstream.Msg{msg}, func() { t.Fatal("unexpected poison message") })
+	_, _, err = Process(ctx, crashAfterCommit{store}, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
 	must(t, err)
 }
 
@@ -379,8 +428,10 @@ type rawMessage struct {
 	jetstream.Msg
 	headers    nats.Header
 	data       []byte
+	meta       *jetstream.MsgMetadata
 	acked      bool
 	terminated bool
+	termReason string
 	naked      bool
 	nakDelay   time.Duration
 }
@@ -391,6 +442,17 @@ func (m *rawMessage) Ack() error                         { m.acked = true; retur
 func (m *rawMessage) Term() error                        { m.terminated = true; return nil }
 func (m *rawMessage) Nak() error                         { m.naked = true; return nil }
 func (m *rawMessage) NakWithDelay(d time.Duration) error { m.naked = true; m.nakDelay = d; return nil }
+func (m *rawMessage) TermWithReason(r string) error {
+	m.terminated = true
+	m.termReason = r
+	return nil
+}
+func (m *rawMessage) Metadata() (*jetstream.MsgMetadata, error) {
+	if m.meta == nil {
+		return nil, errors.New("no metadata")
+	}
+	return m.meta, nil
+}
 
 type recordingStore struct {
 	batches []state.Batch
@@ -420,7 +482,7 @@ func TestProcessUsesIngestValidationAndLastReceiveTime(t *testing.T) {
 		messages = append(messages, &rawMessage{headers: headers, data: body})
 	}
 	poison := 0
-	results, received, err := Process(t.Context(), store, messages, func() { poison++ })
+	results, received, err := Process(t.Context(), store, messages, 10, func() { poison++ }, func(int) { t.Fatal("unexpected dead letter") })
 	if err != nil || poison != 1 || len(results) != 2 || len(store.batches) != 2 || received.UnixMilli() != 102 {
 		t.Fatalf("results %v, batches %v, received %s, poison %d, error %v", results, store.batches, received, poison, err)
 	}
@@ -436,7 +498,7 @@ func TestProcessTerminatesUndecodableBatch(t *testing.T) {
 	msg := &rawMessage{headers: nats.Header{"Content-Type": {"application/x-protobuf"}}, data: []byte{0xff}}
 	store := &recordingStore{}
 	poison := 0
-	results, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, func() { poison++ })
+	results, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, 10, func() { poison++ }, func(int) { t.Fatal("unexpected dead letter") })
 	must(t, err)
 	if poison != 1 || !msg.terminated || msg.acked || len(results) != 0 || len(store.batches) != 0 {
 		t.Fatalf("poison=%d terminated=%v acked=%v results=%v stored=%v", poison, msg.terminated, msg.acked, results, store.batches)
@@ -452,36 +514,95 @@ func TestProcessTerminatesBatchIdMismatchWithoutDB(t *testing.T) {
 	}
 	store := &recordingStore{err: errors.New("should not touch DB")}
 	poison := 0
-	results, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, func() { poison++ })
+	results, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, 10, func() { poison++ }, func(int) { t.Fatal("unexpected dead letter") })
 	must(t, err)
 	if poison != 1 || !msg.terminated || msg.acked || msg.naked || len(results) != 0 {
 		t.Fatalf("poison=%d terminated=%v acked=%v naked=%v results=%v", poison, msg.terminated, msg.acked, msg.naked, results)
 	}
 }
 
-func TestProcessDeliveryAfterCommitError(t *testing.T) {
+func commitFailureMessage(t *testing.T, numDelivered uint64) *rawMessage {
+	t.Helper()
 	body, err := proto.Marshal(&pb.EventBatch{BatchId: "b1", Events: []*pb.Event{{Profile: "synth-small", RoutingKey: "a"}}})
 	must(t, err)
-	msg := &rawMessage{
+	return &rawMessage{
 		headers: nats.Header{"Content-Type": {"application/x-protobuf"}, "Nats-Msg-Id": {"b1"}, "Jammy-Received-At-Ms": {"100"}},
 		data:    body,
+		meta:    &jetstream.MsgMetadata{NumDelivered: numDelivered, Stream: "raw-a1", Sequence: jetstream.SequencePair{Stream: 7}},
 	}
-	for _, tc := range []struct {
-		name    string
-		err     error
-		wantNak bool
-	}{
-		{"transient database error", errors.New("db unavailable"), true},
-		{"fence closes after fetch", leasefence.ErrFenced, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			msg := *msg
-			store := &recordingStore{err: tc.err}
-			_, _, err := Process(t.Context(), store, []jetstream.Msg{&msg}, func() { t.Fatal("unexpected poison") })
-			if !errors.Is(err, tc.err) || FailedCount(err) != 1 || msg.naked != tc.wantNak ||
-				(tc.wantNak && msg.nakDelay != time.Second) || msg.terminated || msg.acked {
-				t.Fatalf("err=%v failed=%d naked=%v delay=%v term=%v ack=%v", err, FailedCount(err), msg.naked, msg.nakDelay, msg.terminated, msg.acked)
+}
+
+func TestNakDelaySchedule(t *testing.T) {
+	want := []time.Duration{2, 4, 8, 16, 32, 60, 60, 60, 60, 60, 60, 60}
+	var total time.Duration
+	for i, seconds := range want {
+		n := uint64(i + 1)
+		base := seconds * time.Second
+		if got := nakBackoff(n); got != base {
+			t.Fatalf("nakBackoff(%d) = %v, want %v", n, got, base)
+		}
+		for range 100 {
+			if d := nakDelay(n); d < base*8/10 || d > base*12/10 {
+				t.Fatalf("nakDelay(%d) = %v, outside +/-20%% of %v", n, d, base)
 			}
-		})
+		}
+		if n <= 9 {
+			total += base
+		}
+	}
+	if total < 240*time.Second {
+		t.Fatalf("backoff over 9 deliveries = %v, want >= 240s", total)
+	}
+	if nakBackoff(0) != 2*time.Second || nakBackoff(1<<63) != time.Minute {
+		t.Fatal("nakBackoff edge values")
+	}
+}
+
+func TestProcessNaksWithBackoffOnTransientCommitError(t *testing.T) {
+	msg := commitFailureMessage(t, 3)
+	store := &recordingStore{err: errors.New("db unavailable")}
+	_, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison") }, func(int) { t.Fatal("unexpected dead letter") })
+	if FailedCount(err) != 1 || !CommitFailed(err) || !msg.naked || msg.terminated || msg.acked {
+		t.Fatalf("err=%v failed=%d naked=%v term=%v ack=%v", err, FailedCount(err), msg.naked, msg.terminated, msg.acked)
+	}
+	if msg.nakDelay < 6400*time.Millisecond || msg.nakDelay > 9600*time.Millisecond {
+		t.Fatalf("nak delay = %v, want 8s +/-20%%", msg.nakDelay)
+	}
+}
+
+func TestProcessNaksWithFirstDelayWithoutMetadata(t *testing.T) {
+	msg := commitFailureMessage(t, 0)
+	msg.meta = nil
+	store := &recordingStore{err: errors.New("db unavailable")}
+	_, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison") }, func(int) { t.Fatal("unexpected dead letter") })
+	if !CommitFailed(err) || !msg.naked || msg.nakDelay < 1600*time.Millisecond || msg.nakDelay > 2400*time.Millisecond {
+		t.Fatalf("err=%v naked=%v delay=%v", err, msg.naked, msg.nakDelay)
+	}
+}
+
+func TestProcessTerminatesOnLastDelivery(t *testing.T) {
+	msg := commitFailureMessage(t, 10)
+	store := &recordingStore{err: errors.New("db unavailable")}
+	dead := 0
+	_, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison") }, func(n int) { dead += n })
+	if !CommitFailed(err) || FailedCount(err) != 0 || dead != 1 || !msg.terminated || msg.termReason != "max_deliver" || msg.naked || msg.acked {
+		t.Fatalf("err=%v failed=%d dead=%d term=%v reason=%q naked=%v ack=%v",
+			err, FailedCount(err), dead, msg.terminated, msg.termReason, msg.naked, msg.acked)
+	}
+}
+
+func TestProcessNaksFencedCommitOnLastDelivery(t *testing.T) {
+	msg := commitFailureMessage(t, 10)
+	store := &recordingStore{err: fmt.Errorf("commit: %w", leasefence.ErrFenced)}
+	_, _, err := Process(t.Context(), store, []jetstream.Msg{msg}, 10, func() { t.Fatal("unexpected poison") }, func(int) { t.Fatal("unexpected dead letter") })
+	if !CommitFailed(err) || FailedCount(err) != 1 || msg.terminated || !msg.naked || msg.acked {
+		t.Fatalf("err=%v failed=%d term=%v naked=%v ack=%v", err, FailedCount(err), msg.terminated, msg.naked, msg.acked)
+	}
+}
+
+func TestPoisonTermFailureIsNotCommitFailure(t *testing.T) {
+	err := processError{failed: 1, cause: errors.New("term failed")}
+	if CommitFailed(err) || FailedCount(err) != 1 {
+		t.Fatal("poison term failure reported as commit failure")
 	}
 }
