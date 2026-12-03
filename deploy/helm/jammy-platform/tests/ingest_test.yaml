@@ -101,3 +101,73 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: NATS_URL, value: "nats://nats:4222"}
         documentIndex: 1
+  - it: default_jetstream_sets_only_stream_replicas
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_REPLICAS, value: "1"}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_REPLICAS}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_AGE}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_BYTES}
+          any: true
+  - it: jetstream_values_render_stream_and_quarantine_env
+    set:
+      ingest.jetstream: {replicas: 3, quarantine: {replicas: 3, maxAge: 168h, maxBytes: 1GiB}}
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_REPLICAS, value: "3"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_REPLICAS, value: "3"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_AGE, value: 168h}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_BYTES, value: 1GiB}
+  - it: direct_db_ingest_has_no_stream_replicas
+    values:
+      - ../values-mvp.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PIPELINE_MODE, value: direct-db}
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_REPLICAS}
+          any: true
+  - it: rejects_stream_settings_in_env
+    set:
+      ingest.env.JS_REPLICAS: "3"
+    asserts:
+      - failedTemplate:
+          errorMessage: set JS_REPLICAS through ingest.jetstream, not ingest.env
+  - it: go_ingest_sets_gomemlimit_and_2gi_limit
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: 1800MiB}
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 2Gi
+  - it: py_ingest_has_no_gomemlimit
+    set:
+      ingest.impl: py
+    documentIndex: 0
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT}
+          any: true

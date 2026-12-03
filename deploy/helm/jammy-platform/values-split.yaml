@@ -7,9 +7,10 @@ instruction-api:
   tolerations:
     - {key: role, operator: Equal, value: control, effect: NoSchedule}
 operator-dashboard:
-  nodeSelector: {role: control}
-  tolerations:
-    - {key: role, operator: Equal, value: control, effect: NoSchedule}
+  replicas: 2
+  spread: true
+  nodeSelector: {role: ingest}
+  tolerations: []
 dispatcher:
   replicas: 2
   nodeSelector: {role: control}
@@ -36,6 +37,10 @@ portal-publisher:
   nodeSelector: {role: ingest}
 plantsim:
   nodeSelector: {role: ingest}
+evt-relay:
+  nodeSelector: {role: control}
+  tolerations:
+    - {key: role, operator: Equal, value: control, effect: NoSchedule}
 migrate:
   nodeSelector: {role: control}
   tolerations:

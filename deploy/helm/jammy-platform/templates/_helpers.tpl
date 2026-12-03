@@ -89,6 +89,7 @@ tolerations:
   "dispatcher" (dict "database" true)
   "portal-publisher" (dict "database" true "s3" true)
   "plantsim" (dict "http" true)
+  "evt-relay" (dict "database" true "nats" true)
 -}}
 {{- index $services . | toJson -}}
 {{- end -}}
@@ -109,9 +110,11 @@ tolerations:
 {{- $dashboard := $capabilities.dashboard -}}
 {{- $controlEvents := $global.controlEvents.enabled -}}
 {{- $dispatcherEvents := and $controlEvents (eq $svc "dispatcher") -}}
-{{- $natsCreds := and (or $jetstream $dispatcherEvents) $global.nats.existingSecret -}}
+{{- $nats := or $jetstream $dispatcherEvents $capabilities.nats -}}
+{{- $natsCreds := and $nats $global.nats.existingSecret -}}
 {{- $http := $capabilities.http -}}
 {{- $dispatcherHA := and (eq $svc "dispatcher") (gt (int $app.replicas) 1) -}}
+{{- $apiHA := and (eq $svc "instruction-api") (gt (int $app.replicas) 1) -}}
 {{- $image := $svc -}}
 {{- if $pipeline }}
   {{- $image = printf "%s-%s" $svc $app.impl }}
@@ -123,6 +126,16 @@ tolerations:
 {{- if and (hasKey $env "SHUTDOWN_TIMEOUT_SECONDS") (not (regexMatch "^0*([0-9]|[12][0-9])$" (toString $env.SHUTDOWN_TIMEOUT_SECONDS))) -}}
   {{- fail (printf "%s.env.SHUTDOWN_TIMEOUT_SECONDS must be an integer from 0 to 29" $svc) -}}
 {{- end -}}
+{{- if eq $svc "ingest" }}
+  {{- range $key := list "JS_REPLICAS" "QUARANTINE_REPLICAS" "QUARANTINE_MAX_AGE" "QUARANTINE_MAX_BYTES" }}
+    {{- if hasKey $env $key }}
+      {{- fail (printf "set %s through ingest.jetstream, not ingest.env" $key) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if and $pipeline (eq $app.impl "go") $app.goMemLimit }}
+  {{- $_ := set $env "GOMEMLIMIT" $app.goMemLimit }}
+{{- end }}
 {{- $_ := set $env "ADMIN_PORT" $adminPort -}}
 {{- $_ := set $env "OTEL_RESOURCE_ATTRIBUTES" (printf "service.version=%s,deployment.environment=%s" $global.image.tag $global.environment) -}}
 {{- if $http }}
@@ -139,6 +152,17 @@ tolerations:
   {{- end }}
   {{- if eq $svc "ingest" }}
     {{- $_ := set $env "INGEST_STREAM" (required "each ingest instance needs a stream in jetstream mode" .stream) }}
+    {{- $js := $app.jetstream }}
+    {{- $_ := set $env "JS_REPLICAS" $js.replicas }}
+    {{- with $js.quarantine.replicas }}
+      {{- $_ := set $env "QUARANTINE_REPLICAS" . }}
+    {{- end }}
+    {{- with $js.quarantine.maxAge }}
+      {{- $_ := set $env "QUARANTINE_MAX_AGE" . }}
+    {{- end }}
+    {{- with $js.quarantine.maxBytes }}
+      {{- $_ := set $env "QUARANTINE_MAX_BYTES" . }}
+    {{- end }}
   {{- else if .stream }}
     {{- $_ := set $env "NATS_STREAMS" .stream }}
   {{- else }}
@@ -147,6 +171,13 @@ tolerations:
       {{- $streams = append $streams (required "each ingest instance needs a stream in jetstream mode" .stream) }}
     {{- end }}
     {{- $_ := set $env "NATS_STREAMS" (join "," $streams) }}
+  {{- end }}
+{{- end }}
+{{- if $capabilities.nats }}
+  {{- if not $natsUrlSecretKey }}
+    {{- $_ := set $env "NATS_URL" (required (printf "global.nats.url is required for %s" $svc) $global.nats.url) }}
+  {{- else }}
+    {{- $_ := unset $env "NATS_URL" }}
   {{- end }}
 {{- end }}
 {{- if and $controlEvents (has $svc (list "instruction-api" "dispatcher")) }}
@@ -221,6 +252,9 @@ tolerations:
   {{- $_ := set $env "STAGE_DIR" $stageDir }}
 {{- end }}
 {{- $lease := and (eq $svc "dispatcher") (eq (toString $app.env.LEASE_MODE) "dynamodb") -}}
+{{- if and (eq $svc "evt-relay") (ne (int $app.replicas) 1) }}
+  {{- fail "evt-relay.replicas must be 1" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -233,7 +267,7 @@ spec:
   selector:
     matchLabels:
       {{- include "jammy.selector" . | nindent 6 }}
-  {{- if or (eq $svc "ingest") (and (eq $svc "archiver") .stream) }}
+  {{- if or (eq $svc "ingest") (and (eq $svc "archiver") .stream) (eq $svc "portal-publisher") (eq $svc "evt-relay") }}
   strategy:
     type: Recreate
   {{- else if $dispatcherHA }}
@@ -242,6 +276,12 @@ spec:
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
+  {{- else if $apiHA }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   {{- end }}
   template:
     metadata:
@@ -255,7 +295,7 @@ spec:
         checksum/config: {{ include "jammy.configData" $root | sha256sum }}
     spec:
       {{- include "jammy.podSettings" (merge (dict "stageDir" $stageDir) .) | nindent 6 }}
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: {{ if $http }}35{{ else }}30{{ end }}
       {{- if $app.spread }}
       topologySpreadConstraints:
         - maxSkew: 1
@@ -273,6 +313,16 @@ spec:
               labelSelector:
                 matchLabels:
                   {{- include "jammy.selector" . | nindent 18 }}
+      {{- else if and $apiHA (not $app.spread) }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "jammy.selector" . | nindent 20 }}
       {{- end }}
       containers:
         - name: {{ $svc }}
@@ -295,6 +345,11 @@ spec:
             failureThreshold: 3
             terminationGracePeriodSeconds: 5
             {{- end }}
+          {{- if $http }}
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
+          {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "jammy.name" (dict "root" $root "component" "config") }}
@@ -306,7 +361,7 @@ spec:
             {{- if $database }}
             {{- include "jammy.secretEnv" (dict "key" "DATABASE_URL" "global" $global) | nindent 12 }}
             {{- end }}
-            {{- if and (or $jetstream $dispatcherEvents) $natsUrlSecretKey }}
+            {{- if and $nats $natsUrlSecretKey }}
             {{- include "jammy.secretEnv" (dict "envKey" "NATS_URL" "key" $natsUrlSecretKey "global" $global) | nindent 12 }}
             {{- end }}
             {{- if $s3 }}

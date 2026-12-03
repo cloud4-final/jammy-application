@@ -66,3 +66,18 @@ tests:
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: operator-dashboard
+  - it: split_values_spread_operator_dashboard
+    set:
+      operator-dashboard.enabled: true
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: operator-dashboard
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].maxSkew
+          value: 1
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].labelSelector.matchLabels["app.kubernetes.io/component"]
+          value: operator-dashboard
+      - notExists:
+          path: spec.template.spec.affinity

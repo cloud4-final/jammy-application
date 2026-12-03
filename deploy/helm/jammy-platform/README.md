@@ -7,7 +7,7 @@ Use the tool versions in [VERSIONS.md](../../../docs/backend/VERSIONS.md). The c
 | `values-mvp.yaml` | Direct PostgreSQL, one replica per enabled service | `role=main` |
 | `values-split.yaml` | JetStream, two ingest instances and two dispatchers | Two `role=control` nodes. Ingest nodes use `role=ingest` and `jammy.io/ingest-instance=a1` or `a2`. |
 
-Split control workloads tolerate `role=control:NoSchedule`. Dispatcher replicas require distinct hostnames. The ingest instances create and use `raw-a1` and `raw-a2`; processor and archiver subscribe to both. Keep one replica per ingest instance for per-instance stream ownership. The profiles set `global.siteId: jammy-a`. Supply a different site ID in the overlay when deploying another site.
+Split control workloads tolerate `role=control:NoSchedule`. In the split profile the operator dashboard runs two replicas on the `role=ingest` nodes (A1 and A2) with `spread: true`, and `evt-relay` runs on a control node when enabled. Dispatcher replicas require distinct hostnames. The ingest instances create and use `raw-a1` and `raw-a2`; processor and archiver subscribe to both. Keep one replica per ingest instance for per-instance stream ownership. The profiles set `global.siteId: jammy-a`. Supply a different site ID in the overlay when deploying another site.
 
 ## Site values and secrets
 
@@ -18,18 +18,37 @@ Provide an overlay outside version control, for example `/path/to/site-values.ya
 | `global.image.tag` | Published release tag or `<version>-<sha7>`. |
 | `global.existingSecret` | Name of the platform Secret in `jammy`. |
 | `global.s3.bucket`, `global.s3.prefix`, `global.s3.endpoint` | Bucket, optional key prefix (`S3_PREFIX`), and optional endpoint for archiver and portal-publisher. Leave the endpoint empty to use the AWS default endpoint for the configured region. Set `region` and `forcePathStyle` as needed. Set `global.s3.existingSecret` to read S3 AWS keys from a dedicated Secret (separate from `global.existingSecret`), and `global.s3.caConfigMap` (key `caConfigMapKey`, default `ca.crt`) to mount a custom CA bundle (`AWS_CA_BUNDLE`) on S3 clients only. |
-| `global.nats.url`, `global.nats.urlSecretKey` | NATS endpoint for JetStream mode and control events. Set `global.nats.urlSecretKey` to read `NATS_URL` from a key in `global.existingSecret` instead of plain Helm values (per-instance `ingest.instances[].natsUrlSecretKey` overrides it). Set `global.nats.existingSecret` with key `NATS_CREDS` when credentials are required. |
+| `global.nats.url`, `global.nats.urlSecretKey` | NATS endpoint for JetStream mode, control events, and `evt-relay` in any pipeline mode. Set `global.nats.urlSecretKey` to read `NATS_URL` from a key in `global.existingSecret` instead of plain Helm values (per-instance `ingest.instances[].natsUrlSecretKey` overrides it). Set `global.nats.existingSecret` with key `NATS_CREDS` when credentials are required. |
 | `global.controlEvents.enabled` | Defaults to `false`. Publishes [control events](../../../contracts/CONTROL_EVENTS.md) and requires `global.nats.url` or `global.nats.urlSecretKey` in either pipeline mode. Optional `stream` (default `control-<global.siteId>`), `maxAge` and `maxBytes`. |
 | `dispatcher.env.PLANT_GATEWAY_URL` | Plant gateway base URL. Enable `plantsim` and point the gateway URL at its Service for a simulator deployment. |
 | `dispatcher.env.LEASE_MODE` | Choose `disabled` or `dynamodb`. DynamoDB mode also requires `LEASE_TABLE` and `LEASE_AUTO_ACQUIRE`. |
 | `dispatcher.env.ALLOCATION_MODE` | Defaults to `proportional`. Set `ranking` to compute the curtailment ranking and allocate in rank order. |
 | `operator-dashboard.enabled` | Defaults to `false`. Enable it with `instruction-api.enabled: true`. |
+| `evt-relay.enabled` | Defaults to `false`. Publishes main-database changes to the `evt-*` JetStream streams and requires the `0007_evt_relay_cursor` migration. `evt-relay.replicas` must be 1 and the Deployment uses `Recreate`. It has no Service or PDB. `evt-relay.env` sets `DB_POOL_MAX` (`2`), `EVT_SUBJECT_SITE` (`a`), and `EVT_CREATE_STREAMS` (`false`). |
 | `global.otlpEndpoint` | Optional OTLP exporter endpoint. |
 | `global.monitoringNamespace` | Namespace where Alloy runs. Defaults to `monitoring`. |
 
 Create the namespace and prepare the Secret before installation. The Secret uses `DATABASE_URL` for database users, `HMAC_KEYS` for the instruction API key map, and `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` when supplying AWS credentials through the chart. AWS keys may be omitted when the SDK obtains credentials through another provider. Prepare the `ghcr-pull` dockerconfigjson Secret in the same namespace for private image pulls.
 
 The chart supplies the mode, stream names, probe ports, and standard Secret references. Use each service's `env` map for settings in [ENV.md](../../../contracts/ENV.md), and its `resources` map to size each workload for the site. Default Services are ClusterIP. To expose `instruction-api` or an ingest instance externally, set its `service.type` to `NodePort` and optionally set `service.nodePort`. Admin probes and Alloy scrapes use pod port 9090. The ingress NetworkPolicy allows API port 8080 and allows pods in `global.monitoringNamespace` to reach admin port 9090.
+
+## Shutdown
+
+Services with an HTTP port (ingest, instruction-api, operator-dashboard, plantsim) sleep 5 seconds in a `preStop` hook so endpoints drain before `SIGTERM`, and use a 35-second termination grace period. Other services keep 30 seconds. `ingest`, per-stream `archiver` instances, `portal-publisher` and `evt-relay` use the `Recreate` strategy. When `instruction-api.replicas` is greater than 1, it rolls with `maxSurge: 1` and `maxUnavailable: 0`, and prefers distinct hostnames unless `spread: true` is set.
+
+## Stream replicas and memory
+
+Set JetStream stream settings through `ingest.jetstream`, not `ingest.env`. The chart renders `JS_REPLICAS` for JetStream ingest and renders `QUARANTINE_REPLICAS`, `QUARANTINE_MAX_AGE` and `QUARANTINE_MAX_BYTES` only when the matching `ingest.jetstream.quarantine` value is set. The chart default is one replica. Enable R3 in the site overlay:
+
+```yaml
+ingest:
+  jetstream: {replicas: 3, quarantine: {maxBytes: 1GiB}}
+  env: {JS_MAX_BYTES: 7GiB}
+```
+
+Each R3 stream is stored on every NATS server. With two ingest instances, keep `2×JS_MAX_BYTES + 2×QUARANTINE_MAX_BYTES` well below the per-server `max_storage`. Otherwise stream creation fails and ingest stays not ready.
+
+Go pipeline services set `GOMEMLIMIT` from `goMemLimit` (ingest `1800MiB` with a `2Gi` limit, processor and archiver `900MiB` with a `1Gi` limit). Keep it below the container memory limit when resizing.
 
 ## Per-stream archiver instances
 
