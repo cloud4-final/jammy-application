@@ -1,0 +1,678 @@
+// Command dispatcher sends leader-fenced plant commands for accepted instructions.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain"
+	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/config"
+	"github.com/cloud4-final/jammy-application/libs/go/dbx"
+	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
+	"github.com/cloud4-final/jammy-application/libs/go/logx"
+	"github.com/cloud4-final/jammy-application/libs/go/natsx"
+	"github.com/cloud4-final/jammy-application/libs/go/obs"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/metric"
+)
+
+const (
+	service = "dispatcher"
+	// errorBackoff is the cycle delay after a dependency failure.
+	errorBackoff = time.Second
+	// maxInstructionsPerCycle bounds the instructions one cycle claims.
+	maxInstructionsPerCycle = 100
+	fenceCheckInterval      = 100 * time.Millisecond
+)
+
+type settings struct {
+	config.Common
+	gatewayURL       string
+	commandTimeout   time.Duration
+	poll             time.Duration
+	graceSeconds     int64
+	maxAge           time.Duration
+	allocationMode   string
+	abnormalLookback time.Duration
+	tolerance        string
+	controlEvents    *relaySettings // nil when CONTROL_EVENTS_ENABLED is false
+	lease            lease.Config
+	liveness         time.Duration // 0 unless LEASE_MODE=dynamodb
+	sqsURL           string
+	sqsEndpoint      string
+}
+
+// relaySettings configure the control event relay.
+type relaySettings struct {
+	stream   string
+	maxAge   time.Duration
+	maxBytes int64
+}
+
+// load validates every setting before any client is created. Order follows the
+// Python service so the first missing variable reported stays the same.
+func load() (settings, error) {
+	common, err := config.LoadCommon()
+	if err != nil {
+		return settings{}, err
+	}
+	cfg := settings{Common: common}
+	if cfg.gatewayURL, err = config.Lookup("PLANT_GATEWAY_URL", ""); err != nil {
+		return settings{}, err
+	}
+	if cfg.gatewayURL == "" {
+		return settings{}, errors.New("PLANT_GATEWAY_URL is required")
+	}
+	if !lease.HTTPURL(cfg.gatewayURL) {
+		return settings{}, errors.New("invalid PLANT_GATEWAY_URL")
+	}
+	if cfg.commandTimeout, err = seconds("COMMAND_TIMEOUT_SECONDS", "10", 1); err != nil {
+		return settings{}, err
+	}
+	if cfg.poll, err = seconds("DISPATCH_POLL_SECONDS", "1", 1); err != nil {
+		return settings{}, err
+	}
+	grace, err := seconds("COMPLIANCE_GRACE_SECONDS", "120", 0)
+	if err != nil {
+		return settings{}, err
+	}
+	cfg.graceSeconds = int64(grace / time.Second)
+	maxAge, err := config.Lookup("ALLOCATION_STATE_MAX_AGE", "120s")
+	if err != nil {
+		return settings{}, err
+	}
+	if cfg.maxAge, err = config.ParseDuration("ALLOCATION_STATE_MAX_AGE", maxAge); err != nil {
+		return settings{}, errors.New("invalid ALLOCATION_STATE_MAX_AGE")
+	}
+	if cfg.allocationMode, err = config.Lookup("ALLOCATION_MODE", dispatch.ModeProportional); err != nil {
+		return settings{}, err
+	}
+	if cfg.allocationMode != dispatch.ModeProportional && cfg.allocationMode != dispatch.ModeRanking {
+		return settings{}, errors.New("ALLOCATION_MODE must be proportional or ranking")
+	}
+	lookback, err := config.Lookup("RANKING_ABNORMAL_LOOKBACK", "15m")
+	if err != nil {
+		return settings{}, err
+	}
+	if cfg.abnormalLookback, err = config.ParseDuration("RANKING_ABNORMAL_LOOKBACK", lookback); err != nil {
+		return settings{}, errors.New("invalid RANKING_ABNORMAL_LOOKBACK")
+	}
+	tolerance, err := config.Lookup("COMPLIANCE_TOLERANCE", "0.05")
+	if err != nil {
+		return settings{}, err
+	}
+	if cfg.tolerance, err = compliance.ParseTolerance(tolerance); err != nil {
+		return settings{}, err
+	}
+	enabled, err := config.Lookup("CONTROL_EVENTS_ENABLED", "false")
+	if err != nil {
+		return settings{}, err
+	}
+	if on, err := config.ParseBool(enabled); err != nil {
+		return settings{}, errors.New("CONTROL_EVENTS_ENABLED must be true or false")
+	} else if on {
+		if cfg.controlEvents, err = loadRelay(); err != nil {
+			return settings{}, err
+		}
+	}
+	if cfg.lease, err = lease.LoadConfig(); err != nil {
+		return settings{}, err
+	}
+	if cfg.lease.Mode == "dynamodb" {
+		if cfg.liveness, err = seconds("LEASE_LIVENESS_SECONDS", "20", 1); err != nil {
+			return settings{}, err
+		}
+		// One slow attempt takes about 10s of AWS timeouts; a lower limit restarts healthy pods.
+		// Deployments with a shorter lease TTL (tests) may go as low as that TTL.
+		if floor := min(15*time.Second, cfg.lease.TTL); cfg.liveness < floor {
+			return settings{}, fmt.Errorf("LEASE_LIVENESS_SECONDS must be at least %d", floor/time.Second)
+		}
+	}
+	if cfg.sqsURL, err = config.Lookup("SQS_QUEUE_URL", ""); err != nil {
+		return settings{}, err
+	}
+	if cfg.sqsEndpoint, err = config.Lookup("SQS_ENDPOINT", ""); err != nil {
+		return settings{}, err
+	}
+	if cfg.sqsEndpoint != "" && !lease.HTTPURL(cfg.sqsEndpoint) {
+		return settings{}, errors.New("invalid SQS_ENDPOINT")
+	}
+	return cfg, nil
+}
+
+// loadRelay validates the control event relay settings.
+func loadRelay() (*relaySettings, error) {
+	stream, err := config.Lookup("CONTROL_EVENTS_STREAM", "")
+	if err != nil {
+		return nil, err
+	}
+	if stream == "" {
+		return nil, errors.New("CONTROL_EVENTS_STREAM is required")
+	}
+	if strings.ContainsAny(stream, ">*. /\\\t\r\n") {
+		return nil, errors.New("invalid CONTROL_EVENTS_STREAM")
+	}
+	r := &relaySettings{stream: stream}
+	maxAge, err := config.Lookup("CONTROL_EVENTS_MAX_AGE", "168h")
+	if err != nil {
+		return nil, err
+	}
+	if r.maxAge, err = config.ParseDuration("CONTROL_EVENTS_MAX_AGE", maxAge); err != nil {
+		return nil, errors.New("invalid CONTROL_EVENTS_MAX_AGE")
+	}
+	if r.maxAge <= 0 {
+		return nil, errors.New("CONTROL_EVENTS_MAX_AGE must be positive")
+	}
+	maxBytes, err := config.Lookup("CONTROL_EVENTS_MAX_BYTES", "1GiB")
+	if err != nil {
+		return nil, err
+	}
+	if r.maxBytes, err = config.ParseSize(maxBytes); err != nil || r.maxBytes <= 0 {
+		return nil, errors.New("invalid CONTROL_EVENTS_MAX_BYTES")
+	}
+	natsURL, err := config.Lookup("NATS_URL", "")
+	if err != nil {
+		return nil, err
+	}
+	if natsURL == "" {
+		return nil, errors.New("NATS_URL is required")
+	}
+	if err := natsx.ValidateURL(natsURL); err != nil {
+		return nil, err
+	}
+	// One connection holds the leader lock and the relay needs another.
+	poolMax, err := config.Lookup("DB_POOL_MAX", "10")
+	if err != nil {
+		return nil, err
+	}
+	if n, err := strconv.Atoi(poolMax); err == nil && n < 2 {
+		return nil, errors.New("DB_POOL_MAX must be at least 2")
+	}
+	return r, nil
+}
+
+// seconds reads a whole number of seconds that must be at least minimum.
+func seconds(name, fallback string, minimum int64) (time.Duration, error) {
+	value, err := config.Lookup(name, fallback)
+	if err != nil {
+		return 0, err
+	}
+	d, err := config.ParseDuration(name, value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s", name)
+	}
+	if d < time.Duration(minimum)*time.Second {
+		if minimum > 0 {
+			return 0, fmt.Errorf("%s must be positive", name)
+		}
+		return 0, fmt.Errorf("invalid %s", name)
+	}
+	return d, nil
+}
+
+// loadAWS uses one attempt with a 5 s HTTP deadline, like the Python
+// botocore settings (connect 2 s + read 3 s, total_max_attempts 1).
+func loadAWS(ctx context.Context) (aws.Config, error) {
+	return awsconfig.LoadDefaultConfig(ctx,
+		awsconfig.WithRetryMaxAttempts(1),
+		awsconfig.WithHTTPClient(awshttp.NewBuildableClient().WithTimeout(5*time.Second)))
+}
+
+// newSQS builds the short-call SQS client and the long-poll receiver, whose
+// HTTP timeout outlasts the 20 s receive wait.
+func newSQS(awsCfg aws.Config, endpoint string) (*sqs.Client, *sqs.Client) {
+	options := func(o *sqs.Options) {
+		if endpoint != "" {
+			o.BaseEndpoint = &endpoint
+		}
+	}
+	receiverCfg := awsCfg.Copy()
+	receiverCfg.HTTPClient = awshttp.NewBuildableClient().WithTimeout(sqsdrain.ReceiveTimeout)
+	return sqs.NewFromConfig(awsCfg, options), sqs.NewFromConfig(receiverCfg, options)
+}
+
+func (cfg settings) run(ctx context.Context) error {
+	if err := logx.Setup(service, cfg.Common); err != nil {
+		return err
+	}
+	meter, shutdownObs, err := obs.Setup(service, cfg.Common)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = shutdownObs(flush)
+	}()
+	pool, err := dbx.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	ld := leader.New(pool, "dispatcher", cfg.InstanceID)
+	siteLease := lease.Disabled()
+	var awsCfg aws.Config
+	if cfg.lease.Mode == "dynamodb" || cfg.sqsURL != "" {
+		if awsCfg, err = loadAWS(ctx); err != nil {
+			return err
+		}
+	}
+	if cfg.lease.Mode == "dynamodb" {
+		siteLease = lease.New(cfg.lease.NewTable(awsCfg), cfg.lease.Options)
+	}
+	dispatcher, err := dispatch.New(dispatch.Options{
+		HTTP: &http.Client{}, GatewayURL: cfg.gatewayURL, Leader: ld, Lease: siteLease,
+		CommandTimeout: cfg.commandTimeout, MaxAge: cfg.maxAge, SiteID: cfg.SiteID, Meter: meter,
+		AllocationMode: cfg.allocationMode, AbnormalLookback: cfg.abnormalLookback,
+		ControlEvents: cfg.controlEvents != nil,
+	})
+	if err != nil {
+		return err
+	}
+	var drain *sqsdrain.Drain
+	if cfg.sqsURL != "" {
+		client, receiver := newSQS(awsCfg, cfg.sqsEndpoint)
+		if drain, err = sqsdrain.New(client, cfg.sqsURL, meter, sqsdrain.Options{
+			Receiver: receiver, ControlEvents: cfg.controlEvents != nil, SiteID: cfg.SiteID,
+		}); err != nil {
+			return err
+		}
+	}
+	cycles, err := newLoop(ld, dispatcher, cfg, meter)
+	if err != nil {
+		return err
+	}
+
+	checks := map[string]func(context.Context) bool{"postgres": postgresReady(pool, ld), "lease": siteLease.Ready}
+	if drain != nil {
+		checks["sqs"] = drain.Ready
+	}
+	attempts := newAttempts(time.Now)
+	probe := admin.New(cfg.AdminPort, checks)
+	server, err := serveAdmin(cfg.AdminPort, probe, attempts.live(cfg.liveness))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		probe.SetDraining()
+		_ = server.Shutdown(stop)
+	}()
+	defer ld.Release(context.Background(), 0)
+
+	// Work started before shutdown finishes on work, which ends shortly before
+	// the lifecycle deadline forces the process down.
+	work, cancelWork := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelWork()
+	var deadline *time.Timer
+	var deadlineMu sync.Mutex
+	stopWatch := context.AfterFunc(ctx, func() {
+		probe.SetDraining()
+		deadlineMu.Lock()
+		deadline = time.AfterFunc(max(cfg.ShutdownTimeout-time.Second, 0), cancelWork)
+		deadlineMu.Unlock()
+	})
+	defer func() {
+		stopWatch()
+		deadlineMu.Lock()
+		if deadline != nil {
+			deadline.Stop()
+		}
+		deadlineMu.Unlock()
+	}()
+
+	stopBackground := make(chan struct{})
+	var wg sync.WaitGroup
+	defer func() {
+		close(stopBackground)
+		wg.Wait()
+	}()
+	if siteLease.Enabled() {
+		wg.Go(func() {
+			renewLoop(work, stopBackground, cycles.renew, dispatcher, siteLease.RenewInterval()/2, attempts)
+		})
+		wg.Go(func() { fenceLoop(work, stopBackground, dispatcher) })
+	}
+	if drain != nil {
+		// The 20 s long poll runs beside the dispatch loop so it never delays dispatch.
+		// Shutdown cancels it at once; undeleted messages reappear after the visibility timeout.
+		wg.Go(func() { drainLoop(ctx, ld, dispatcher, drain, cfg.poll) })
+	}
+	if cfg.controlEvents != nil {
+		stopRelay, err := startRelay(ctx, &wg, pool, dispatcher, *cfg.controlEvents, meter)
+		if err != nil {
+			return err
+		}
+		defer stopRelay()
+	}
+	cycles.run(work, ctx)
+	return nil
+}
+
+// serveAdmin binds the admin port and serves probe's endpoints in the
+// background, answering /livez with live.
+func serveAdmin(port int, probe *admin.Server, live func() bool) (*http.Server, error) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
+		if live() {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	mux.Handle("/", probe)
+	listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+	if err != nil {
+		return nil, err
+	}
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second,
+		WriteTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	go func() {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("admin server stopped", "error", err)
+		}
+	}()
+	return server, nil
+}
+
+// attempts records when the lease loop last began an attempt.
+type attempts struct {
+	now  func() time.Time
+	last atomic.Int64 // UnixNano
+}
+
+func newAttempts(now func() time.Time) *attempts {
+	a := &attempts{now: now}
+	a.mark()
+	return a
+}
+
+func (a *attempts) mark() { a.last.Store(a.now().UnixNano()) }
+
+// live reports whether the last attempt began within limit; limit 0 is always live.
+func (a *attempts) live(limit time.Duration) func() bool {
+	return func() bool {
+		return limit == 0 || a.now().Sub(time.Unix(0, a.last.Load())) <= limit
+	}
+}
+
+type drainLeader interface {
+	sqsdrain.Leader
+	Generation() int64
+}
+
+type drainer interface {
+	DrainOnce(ctx context.Context, l sqsdrain.Leader, active func(context.Context) lease.State) bool
+}
+
+// drainLoop drains SQS while this process leads under an active lease, until ctx ends.
+func drainLoop(ctx context.Context, ld drainLeader, d interface {
+	ActiveLease(context.Context) lease.State
+}, drain drainer, interval time.Duration) {
+	for ctx.Err() == nil {
+		delay := time.Duration(0)
+		if ld.Generation() == 0 || !d.ActiveLease(ctx).Active {
+			delay = interval
+		} else if !drain.DrainOnce(ctx, ld, d.ActiveLease) {
+			delay = errorBackoff
+		}
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+			case <-timer.C:
+			}
+		}
+	}
+}
+
+// startRelay publishes control events while this process holds an active lease.
+// NATS reconnects in the background, so an unreachable server never stops dispatch.
+func startRelay(ctx context.Context, wg *sync.WaitGroup, pool *pgxpool.Pool, d *dispatch.Dispatcher,
+	cfg relaySettings, meter metric.Meter) (func(), error) {
+	conn, err := natsx.Connect()
+	if err != nil {
+		return nil, err
+	}
+	js, err := jetstream.New(conn)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	relay := controlevents.NewRelay(pool, js, controlevents.RelayConfig{
+		Stream: cfg.stream, MaxAge: cfg.maxAge, MaxBytes: cfg.maxBytes,
+		Active: func(ctx context.Context) (bool, error) { return d.ActiveLease(ctx).Active, nil },
+	}, meter)
+	wg.Go(func() { relay.Run(ctx) })
+	return conn.Close, nil
+}
+
+// postgresReady checks PostgreSQL without waiting behind leader transactions.
+// A pool of one connection is the leader's own while it leads, so the leader
+// connection answers for it then.
+func postgresReady(pool *pgxpool.Pool, ld *leader.Leader) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		if pool.Config().MaxConns > 1 {
+			return poolReady(ctx, pool, 2*time.Second) == nil
+		}
+		if held, healthy := ld.Ping(ctx); held {
+			return healthy
+		}
+		err := poolReady(ctx, pool, 500*time.Millisecond)
+		if errors.Is(err, errAcquire) {
+			held, healthy := ld.Ping(ctx)
+			return held && healthy
+		}
+		return err == nil
+	}
+}
+
+var errAcquire = errors.New("cannot acquire a pool connection")
+
+func poolReady(ctx context.Context, pool *pgxpool.Pool, acquireTimeout time.Duration) error {
+	acquireCtx, cancel := context.WithTimeout(ctx, acquireTimeout)
+	conn, err := pool.Acquire(acquireCtx)
+	cancel()
+	if err != nil {
+		return errors.Join(errAcquire, err)
+	}
+	defer conn.Release()
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '1s'"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "SELECT 1")
+		return err
+	})
+}
+
+func renewLoop(ctx context.Context, stop <-chan struct{}, requested <-chan struct{}, d *dispatch.Dispatcher,
+	interval time.Duration, attempts *attempts) {
+	for {
+		delay := interval
+		// Standby cycles and failed attempts count: /livez only catches a stalled loop.
+		attempts.mark()
+		if err := d.RenewLease(ctx); err != nil {
+			slog.WarnContext(ctx, "Lease renewal failed", "error_type", fmt.Sprintf("%T", err))
+			delay = errorBackoff
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-stop:
+			timer.Stop()
+			return
+		case <-requested:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+func fenceLoop(ctx context.Context, stop <-chan struct{}, d *dispatch.Dispatcher) {
+	ticker := time.NewTicker(fenceCheckInterval)
+	defer ticker.Stop()
+	for {
+		if err := d.FenceIfStale(ctx); err != nil {
+			slog.WarnContext(ctx, "Fence publication failed", "error_type", fmt.Sprintf("%T", err))
+		}
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+type cycleLeader interface {
+	Generation() int64
+	TryAcquire(ctx context.Context) (int64, bool, error)
+	Release(ctx context.Context, generation int64)
+	Tx(ctx context.Context, fn func(leader.DB) error) error
+}
+
+type cycleDispatcher interface {
+	ActiveLease(ctx context.Context) lease.State
+	DispatchOne(ctx, stop context.Context) (bool, error)
+	Expire(ctx context.Context) error
+	RefreshRanking(ctx context.Context) error
+}
+
+type loop struct {
+	leader      cycleLeader
+	dispatcher  cycleDispatcher
+	compliance  func(context.Context, leader.DB) error
+	renew       chan struct{}
+	poll        time.Duration
+	isLeader    metric.Int64Gauge
+	leaseActive metric.Int64Gauge
+}
+
+func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter) (*loop, error) {
+	isLeader, err := meter.Int64Gauge("jammy_dispatcher_is_leader")
+	if err != nil {
+		return nil, err
+	}
+	leaseActive, err := meter.Int64Gauge("jammy_dispatcher_lease_active")
+	if err != nil {
+		return nil, err
+	}
+	l := &loop{
+		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll,
+		isLeader: isLeader, leaseActive: leaseActive,
+		compliance: func(ctx context.Context, tx leader.DB) error {
+			return compliance.Check(ctx, tx, cfg.graceSeconds, cfg.tolerance)
+		},
+	}
+	return l, nil
+}
+
+// run repeats cycles until stop is done. Each cycle's work uses work.
+func (l *loop) run(work, stop context.Context) {
+	for stop.Err() == nil {
+		delay := l.cycle(work, stop)
+		timer := time.NewTimer(delay)
+		select {
+		case <-stop.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+// cycle runs one leader cycle and returns the delay before the next one.
+// Gauges change only at the end so scrapes never see a mid-cycle zero.
+func (l *loop) cycle(work, stop context.Context) time.Duration {
+	delay := l.poll
+	isLeader, leaseActive := false, false
+	err := func() error {
+		previous := l.leader.Generation()
+		generation, ok, err := l.leader.TryAcquire(work)
+		if err != nil || !ok {
+			return err
+		}
+		isLeader = true
+		if generation != previous {
+			select {
+			case l.renew <- struct{}{}:
+			default:
+			}
+		}
+		leaseActive = l.dispatcher.ActiveLease(work).Active && stop.Err() == nil
+		if !leaseActive {
+			return nil
+		}
+		for range maxInstructionsPerCycle {
+			if stop.Err() != nil {
+				break
+			}
+			claimed, err := l.dispatcher.DispatchOne(work, stop)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				break
+			}
+		}
+		leaseActive = l.dispatcher.ActiveLease(work).Active
+		if !leaseActive {
+			return nil
+		}
+		if err := l.dispatcher.Expire(work); err != nil {
+			return err
+		}
+		if err := l.dispatcher.RefreshRanking(work); err != nil {
+			return err
+		}
+		return l.leader.Tx(work, func(tx leader.DB) error { return l.compliance(work, tx) })
+	}()
+	if err != nil {
+		slog.WarnContext(work, "Dispatch cycle failed", "error_type", fmt.Sprintf("%T", err))
+		isLeader, leaseActive = false, false
+		l.leader.Release(work, 0)
+		delay = errorBackoff
+	}
+	l.isLeader.Record(work, boolGauge(isLeader))
+	l.leaseActive.Record(work, boolGauge(leaseActive))
+	return delay
+}
+
+func boolGauge(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	cfg, err := load()
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	lifecycle.Run(cfg.run, cfg.ShutdownTimeout)
+}
