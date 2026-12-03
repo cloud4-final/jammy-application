@@ -117,3 +117,17 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: ALLOCATION_MODE, value: ranking}
+  - it: sleeps before SIGTERM with the HTTP grace period
+    set:
+      operator-dashboard.enabled: true
+    template: deployment-app.yaml
+    documentSelector:
+      path: metadata.name
+      value: jammy-platform-operator-dashboard
+    asserts:
+      - equal:
+          path: spec.template.spec.terminationGracePeriodSeconds
+          value: 35
+      - equal:
+          path: spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds
+          value: 5

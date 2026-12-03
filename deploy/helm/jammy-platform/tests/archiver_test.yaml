@@ -168,3 +168,26 @@ tests:
     asserts:
       - failedTemplate:
           errorMessage: archiver.instances is only supported in jetstream mode
+  - it: go_archiver_sets_gomemlimit
+    templates:
+      - deployment-app.yaml
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: archiver
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: 900MiB}
+  - it: archiver_instances_set_gomemlimit
+    set:
+      archiver.instances:
+        - name: a1
+          stream: raw-a1
+        - name: a2
+          stream: raw-a2
+    templates:
+      - deployment-archiver.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: 900MiB}

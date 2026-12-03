@@ -24,5 +24,7 @@ portal-publisher:
   nodeSelector: {role: main}
 plantsim:
   nodeSelector: {role: main}
+evt-relay:
+  nodeSelector: {role: main}
 migrate:
   nodeSelector: {role: main}

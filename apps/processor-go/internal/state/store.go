@@ -24,6 +24,9 @@ type Store struct {
 	capacities map[string]float64
 	latest     map[string]aggregate.Event
 	fence      *leasefence.Fence
+	// TxTimeout bounds each write transaction so a stalled DB cannot block
+	// shutdown indefinitely.
+	TxTimeout time.Duration
 }
 
 type Batch struct {
@@ -32,12 +35,12 @@ type Batch struct {
 }
 
 func New(pool *pgxpool.Pool, consumer string, lookback time.Duration, ratio float64, fence *leasefence.Fence) *Store {
-	return &Store{pool: pool, Consumer: consumer, lookback: lookback, ratio: ratio, latest: make(map[string]aggregate.Event), fence: fence}
+	return &Store{pool: pool, Consumer: consumer, lookback: lookback, ratio: ratio, latest: make(map[string]aggregate.Event), fence: fence, TxTimeout: 10 * time.Second}
 }
 
 func (s *Store) Prepare(ctx context.Context) error {
 	lookback := pgtype.Interval{Microseconds: s.lookback.Microseconds(), Valid: true}
-	return s.Write(ctx, func(tx pgx.Tx) error {
+	return s.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT jammy.ensure_partitions('3 hours', $1)", lookback); err != nil {
 			return err
 		}
@@ -50,7 +53,9 @@ func (s *Store) prune(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-func (s *Store) Write(ctx context.Context, write func(pgx.Tx) error) error {
+// Write runs write in a fenced transaction bounded by TxTimeout. write must
+// use the context it receives so its statements share that deadline.
+func (s *Store) Write(ctx context.Context, write func(context.Context, pgx.Tx) error) error {
 	acquire, cancel := context.WithTimeout(ctx, 2*time.Second)
 	conn, err := s.pool.Acquire(acquire)
 	cancel()
@@ -58,7 +63,9 @@ func (s *Store) Write(ctx context.Context, write func(pgx.Tx) error) error {
 		return err
 	}
 	defer conn.Release()
-	return s.fence.Transaction(ctx, conn, write)
+	tx, cancel := context.WithTimeout(ctx, s.TxTimeout)
+	defer cancel()
+	return s.fence.Transaction(tx, conn, func(t pgx.Tx) error { return write(tx, t) })
 }
 
 func (s *Store) RefreshAssets(ctx context.Context) error {
@@ -102,7 +109,7 @@ func (s *Store) Commit(ctx context.Context, batches []Batch) ([]bool, error) {
 	})
 	duplicate := make([]bool, len(batches))
 	var events []aggregate.Event
-	err := s.Write(ctx, func(tx pgx.Tx) error {
+	err := s.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		for _, index := range order {
 			batch := batches[index]
 			tag, err := tx.Exec(ctx, `INSERT INTO jammy.processed_batches (consumer, batch_id)
@@ -185,7 +192,7 @@ func (s *Store) Apply(ctx context.Context, tx pgx.Tx, events []aggregate.Event) 
     INSERT INTO jammy.incidents (routing_key, profile, kind, window_start, window_end, details)
     SELECT routing_key, profile, 'drop', minute - interval '4 minutes', minute + interval '1 minute',
            jsonb_build_object('last_mean', last_mean, 'window_mean', window_mean, 'ratio', $4::double precision)
-    FROM means WHERE last_mean <= window_mean * $4
+    FROM means WHERE window_mean > 0 AND last_mean <= window_mean * $4
     ORDER BY profile, routing_key, minute
     ON CONFLICT (routing_key,kind,window_start) DO NOTHING`, profiles, routes, minutes, s.ratio)
 	if err != nil {
@@ -224,6 +231,13 @@ func (s *Store) CoalesceLatest(events []aggregate.Event) {
 	}
 }
 
+// PendingLatest returns the number of routing keys waiting for FlushLatest.
+func (s *Store) PendingLatest() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.latest)
+}
+
 // FlushLatest swaps buffers so stream workers can keep committing while the
 // upsert runs. On failure, keep pending state for the next flush.
 func (s *Store) FlushLatest(ctx context.Context) error {
@@ -245,7 +259,7 @@ func (s *Store) FlushLatest(ctx context.Context) error {
 		values = append(values, event.Value)
 		times = append(times, event.Time)
 	}
-	err := s.Write(ctx, func(tx pgx.Tx) error {
+	err := s.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time)
         SELECT * FROM unnest($1::text[], $2::text[], $3::double precision[], $4::timestamptz[])
         ON CONFLICT (routing_key) DO UPDATE SET

@@ -78,9 +78,16 @@ ingest:
   impl: go
   replicas: 1
   spread: false
+  goMemLimit: 1800MiB
+  jetstream:
+    replicas: 1
+    quarantine:
+      replicas: null   # null: no env, the app follows JS_REPLICAS
+      maxAge: ""       # e.g. 168h
+      maxBytes: ""     # e.g. 1GiB
   resources:
     requests: {cpu: 250m, memory: 256Mi}
-    limits: {cpu: "2", memory: 1Gi}
+    limits: {cpu: "2", memory: 2Gi}
   nodeSelector: {}
   tolerations: []
   env: {}
@@ -95,6 +102,7 @@ processor:
   impl: go
   replicas: 1
   spread: false
+  goMemLimit: 900MiB
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: "2", memory: 1Gi}
@@ -107,6 +115,7 @@ archiver:
   impl: go
   replicas: 1
   spread: false
+  goMemLimit: 900MiB
   resources:
     requests: {cpu: 250m, memory: 256Mi}
     limits: {cpu: "2", memory: 1Gi}
@@ -136,6 +145,19 @@ plantsim:
   nodeSelector: {}
   tolerations: []
   env: {}
+
+evt-relay:
+  enabled: false
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+  nodeSelector: {}
+  tolerations: []
+  env:
+    DB_POOL_MAX: "2"
+    EVT_SUBJECT_SITE: a
+    EVT_CREATE_STREAMS: "false"
 
 migrate:
   enabled: true

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -88,6 +89,9 @@ type Archiver struct {
 	Lateness  time.Duration
 	KeyPrefix string
 	Poison    func(context.Context)
+	// SealConflict is called with the ingest owner when an existing seal
+	// manifest differs and is kept.
+	SealConflict func(context.Context, string)
 }
 
 var errBatchID = errors.New("Nats-Msg-Id does not match batch_id")
@@ -115,10 +119,6 @@ func (a *Archiver) Flush(ctx context.Context, messages []jetstream.Msg) error {
 	var invalid error
 	for _, msg := range messages {
 		d, err := decode(msg)
-		if errors.Is(err, errBatchID) {
-			invalid = err
-			continue
-		}
 		if err != nil {
 			termErr := msg.Term()
 			switch {
@@ -155,7 +155,9 @@ func (a *Archiver) Flush(ctx context.Context, messages []jetstream.Msg) error {
 		return err
 	}
 	for _, d := range deliveries {
-		_ = d.msg.Ack()
+		if err := d.msg.Ack(); err != nil {
+			slog.WarnContext(ctx, "JetStream archive ack failed", "stream", d.stream, "stream_seq", d.seq, "error", err)
+		}
 	}
 	return nil
 }
@@ -170,6 +172,7 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 		}
 		a.index = index
 	}
+	a.index.OnConflict = a.SealConflict
 	groups := make(map[group][]item)
 	var order []group
 	ingesters := make(map[string]struct{})
@@ -184,6 +187,9 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 		}
 	}
 	for _, key := range order {
+		if err := a.index.Warm(ctx, key.prefix, key.ingest); err != nil {
+			return err
+		}
 		items := groups[key]
 		uncovered := items[:0]
 		for start := 0; start < len(items); {

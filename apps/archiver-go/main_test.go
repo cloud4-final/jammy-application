@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq"
@@ -55,6 +58,115 @@ func TestLoadAllowsZeroShutdownTimeout(t *testing.T) {
 	check(t, err)
 	if cfg.ShutdownTimeout != 0 {
 		t.Fatalf("shutdown timeout = %s, want zero", cfg.ShutdownTimeout)
+	}
+}
+
+func TestS3ResponseHeaderTimeoutFailsStalledPut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	for name, httpClient := range map[string]s3.HTTPClient{
+		"nil":       nil,
+		"buildable": awshttp.NewBuildableClient(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			opts := s3.Options{
+				Region:       "us-east-1",
+				BaseEndpoint: aws.String(srv.URL),
+				UsePathStyle: true,
+				Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+				Retryer:      aws.NopRetryer{},
+				HTTPClient:   httpClient,
+			}
+			client := s3.New(withResponseHeaderTimeout(opts, 200*time.Millisecond))
+			done := make(chan error, 1)
+			go func() {
+				_, err := client.PutObject(context.Background(), &s3.PutObjectInput{
+					Bucket: aws.String("bucket"), Key: aws.String("key"), Body: strings.NewReader("data"),
+				})
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("PutObject succeeded against a stalled server")
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("PutObject did not time out within 2s")
+			}
+		})
+	}
+}
+
+// TestS3ResponseHeaderTimeoutKeepsCABundle checks that the response header
+// timeout does not drop the AWS_CA_BUNDLE root CAs that s3x.New configures.
+func TestS3ResponseHeaderTimeoutKeepsCABundle(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if strings.Contains(r.URL.Path, "stall") {
+			<-r.Context().Done()
+			return
+		}
+	}))
+	t.Cleanup(srv.Close)
+	bundle := filepath.Join(t.TempDir(), "ca.crt")
+	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	if err := os.WriteFile(bundle, pemBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CA_BUNDLE", bundle)
+	t.Setenv("AWS_ACCESS_KEY_ID", "test")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "missing"))
+	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+	t.Setenv("S3_ENDPOINT", srv.URL)
+	t.Setenv("S3_FORCE_PATH_STYLE", "true")
+	client, err := s3x.New(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := client.Options()
+	opts.Retryer = aws.NopRetryer{}
+
+	production := withResponseHeaderTimeout(opts, s3ResponseHeaderTimeout)
+	buildable, ok := production.HTTPClient.(*awshttp.BuildableClient)
+	if !ok {
+		t.Fatalf("HTTPClient = %T, want *awshttp.BuildableClient", production.HTTPClient)
+	}
+	transport := buildable.GetTransport()
+	if transport.ResponseHeaderTimeout != 60*time.Second {
+		t.Fatalf("ResponseHeaderTimeout = %v, want 60s", transport.ResponseHeaderTimeout)
+	}
+	if transport.TLSClientConfig == nil || transport.TLSClientConfig.RootCAs == nil {
+		t.Fatal("AWS_CA_BUNDLE root CAs dropped from the S3 transport")
+	}
+	if _, err := s3.New(production).HeadBucket(t.Context(), &s3.HeadBucketInput{Bucket: aws.String("ok")}); err != nil {
+		t.Fatalf("HeadBucket over the custom CA failed: %v", err)
+	}
+
+	short := s3.New(withResponseHeaderTimeout(opts, 200*time.Millisecond))
+	started := time.Now()
+	_, err = short.HeadBucket(t.Context(), &s3.HeadBucketInput{Bucket: aws.String("stall")})
+	if err == nil || time.Since(started) > 2*time.Second {
+		t.Fatalf("stalled HeadBucket err=%v after %v, want a timeout under 2s", err, time.Since(started))
+	}
+	if strings.Contains(err.Error(), "certificate") {
+		t.Fatalf("stalled HeadBucket failed on TLS, not the header timeout: %v", err)
+	}
+}
+
+func TestConsumerMaxDeliverIsTen(t *testing.T) {
+	cfg := settings{consumer: "archiver", ackWait: time.Minute}
+	config := consumerConfig(cfg, "a")
+	if config.MaxDeliver != 10 {
+		t.Fatalf("MaxDeliver = %d, want 10", config.MaxDeliver)
+	}
+	if config.Durable != "archiver" || config.FilterSubject != "jammy.raw.a" || config.AckWait != time.Minute ||
+		config.AckPolicy != jetstream.AckExplicitPolicy {
+		t.Fatalf("unexpected consumer config %+v", config)
 	}
 }
 

@@ -73,6 +73,20 @@
         {"$ref": "#/definitions/pipelineApp"},
         {
           "properties": {
+            "jetstream": {
+              "type": "object",
+              "properties": {
+                "replicas": {"type": "integer", "minimum": 1, "maximum": 5},
+                "quarantine": {
+                  "type": "object",
+                  "properties": {
+                    "replicas": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+                    "maxAge": {"type": "string", "pattern": "^$|^[0-9]+(ms|s|m|h)$"},
+                    "maxBytes": {"type": "string", "pattern": "^$|^[0-9]+(B|KiB|MiB|GiB|TiB)?$"}
+                  }
+                }
+              }
+            },
             "instances": {
               "type": "array",
               "minItems": 1,
@@ -98,6 +112,7 @@
     },
     "portal-publisher": {"$ref": "#/definitions/app"},
     "plantsim": {"$ref": "#/definitions/app"},
+    "evt-relay": {"$ref": "#/definitions/app"},
     "migrate": {"$ref": "#/definitions/app"}
   },
   "definitions": {
@@ -120,7 +135,12 @@
     "pipelineApp": {
       "allOf": [
         {"$ref": "#/definitions/app"},
-        {"properties": {"impl": {"enum": ["go", "py"]}}}
+        {
+          "properties": {
+            "impl": {"enum": ["go", "py"]},
+            "goMemLimit": {"type": "string", "pattern": "^[0-9]+(MiB|GiB)$"}
+          }
+        }
       ]
     },
     "ingestInstance": {

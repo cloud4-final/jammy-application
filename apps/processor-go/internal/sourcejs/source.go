@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"math/rand/v2"
 	"strconv"
 	"time"
 
@@ -21,6 +23,7 @@ type Committer interface {
 
 type processError struct {
 	failed int
+	commit bool
 	cause  error
 }
 
@@ -35,11 +38,36 @@ func FailedCount(err error) int {
 	return 0
 }
 
-const nakDelay = time.Second
+// CommitFailed reports whether Process failed because the DB commit failed,
+// as opposed to a poison message that could not be terminated.
+func CommitFailed(err error) bool {
+	var failed processError
+	return errors.As(err, &failed) && failed.commit
+}
+
+const (
+	nakBase = 2 * time.Second
+	nakMax  = time.Minute
+)
+
+// nakBackoff is the delay before jitter for the nth delivery:
+// 2s x 2^(n-1), capped at 60s.
+func nakBackoff(numDelivered uint64) time.Duration {
+	n := max(numDelivered, 1)
+	if n > 6 {
+		return nakMax
+	}
+	return min(nakBase<<(n-1), nakMax)
+}
+
+// nakDelay applies +/-20% jitter to nakBackoff.
+func nakDelay(numDelivered uint64) time.Duration {
+	return time.Duration(float64(nakBackoff(numDelivered)) * (0.8 + 0.4*rand.Float64()))
+}
 
 var errBatchID = errors.New("Nats-Msg-Id does not match batch_id")
 
-func Process(ctx context.Context, store Committer, messages []jetstream.Msg, recordPoison func()) ([]bool, time.Time, error) {
+func Process(ctx context.Context, store Committer, messages []jetstream.Msg, maxDeliver int, recordPoison func(), recordDeadLetter func(n int)) ([]bool, time.Time, error) {
 	batches := make([]state.Batch, 0, len(messages))
 	valid := make([]jetstream.Msg, 0, len(messages))
 	var receivedAt time.Time
@@ -70,24 +98,44 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, rec
 		if rejected == nil {
 			return nil, time.Time{}, nil
 		}
-		return nil, time.Time{}, processError{rejectedCount, rejected}
+		return nil, time.Time{}, processError{failed: rejectedCount, cause: rejected}
 	}
 	duplicates, err := store.Commit(ctx, batches)
 	if err != nil {
-		// Leave fenced deliveries pending for redelivery after AckWait.
-		if !errors.Is(err, leasefence.ErrFenced) {
-			for _, message := range valid {
-				_ = message.NakWithDelay(nakDelay)
+		dead := 0
+		// A fenced pod must not dead-letter messages another lease holder can still commit.
+		// Known limit: the server stops redelivery at consumer MaxDeliver even without Term.
+		fenced := errors.Is(err, leasefence.ErrFenced)
+		for i, message := range valid {
+			meta, metaErr := message.Metadata()
+			switch {
+			case metaErr != nil:
+				_ = message.NakWithDelay(nakDelay(1))
+			case !fenced && meta.NumDelivered >= uint64(maxDeliver):
+				dead++
+				if termErr := message.TermWithReason("max_deliver"); termErr != nil {
+					slog.WarnContext(ctx, "Processor message terminate failed", "stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "error", termErr)
+				}
+				slog.ErrorContext(ctx, "Processor message reached max deliveries",
+					"stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "num_delivered", meta.NumDelivered,
+					"batch_id", batches[i].ID, "error", err)
+			default:
+				_ = message.NakWithDelay(nakDelay(meta.NumDelivered))
 			}
 		}
-		return nil, time.Time{}, processError{len(valid) + rejectedCount, err}
+		if dead > 0 {
+			recordDeadLetter(dead)
+		}
+		return nil, time.Time{}, processError{failed: len(valid) - dead + rejectedCount, commit: true, cause: err}
 	}
-	for _, message := range valid {
+	for i, message := range valid {
 		// A failed ack is safe to retry because the DB claim is durable.
-		_ = message.Ack()
+		if err := message.Ack(); err != nil {
+			slog.WarnContext(ctx, "Processor message ack failed", "batch_id", batches[i].ID, "error", err)
+		}
 	}
 	if rejected != nil {
-		return duplicates, receivedAt, processError{rejectedCount, rejected}
+		return duplicates, receivedAt, processError{failed: rejectedCount, cause: rejected}
 	}
 	return duplicates, receivedAt, nil
 }
