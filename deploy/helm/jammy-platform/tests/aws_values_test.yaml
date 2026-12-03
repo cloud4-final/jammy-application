@@ -1,0 +1,80 @@
+suite: aws site values alignment
+templates:
+  - deployment-app.yaml
+  - service.yaml
+values:
+  - site-values.yaml
+tests:
+  - it: site_a_aligns_holder_nodeport_and_write_fence
+    template: deployment-app.yaml
+    values:
+      - ../values-split.yaml
+      - ../values-aws-a.yaml
+      - site-values.yaml
+    set:
+      dispatcher.env.LEASE_MODE: dynamodb
+      dispatcher.env.PLANT_GATEWAY_URL: http://plantsim:8080
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: LEASE_HOLDER, value: A}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: LEASE_TABLE, value: jammy-lease}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: WRITE_FENCE, value: "true"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+  - it: site_a_exposes_instruction_api_nodeport_30080
+    template: service.yaml
+    values:
+      - ../values-split.yaml
+      - ../values-aws-a.yaml
+      - site-values.yaml
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: instruction-api
+    asserts:
+      - equal:
+          path: spec.type
+          value: NodePort
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30080
+  - it: site_b_runs_standby_control_on_app_nodes
+    template: deployment-app.yaml
+    values:
+      - ../values-aws-b.yaml
+      - site-values.yaml
+    set:
+      dispatcher.env.LEASE_MODE: dynamodb
+      dispatcher.env.PLANT_GATEWAY_URL: http://plantsim:8080
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: LEASE_HOLDER, value: B}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - notExists:
+          path: spec.template.spec.tolerations
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - notEqual:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor

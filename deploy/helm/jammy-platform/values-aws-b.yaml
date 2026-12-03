@@ -1,0 +1,50 @@
+# Site B (standby control) values file (standalone, without values-split.yaml):
+#   helm upgrade --install jammy-platform deploy/helm/jammy-platform \
+#     -f deploy/helm/jammy-platform/values-aws-b.yaml \
+#     -f <site-b-secrets-values.yaml>
+global:
+  siteId: jammy-b
+  pipelineMode: jetstream
+  writeFence: true
+  controlEvents:
+    enabled: true
+    replicas: 1
+
+instruction-api:
+  replicas: 1
+  service:
+    type: NodePort
+    nodePort: 30080
+  nodeSelector: {jammy.io/role: app}
+  tolerations: []
+
+operator-dashboard:
+  enabled: true
+  replicas: 1
+  nodeSelector: {jammy.io/role: app}
+  tolerations: []
+
+dispatcher:
+  replicas: 1
+  nodeSelector: {jammy.io/role: app}
+  tolerations: []
+  env:
+    LEASE_MODE: dynamodb
+    LEASE_TABLE: jammy-lease
+    LEASE_HOLDER: B
+    LEASE_AUTO_ACQUIRE: "false"
+    ALLOCATION_MODE: ranking
+    DB_POOL_MAX: "4"
+
+ingest:
+  enabled: false
+processor:
+  enabled: false
+archiver:
+  enabled: false
+portal-publisher:
+  enabled: false
+evt-relay:
+  enabled: false
+migrate:
+  enabled: false
