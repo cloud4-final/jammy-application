@@ -1,6 +1,8 @@
 global:
   siteId: jammy-a
   pipelineMode: jetstream
+  controlEvents:
+    replicas: 3
 
 instruction-api:
   nodeSelector: {role: control}
@@ -18,6 +20,8 @@ dispatcher:
     - {key: role, operator: Equal, value: control, effect: NoSchedule}
 ingest:
   nodeSelector: {role: ingest}
+  jetstream:
+    maxAge: 6h
   env:
     WEB_CONCURRENCY: "2"
   instances:

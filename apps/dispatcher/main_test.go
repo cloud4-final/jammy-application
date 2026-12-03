@@ -239,7 +239,7 @@ func controlEventsEnv(t *testing.T) {
 func TestControlEventSettings(t *testing.T) {
 	controlEventsEnv(t)
 	cfg, err := load()
-	if err != nil || cfg.controlEvents == nil || *cfg.controlEvents != (relaySettings{"control-a", 168 * time.Hour, 1 << 30}) {
+	if err != nil || cfg.controlEvents == nil || *cfg.controlEvents != (relaySettings{"control-a", 168 * time.Hour, 1 << 30, 1}) {
 		t.Fatalf("%+v %v", cfg.controlEvents, err)
 	}
 	for _, tc := range []struct{ name, value, message string }{
@@ -251,6 +251,9 @@ func TestControlEventSettings(t *testing.T) {
 		{"DB_POOL_MAX", "1", "DB_POOL_MAX must be at least 2"},
 		{"CONTROL_EVENTS_MAX_AGE", "0s", "CONTROL_EVENTS_MAX_AGE must be positive"},
 		{"CONTROL_EVENTS_MAX_BYTES", "0", "invalid CONTROL_EVENTS_MAX_BYTES"},
+		{"CONTROL_EVENTS_REPLICAS", "0", "invalid CONTROL_EVENTS_REPLICAS"},
+		{"CONTROL_EVENTS_REPLICAS", "6", "invalid CONTROL_EVENTS_REPLICAS"},
+		{"CONTROL_EVENTS_REPLICAS", "abc", "invalid CONTROL_EVENTS_REPLICAS"},
 		{"CONTROL_EVENTS_ENABLED", "yes", "CONTROL_EVENTS_ENABLED must be true or false"},
 	} {
 		controlEventsEnv(t)
@@ -258,6 +261,11 @@ func TestControlEventSettings(t *testing.T) {
 		if _, err := load(); err == nil || err.Error() != tc.message {
 			t.Fatalf("%s=%q: got %v", tc.name, tc.value, err)
 		}
+	}
+	controlEventsEnv(t)
+	t.Setenv("CONTROL_EVENTS_REPLICAS", "3")
+	if cfg, err := load(); err != nil || cfg.controlEvents == nil || cfg.controlEvents.replicas != 3 {
+		t.Fatalf("replicas=3: %+v %v", cfg.controlEvents, err)
 	}
 	// Disabled control events need no NATS settings.
 	validEnv(t)

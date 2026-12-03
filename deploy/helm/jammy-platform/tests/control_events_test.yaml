@@ -70,6 +70,7 @@ tests:
       global.controlEvents:
         enabled: true
         stream: control-b
+        replicas: 3
         maxAge: 24h
         maxBytes: 2GiB
     documentSelector:
@@ -79,6 +80,9 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: CONTROL_EVENTS_STREAM, value: control-b}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: CONTROL_EVENTS_REPLICAS, value: "3"}
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: CONTROL_EVENTS_MAX_AGE, value: 24h}

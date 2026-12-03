@@ -33,6 +33,7 @@
           "properties": {
             "enabled": {"type": "boolean"},
             "stream": {"type": "string", "pattern": "^[^.,* >/\\\\[:space:]]*$"},
+            "replicas": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
             "maxAge": {"type": "string"},
             "maxBytes": {"type": "string"}
           }
@@ -77,6 +78,8 @@
               "type": "object",
               "properties": {
                 "replicas": {"type": "integer", "minimum": 1, "maximum": 5},
+                "maxAge": {"type": "string", "pattern": "^$|^[0-9]+(ms|s|m|h)$"},
+                "maxBytes": {"type": "string", "pattern": "^$|^[0-9]+(B|KiB|MiB|GiB|TiB)?$"},
                 "quarantine": {
                   "type": "object",
                   "properties": {

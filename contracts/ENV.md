@@ -100,6 +100,7 @@ The default liveness limit allows for two DynamoDB calls per renewal, each with 
 | `CONTROL_EVENTS_STREAM` | — | Dispatcher when enabled | JetStream stream name, without `>`, `*`, `.`, space, `/`, `\` or control whitespace. |
 | `CONTROL_EVENTS_MAX_AGE` | `168h` | No | Dispatcher. Stream retention age; must be positive. |
 | `CONTROL_EVENTS_MAX_BYTES` | `1GiB` | No | Dispatcher. Stream storage limit. |
+| `CONTROL_EVENTS_REPLICAS` | `1` | No | Dispatcher. JetStream stream replication factor (`1`..`5`) when creating a missing stream. |
 
 When enabled, the dispatcher also requires `NATS_URL` (and `NATS_CREDS_FILE` when needed) in either
 `PIPELINE_MODE`, and `DB_POOL_MAX` of at least `2`. Readiness does not depend on NATS.

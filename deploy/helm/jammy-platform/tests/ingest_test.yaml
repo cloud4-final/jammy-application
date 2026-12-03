@@ -121,12 +121,18 @@ tests:
           any: true
   - it: jetstream_values_render_stream_and_quarantine_env
     set:
-      ingest.jetstream: {replicas: 3, quarantine: {replicas: 3, maxAge: 168h, maxBytes: 1GiB}}
+      ingest.jetstream: {replicas: 3, maxAge: 12h, maxBytes: 10GiB, quarantine: {replicas: 3, maxAge: 168h, maxBytes: 1GiB}}
     documentIndex: 0
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: JS_REPLICAS, value: "3"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_AGE, value: 12h}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_BYTES, value: 10GiB}
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: QUARANTINE_REPLICAS, value: "3"}
@@ -136,6 +142,12 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: QUARANTINE_MAX_BYTES, value: 1GiB}
+  - it: split_defaults_raw_max_age_to_6h
+    documentIndex: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_AGE, value: 6h}
   - it: direct_db_ingest_has_no_stream_replicas
     values:
       - ../values-mvp.yaml

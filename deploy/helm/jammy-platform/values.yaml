@@ -15,8 +15,9 @@ global:
   # Publish control state changes to JetStream. Requires nats.url or nats.urlSecretKey in either pipeline mode.
   controlEvents:
     enabled: false
-    # Empty uses control-<siteId>, and the application defaults for age and size.
+    # Empty uses control-<siteId>, and the application defaults for replicas, age, and size.
     stream: ""
+    replicas: null
     maxAge: ""
     maxBytes: ""
   s3:
@@ -81,6 +82,8 @@ ingest:
   goMemLimit: 1800MiB
   jetstream:
     replicas: 1
+    maxAge: ""         # e.g. 6h (empty uses app default 45m)
+    maxBytes: ""       # e.g. 60GiB
     quarantine:
       replicas: null   # null: no env, the app follows JS_REPLICAS
       maxAge: ""       # e.g. 168h

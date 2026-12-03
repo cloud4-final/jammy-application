@@ -24,6 +24,8 @@ type Store struct {
 	capacities map[string]float64
 	latest     map[string]aggregate.Event
 	fence      *leasefence.Fence
+	// SummaryOnly skips creating unused raw_events partitions in jetstream mode.
+	SummaryOnly bool
 	// TxTimeout bounds each write transaction so a stalled DB cannot block
 	// shutdown indefinitely.
 	TxTimeout time.Duration
@@ -41,11 +43,50 @@ func New(pool *pgxpool.Pool, consumer string, lookback time.Duration, ratio floa
 func (s *Store) Prepare(ctx context.Context) error {
 	lookback := pgtype.Interval{Microseconds: s.lookback.Microseconds(), Valid: true}
 	return s.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT jammy.ensure_partitions('3 hours', $1)", lookback); err != nil {
+		if s.SummaryOnly {
+			if err := ensureSummaryPartitions(ctx, tx, lookback); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, "SELECT jammy.ensure_partitions('3 hours', $1)", lookback); err != nil {
 			return err
 		}
 		return s.prune(ctx, tx)
 	})
+}
+
+const ensureSummaryPartitionsSQL = `
+WITH lock AS (SELECT pg_advisory_xact_lock(hashtext('jammy'), hashtext('ensure_partitions'))),
+days AS (
+	SELECT generate_series(
+		date_trunc('day', (now() AT TIME ZONE 'UTC') - $1::interval),
+		date_trunc('day', (now() AT TIME ZONE 'UTC') + interval '3 hours'),
+		interval '1 day'
+	) AS day_start
+)
+SELECT format(
+	'CREATE TABLE IF NOT EXISTS jammy.%I PARTITION OF jammy.summary_1m FOR VALUES FROM (%L) TO (%L)',
+	'summary_1m_' || to_char(day_start, 'YYYYMMDD'),
+	day_start AT TIME ZONE 'UTC',
+	(day_start + interval '1 day') AT TIME ZONE 'UTC'
+)
+FROM lock, days
+WHERE to_regclass(format('jammy.%I', 'summary_1m_' || to_char(day_start, 'YYYYMMDD'))) IS NULL`
+
+func ensureSummaryPartitions(ctx context.Context, tx pgx.Tx, lookback pgtype.Interval) error {
+	rows, err := tx.Query(ctx, ensureSummaryPartitionsSQL, lookback)
+	if err != nil {
+		return err
+	}
+	ddls, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, ddl := range ddls {
+		if _, err := tx.Exec(ctx, ddl); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) prune(ctx context.Context, tx pgx.Tx) error {
