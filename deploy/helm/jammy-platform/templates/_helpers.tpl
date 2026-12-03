@@ -193,6 +193,11 @@ tolerations:
 {{- if and $controlEvents (has $svc (list "instruction-api" "dispatcher")) }}
   {{- $_ := set $env "CONTROL_EVENTS_ENABLED" "true" }}
 {{- end }}
+{{- if and $global.writeFence (or (eq $svc "instruction-api") (eq $svc "processor") (and (eq $svc "ingest") (not $jetstream))) }}
+  {{- if not (hasKey $env "WRITE_FENCE") }}
+    {{- $_ := set $env "WRITE_FENCE" "true" }}
+  {{- end }}
+{{- end }}
 {{- if $dispatcherEvents }}
   {{- if not $natsUrlSecretKey }}
     {{- $_ := set $env "NATS_URL" (required "global.nats.url is required when global.controlEvents.enabled" $global.nats.url) }}

@@ -115,3 +115,27 @@ tests:
           value: 1
       - notExists:
           path: spec.template.spec.affinity
+  - it: global_write_fence_enables_writer_fencing
+    template: deployment-app.yaml
+    set:
+      global.writeFence: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: WRITE_FENCE, value: "true"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: WRITE_FENCE, value: "true"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: WRITE_FENCE}
+          any: true
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher

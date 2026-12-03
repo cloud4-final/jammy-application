@@ -1,0 +1,24 @@
+# Site A AWS-aligned override on top of values-split.yaml:
+#   helm upgrade --install jammy-platform deploy/helm/jammy-platform \
+#     -f deploy/helm/jammy-platform/values-split.yaml \
+#     -f deploy/helm/jammy-platform/values-aws-a.yaml \
+#     -f <site-a-secrets-values.yaml>
+global:
+  writeFence: true
+  controlEvents:
+    enabled: true
+    replicas: 3
+
+instruction-api:
+  service:
+    type: NodePort
+    nodePort: 30080
+
+dispatcher:
+  env:
+    LEASE_MODE: dynamodb
+    LEASE_TABLE: jammy-lease
+    LEASE_HOLDER: A
+    LEASE_AUTO_ACQUIRE: "false"
+    ALLOCATION_MODE: ranking
+    DB_POOL_MAX: "4"

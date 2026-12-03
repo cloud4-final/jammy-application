@@ -34,6 +34,7 @@ global:
   otlpEndpoint: ""
   monitoringNamespace: monitoring
   environment: production
+  writeFence: false
 
 instruction-api:
   enabled: true
