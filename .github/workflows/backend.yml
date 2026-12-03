@@ -46,6 +46,7 @@ jobs:
               processor-py:apps/processor-py/Dockerfile \
               archiver-go:apps/archiver-go/Dockerfile \
               archiver-py:apps/archiver-py/Dockerfile \
+              evt-relay:apps/evt-relay/Dockerfile \
               migrate:apps/migrate/Dockerfile \
               plantsim:tools/plantsim/Dockerfile; do
               service=${spec%%:*}
@@ -103,6 +104,7 @@ jobs:
             processor-py: 'apps/processor-py/**'
             archiver-go: 'apps/archiver-go/**'
             archiver-py: 'apps/archiver-py/**'
+            evt-relay: 'apps/evt-relay/**'
             migrate: 'apps/migrate/**'
             plantsim: 'tools/plantsim/**'
             delivery-scripts:
@@ -151,14 +153,11 @@ jobs:
       matrix:
         include:
           - {package: jammy-common, dir: libs/py}
-          - {package: instruction-api, dir: apps/instruction-api}
           - {package: operator-dashboard, dir: apps/operator-dashboard}
-          - {package: dispatcher, dir: apps/dispatcher}
-          - {package: portal-publisher, dir: apps/portal-publisher}
           - {package: ingest-py, dir: apps/ingest-py}
           - {package: processor-py, dir: apps/processor-py}
           - {package: archiver-py, dir: apps/archiver-py}
-          - {package: dispatcher, dir: deploy/compose/aws, scope: delivery-scripts}
+          - {package: jammy-common, dir: deploy/compose/aws, scope: delivery-scripts}
     env:
       PACKAGE: ${{ matrix.package }}
       PACKAGE_DIR: ${{ matrix.dir }}
@@ -196,7 +195,7 @@ jobs:
             paths+=(scripts)
           fi
           lock_flag=--locked
-          for member_dir in libs/py apps/instruction-api apps/operator-dashboard apps/dispatcher apps/portal-publisher apps/ingest-py apps/processor-py apps/archiver-py tests/e2e; do
+          for member_dir in libs/py apps/operator-dashboard apps/ingest-py apps/processor-py apps/archiver-py tests/e2e; do
             if [[ ! -f "$member_dir/pyproject.toml" ]]; then
               lock_flag=--frozen
               break
@@ -386,7 +385,7 @@ jobs:
               timeout 30s docker run --name jammy-smoke --network none "$image" -version
               exit 0
               ;;
-            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|ingest-py|processor-go|processor-py|archiver-go|archiver-py)
+            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|ingest-py|processor-go|processor-py|archiver-go|archiver-py|evt-relay)
               ;;
             *) echo "Smoke test missing for $SERVICE" >&2; exit 1 ;;
           esac
