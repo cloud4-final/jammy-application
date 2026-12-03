@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cloud4-final/jammy-application/libs/go/config"
+	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -197,25 +199,153 @@ func TestObservationResetsLagWhenPendingZero(t *testing.T) {
 }
 
 func TestAssetRefreshFailureClearsReadiness(t *testing.T) {
-	var ready atomic.Bool
-	ready.Store(true)
 	refreshErr := errors.New("asset query failed")
-	err := refreshAssetCache(t.Context(), &ready, func(context.Context) error {
-		return refreshErr
-	})
-	if !errors.Is(err, refreshErr) || ready.Load() {
-		t.Fatalf("failed refresh returned %v, ready = %v", err, ready.Load())
+	fail := func(context.Context) error { return refreshErr }
+	ok := func(context.Context) error { return nil }
+
+	var ready atomic.Bool
+	if err := refreshAssetCache(t.Context(), &ready, fail); !errors.Is(err, refreshErr) || ready.Load() {
+		t.Fatalf("failure before first load returned %v, ready = %v, want not ready", err, ready.Load())
 	}
-	err = refreshAssetCache(t.Context(), &ready, func(context.Context) error { return nil })
-	if err != nil || !ready.Load() {
+	if err := refreshAssetCache(t.Context(), &ready, ok); err != nil || !ready.Load() {
 		t.Fatalf("successful refresh returned %v, ready = %v", err, ready.Load())
+	}
+	if err := refreshAssetCache(t.Context(), &ready, fail); !errors.Is(err, refreshErr) || !ready.Load() {
+		t.Fatalf("failure after first load returned %v, ready = %v, want ready kept", err, ready.Load())
+	}
+}
+
+var (
+	okPing    = func(context.Context) error { return nil }
+	isPrimary = func(context.Context) (bool, error) { return true, nil }
+)
+
+func TestFencedClosesFetchGate(t *testing.T) {
+	var db dbHealth
+	db.check(t.Context(), time.Now(), okPing, isPrimary, func(context.Context) error { return leasefence.ErrFenced })
+	if !db.reachable.Load() || db.writable.Load() || !db.fenced.Load() {
+		t.Fatalf("fenced: reachable=%v writable=%v fenced=%v", db.reachable.Load(), db.writable.Load(), db.fenced.Load())
+	}
+	if canConsume(db.reachable.Load(), db.writable.Load(), true, true) {
+		t.Fatal("fenced worker would fetch")
+	}
+	sources := make([]observation, 1)
+	sources[0].ready.Store(standby(db.reachable.Load(), db.fenced.Load(), true, true))
+	okStream := func(context.Context, string) error { return nil }
+	if !checkDependencies(t.Context(), db.reachable.Load(), true, sources, []string{"raw-a1"}, true, okStream, okPing) {
+		t.Fatal("fenced standby is not ready")
+	}
+
+	// Prepare reruns on every pass while fenced, so the gate reopens when the fence lifts.
+	db.check(t.Context(), time.Now(), okPing, isPrimary, okPing)
+	if !db.writable.Load() || db.fenced.Load() {
+		t.Fatalf("fence lifted: writable=%v fenced=%v", db.writable.Load(), db.fenced.Load())
+	}
+}
+
+func TestReplicaOrUnreachableDBClosesGate(t *testing.T) {
+	var db dbHealth
+	db.check(t.Context(), time.Now(), okPing, func(context.Context) (bool, error) { return false, nil }, okPing)
+	if !db.reachable.Load() || db.writable.Load() {
+		t.Fatalf("replica: reachable=%v writable=%v", db.reachable.Load(), db.writable.Load())
+	}
+	db.check(t.Context(), time.Now(), func(context.Context) error { return errors.New("down") }, isPrimary, okPing)
+	if db.reachable.Load() || db.writable.Load() {
+		t.Fatalf("down: reachable=%v writable=%v", db.reachable.Load(), db.writable.Load())
+	}
+	db.check(t.Context(), time.Now(), okPing, isPrimary, func(context.Context) error { return errors.New("ddl failed") })
+	if !db.reachable.Load() || db.writable.Load() {
+		t.Fatalf("prepare failed: reachable=%v writable=%v", db.reachable.Load(), db.writable.Load())
+	}
+}
+
+func TestCommitFailureClosesGateUntilHealthCheck(t *testing.T) {
+	var db dbHealth
+	prepares := 0
+	prepare := func(context.Context) error { prepares++; return nil }
+	now := time.Now()
+	db.check(t.Context(), now, okPing, isPrimary, prepare)
+	if !db.writable.Load() || prepares != 1 {
+		t.Fatalf("healthy: writable=%v prepares=%d", db.writable.Load(), prepares)
+	}
+	db.commitFailed(errors.New("connection reset"))
+	if db.writable.Load() || canConsume(db.reachable.Load(), db.writable.Load(), true, true) {
+		t.Fatal("gate still open after commit failure")
+	}
+	db.check(t.Context(), now.Add(time.Second), okPing, isPrimary, prepare)
+	if !db.writable.Load() || prepares != 1 {
+		t.Fatalf("after health check: writable=%v prepares=%d, want reopened without extra Prepare", db.writable.Load(), prepares)
+	}
+	db.commitFailed(leasefence.ErrFenced)
+	db.check(t.Context(), now.Add(2*time.Second), okPing, isPrimary, func(context.Context) error { return leasefence.ErrFenced })
+	if db.writable.Load() || !db.fenced.Load() {
+		t.Fatal("fenced commit did not keep the gate closed")
+	}
+}
+
+func TestFlushAtShutdownRetriesWithinDeadline(t *testing.T) {
+	calls := 0
+	flush := func(ctx context.Context) error {
+		calls++
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("flush context has no deadline")
+		}
+		if calls < 3 {
+			return errors.New("db unavailable")
+		}
+		return nil
+	}
+	start := time.Now()
+	stopBy := start.Add(10 * time.Second)
+	if err := flushAtShutdown(stopBy.Add(-flushStopMargin), flush, func() int { return 1 }); err != nil {
+		t.Fatalf("flushAtShutdown = %v", err)
+	}
+	if calls != 3 || time.Since(start) < 1500*time.Millisecond || time.Now().After(stopBy) {
+		t.Fatalf("calls=%d elapsed=%v", calls, time.Since(start))
+	}
+
+	calls = 0
+	fenced := func(context.Context) error { calls++; return leasefence.ErrFenced }
+	if err := flushAtShutdown(time.Now().Add(5*time.Second), fenced, func() int { return 1 }); err != nil || calls != 1 {
+		t.Fatalf("fenced flush: err=%v calls=%d, want nil after one call", err, calls)
+	}
+
+	down := errors.New("still down")
+	start = time.Now()
+	deadline := start.Add(time.Second)
+	if err := flushAtShutdown(deadline, func(context.Context) error { return down }, func() int { return 4 }); !errors.Is(err, down) {
+		t.Fatalf("persistent failure returned %v", err)
+	}
+	if time.Now().After(deadline.Add(100 * time.Millisecond)) {
+		t.Fatalf("flush retries ran past deadline: %v", time.Since(start))
+	}
+}
+
+func TestWaitUntilStopsAtDeadline(t *testing.T) {
+	var wg sync.WaitGroup
+	release := make(chan struct{})
+	wg.Go(func() { <-release })
+	if waitUntil(&wg, time.Now().Add(50*time.Millisecond)) {
+		t.Fatal("waitUntil reported finished while worker runs")
+	}
+	close(release)
+	if !waitUntil(&wg, time.Now().Add(time.Second)) {
+		t.Fatal("waitUntil did not see worker finish")
+	}
+}
+
+func TestWarnThrottle(t *testing.T) {
+	var w warnThrottle
+	now := time.Now()
+	a, b := errors.New("a"), errors.New("b")
+	if !w.allow(now, a) || w.allow(now.Add(29*time.Second), a) || !w.allow(now.Add(30*time.Second), a) || !w.allow(now.Add(31*time.Second), b) {
+		t.Fatal("throttle did not log once per 30s per repeated error")
 	}
 }
 
 func TestCheckDependenciesLiveChecks(t *testing.T) {
 	sources := make([]observation, 1)
 	sources[0].ready.Store(true)
-	okPing := func(context.Context) error { return nil }
 	failPing := func(context.Context) error { return errors.New("pg down") }
 	okStream := func(context.Context, string) error { return nil }
 	failStream := func(context.Context, string) error { return errors.New("stream missing") }

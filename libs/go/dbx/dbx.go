@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"time"
 
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,6 +50,11 @@ func Open(ctx context.Context) (*pgxpool.Pool, error) {
 	cfg, err := LoadConfig()
 	if err != nil {
 		return nil, err
+	}
+	cfg.HealthCheckPeriod = 5 * time.Second
+	cfg.MaxConnLifetime = 30 * time.Minute
+	if cfg.ConnConfig.ConnectTimeout == 0 {
+		cfg.ConnConfig.ConnectTimeout = 3 * time.Second
 	}
 	return pgxpool.NewWithConfig(ctx, cfg)
 }

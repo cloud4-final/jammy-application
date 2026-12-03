@@ -54,3 +54,57 @@ func TestCacheRespectsLeaseDeadline(t *testing.T) {
 	now = now.Add(time.Second)
 	check(ErrFenced, 4)
 }
+
+type leaseTx struct {
+	pgx.Tx
+	db                    *leaseDB
+	rows                  int
+	committed, rolledBack bool
+}
+
+func (tx *leaseTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return tx.db.QueryRow(ctx, sql, args...)
+}
+
+func (tx *leaseTx) Commit(context.Context) error {
+	tx.committed = true
+	return nil
+}
+
+func (tx *leaseTx) Rollback(context.Context) error {
+	if !tx.committed {
+		tx.rolledBack = true
+		tx.rows = 0
+	}
+	return nil
+}
+
+func (tx *leaseTx) Begin(context.Context) (pgx.Tx, error) {
+	return tx, nil
+}
+
+func TestTransactionRechecksLeaseBeforeCommit(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	db := &leaseDB{holder: true, now: now, renewed: now}
+	tx := &leaseTx{db: db}
+	fence := New("site-a", 10*time.Second)
+	fence.now = func() time.Time { return now }
+	if err := fence.Check(ctx, db); err != nil {
+		t.Fatalf("initial check: %v", err)
+	}
+	err := fence.Transaction(ctx, tx, func(pgx.Tx) error {
+		tx.rows++
+		db.fenced = true
+		return nil
+	})
+	if !errors.Is(err, ErrFenced) {
+		t.Fatalf("Transaction returned %v, want ErrFenced", err)
+	}
+	if tx.committed || !tx.rolledBack || tx.rows != 0 {
+		t.Fatalf("committed=%v rolledBack=%v rows=%d, want rollback with no rows", tx.committed, tx.rolledBack, tx.rows)
+	}
+	if db.calls != 2 {
+		t.Fatalf("lease reads = %d, want 2 (cached first check, uncached final check)", db.calls)
+	}
+}

@@ -109,6 +109,9 @@ func TestMetricsDurationBuckets(t *testing.T) {
 	}
 	counter.Add(sampled, 1, metric.WithAttributes(
 		attribute.String("result", "accepted"),
+		attribute.String("table", "commands"),
+		attribute.String("duplicate", "false"),
+		attribute.String("stage", "poll"),
 		attribute.String("http.route", "/must-not-appear"),
 	))
 	response := httptest.NewRecorder()
@@ -121,6 +124,7 @@ func TestMetricsDurationBuckets(t *testing.T) {
 	for _, fragment := range []string{
 		`service="ingest"`, `instance="ingest-a1"`, `site="site-a"`, `http_request_method="POST"`, `http_route="/v1/instructions/{id}"`,
 		`http_response_status_code="202"`, `result="accepted"`, `result="stored"`,
+		`table="commands"`, `duplicate="false"`, `stage="poll"`,
 	} {
 		if response.Code != 200 || !strings.Contains(response.Body.String(), fragment) {
 			t.Fatalf("missing %s from status %d output: %s", fragment, response.Code, response.Body.String())

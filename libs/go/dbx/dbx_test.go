@@ -20,6 +20,10 @@ func TestPoolDoesNotWaitForDB(t *testing.T) {
 	if cfg := pool.Config(); cfg.MinConns != 1 || cfg.MaxConns != 10 {
 		t.Errorf("pool bounds = %d..%d", cfg.MinConns, cfg.MaxConns)
 	}
+	if cfg := pool.Config(); cfg.HealthCheckPeriod != 5*time.Second || cfg.MaxConnLifetime != 30*time.Minute ||
+		cfg.ConnConfig.ConnectTimeout != 3*time.Second {
+		t.Errorf("pool failover settings = %v %v %v", cfg.HealthCheckPeriod, cfg.MaxConnLifetime, cfg.ConnConfig.ConnectTimeout)
+	}
 	if pool.Ping(ctx) == nil {
 		t.Fatal("missing dependency reported healthy")
 	}

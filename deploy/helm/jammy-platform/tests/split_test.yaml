@@ -1,11 +1,13 @@
 suite: split control path
 templates:
   - deployment-app.yaml
+  - pdb.yaml
 values:
   - ../values-split.yaml
   - site-values.yaml
 tests:
   - it: dispatcher_split_two_replicas_antiaffinity
+    template: deployment-app.yaml
     documentSelector:
       path: metadata.labels["app.kubernetes.io/component"]
       value: dispatcher
@@ -17,6 +19,7 @@ tests:
           path: spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey
           value: kubernetes.io/hostname
   - it: dispatcher uses a short liveness probe grace period
+    template: deployment-app.yaml
     documentSelector:
       path: metadata.labels["app.kubernetes.io/component"]
       value: dispatcher
@@ -37,6 +40,7 @@ tests:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 30
   - it: processor keeps the default liveness probe settings
+    template: deployment-app.yaml
     documentSelector:
       path: metadata.labels["app.kubernetes.io/component"]
       value: processor
@@ -47,3 +51,67 @@ tests:
           path: spec.template.spec.containers[0].livenessProbe.failureThreshold
       - notExists:
           path: spec.template.spec.containers[0].livenessProbe.terminationGracePeriodSeconds
+  - it: operator_dashboard_runs_on_ingest_nodes
+    template: deployment-app.yaml
+    set:
+      operator-dashboard.enabled: true
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: operator-dashboard
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {role: ingest}
+      - notExists:
+          path: spec.template.spec.tolerations
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].topologyKey
+          value: kubernetes.io/hostname
+      - notExists:
+          path: spec.template.spec.affinity
+  - it: operator_dashboard_has_disruption_budget
+    set:
+      operator-dashboard.enabled: true
+    template: pdb.yaml
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: operator-dashboard
+    asserts:
+      - isKind:
+          of: PodDisruptionBudget
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+  - it: instruction_api_ha_surges_and_prefers_spreading
+    template: deployment-app.yaml
+    set:
+      instruction-api.replicas: 2
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: instruction-api
+    asserts:
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+      - equal:
+          path: spec.template.spec.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey
+          value: kubernetes.io/hostname
+  - it: instruction_api_ha_with_spread_omits_anti_affinity
+    template: deployment-app.yaml
+    set:
+      instruction-api.replicas: 2
+      instruction-api.spread: true
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: instruction-api
+    asserts:
+      - equal:
+          path: spec.strategy.rollingUpdate.maxSurge
+          value: 1
+      - notExists:
+          path: spec.template.spec.affinity

@@ -1,0 +1,139 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish"
+	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/config"
+	"github.com/cloud4-final/jammy-application/libs/go/dbx"
+	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
+	"github.com/cloud4-final/jammy-application/libs/go/logx"
+	"github.com/cloud4-final/jammy-application/libs/go/obs"
+	"github.com/cloud4-final/jammy-application/libs/go/s3x"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const service = "portal-publisher"
+
+type settings struct {
+	config.Common
+	bucket       string
+	s3Prefix     string
+	portalPrefix string
+	interval     int64
+}
+
+func load() (settings, error) {
+	common, err := config.LoadCommon()
+	if err != nil {
+		return settings{}, err
+	}
+	cfg := settings{Common: common}
+	cfg.bucket, err = config.Lookup("S3_BUCKET", "")
+	if err != nil {
+		return settings{}, err
+	}
+	if cfg.bucket == "" {
+		return settings{}, errors.New("S3_BUCKET is required")
+	}
+	if cfg.s3Prefix, err = s3x.Prefix(); err != nil {
+		return settings{}, err
+	}
+	if cfg.portalPrefix, err = config.Lookup("PORTAL_PREFIX", "portal"); err != nil {
+		return settings{}, err
+	}
+	value, err := config.Lookup("PORTAL_INTERVAL_SECONDS", "60")
+	if err != nil {
+		return settings{}, err
+	}
+	interval, err := config.ParseDuration("PORTAL_INTERVAL_SECONDS", value)
+	if err != nil {
+		return settings{}, errors.New("invalid PORTAL_INTERVAL_SECONDS")
+	}
+	if interval < time.Second {
+		return settings{}, errors.New("PORTAL_INTERVAL_SECONDS must be positive")
+	}
+	// Ticks run settleDelay (10s) after the interval boundary, so a shorter
+	// interval would leave no room between ticks for the settle delay.
+	if interval < 20*time.Second {
+		return settings{}, errors.New("PORTAL_INTERVAL_SECONDS must be at least 20")
+	}
+	cfg.interval = int64(interval / time.Second)
+	return cfg, nil
+}
+
+func postgresReady(pool *pgxpool.Pool) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '1s'"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "SELECT 1")
+			return err
+		}) == nil
+	}
+}
+
+func (cfg settings) run(ctx context.Context) error {
+	if err := logx.Setup(service, cfg.Common); err != nil {
+		return err
+	}
+	meter, stopTelemetry, err := obs.Setup(service, cfg.Common)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = stopTelemetry(flush)
+	}()
+	pool, err := dbx.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	store, err := s3x.New(ctx)
+	if err != nil {
+		return err
+	}
+	counter, err := meter.Int64Counter("jammy_portal_publish")
+	if err != nil {
+		return err
+	}
+	publisher := publish.New(publish.PoolQuerier{Pool: pool}, store, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, counter)
+
+	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{
+		"postgres": postgresReady(pool),
+		"s3":       publish.S3Ready(store, cfg.bucket),
+	})
+	if err := probe.Start(); err != nil {
+		return err
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = probe.Shutdown(stop)
+	}()
+	stopDraining := context.AfterFunc(ctx, probe.SetDraining)
+	defer stopDraining()
+
+	// Leave 4s of the shutdown budget for probe shutdown (1s), telemetry
+	// flush (2s) and 1s of margin.
+	publish.Run(ctx, publisher, cfg.interval, max(cfg.ShutdownTimeout-4*time.Second, 0), time.Now, publish.Sleep)
+	return nil
+}
+
+func main() {
+	cfg, err := load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	lifecycle.Run(cfg.run, cfg.ShutdownTimeout)
+}

@@ -45,6 +45,8 @@ func (s *Sink) Store(ctx context.Context, req server.Batch) (bool, error) {
 	}
 	defer conn.Release()
 
+	ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 	var duplicate bool
 	err = s.fence.Transaction(ctx, conn, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `INSERT INTO jammy.processed_batches (consumer, batch_id)

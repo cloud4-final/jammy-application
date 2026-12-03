@@ -40,6 +40,7 @@ An invalid value fails startup. The shared [environment fixtures](testdata/env_c
 | `S3_FORCE_PATH_STYLE` | `false` | No | Path-style S3 addressing. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | No | An empty value disables trace and log export. |
 | `OTEL_RESOURCE_ATTRIBUTES` | Set by the chart | No | Includes `service.version` and `deployment.environment`. |
+| `GOMEMLIMIT` | Unset | No | Go runtime soft memory limit. The chart sets it from `goMemLimit` for Go pipeline services (ingest `1800MiB` with a `2Gi` limit, processor and archiver `900MiB` with a `1Gi` limit). Keep it below the container memory limit. |
 
 The shared admin server returns `application/json` on `GET /readyz`. The response is
 `{"status":"ok","checks":{"postgres":"ok"}}` with HTTP 200 when all registered checks pass.
@@ -125,11 +126,13 @@ instruction-api does not connect to NATS.
 | `GATE_MAX_FUTURE` | `5m` | No | Latest acceptable event time. |
 | `JS_MAX_AGE` | `45m` | No | Raw stream retention age. |
 | `JS_MAX_BYTES` | `60GiB` | No | Raw stream storage limit. |
+| `JS_REPLICAS` | `1` | No | Raw stream replica count, 1 to 5. Read by ingest-go; ingest-py always creates 1-replica streams. |
 | `QUARANTINE_MAX_AGE` | `168h` | No | Quarantine stream retention age. |
 | `QUARANTINE_MAX_BYTES` | `1GiB` | No | Quarantine stream storage limit. |
+| `QUARANTINE_REPLICAS` | `JS_REPLICAS` | No | Quarantine stream replica count, 1 to 5. Read by ingest-go. |
 | `WEB_CONCURRENCY` | CPU count | No | Uvicorn worker count for ingest-py. In direct-db mode, Python ingest splits the per-pod `DB_POOL_MAX` across workers and refuses to start when `WEB_CONCURRENCY > DB_POOL_MAX`. |
 
-JetStream uses file storage, 1 replica, discard-new, no stream compression, and a 2-minute duplicate window. Direct-db ingest claims `processed_batches('ingest', batch_id)` in the same transaction as its raw and quarantine writes. A conflict skips both writes. The same event ID in different batches is outside batch deduplication. Each owner deletes only its own claim rows older than one day every 10 minutes.
+JetStream uses file storage, discard-new, no stream compression, and a 2-minute duplicate window. Direct-db ingest claims `processed_batches('ingest', batch_id)` in the same transaction as its raw and quarantine writes. A conflict skips both writes. The same event ID in different batches is outside batch deduplication. Each owner deletes only its own claim rows older than one day every 10 minutes.
 
 ## processor
 
@@ -158,6 +161,24 @@ Solar output above `capacity_kw × 1.1` triggers `over_capacity`. The assets cac
 | `SEAL_LATENESS` | `10m` | No | Allowed lateness before sealing. |
 | `STAGE_DIR` | `/stage` | No | Writable staging directory. |
 | `ACK_WAIT_SECONDS` | `90` with defaults | No | JetStream acknowledgement deadline. When unset, defaults to three times `ARCHIVE_FLUSH_SECONDS` plus 60. |
+
+## evt-relay
+
+evt-relay always requires `DATABASE_URL` and `NATS_URL`. It does not read `PIPELINE_MODE`. It also uses `NATS_CREDS_FILE`, `ADMIN_PORT`, `SHUTDOWN_TIMEOUT_SECONDS`, `SITE_ID`, `LOG_LEVEL`, and `OTEL_*` from the common table. Messages are described in [EVENTS.md](EVENTS.md).
+
+| Variable | Default | Required | Use |
+| --- | --- | --- | --- |
+| `EVT_SUBJECT_SITE` | `a` | No | Last subject token. Matches `^[a-z0-9][a-z0-9-]*$`. |
+| `EVT_RELAY_NAME` | `evt-relay` | No | Nonempty `relay` value of the cursor rows. Not used in `Nats-Msg-Id`. |
+| `EVT_TABLES` | All seven tables | No | List of known table names to publish. |
+| `EVT_POLL_INTERVAL` | `2s` | No | Poll interval for the `instruction` and `sequence` classes. At least `1s`. |
+| `EVT_STATUS_POLL_INTERVAL` | `30s` | No | Poll interval for the `status` class. At least `1s`. |
+| `EVT_BATCH_SIZE` | `500` | No | Rows read per table in one poll, from 1 to 10000. |
+| `EVT_SUMMARY_LOOKBACK` | `2h` | No | `summary_1m` read range. At most `24h`. |
+| `EVT_START_MODE` | `all` | No | Start point when a cursor row is missing: `all` backfills from xid `0`, `now` starts at the current frontier. |
+| `EVT_CREATE_STREAMS` | `false` | No | Create a missing `evt-*` stream. An existing stream is never modified. |
+| `EVT_STREAM_REPLICAS` | `3` | No | Replicas for a created stream, from 1 to 5. |
+| `EVT_STREAM_MAX_AGE` | `72h` | No | `MaxAge` for a created stream. |
 
 ## portal-publisher
 

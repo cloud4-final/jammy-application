@@ -1,0 +1,19 @@
+{
+  "schema": "jammy.evt.v1",
+  "site": "a",
+  "class": "sequence",
+  "table": "leader_generation",
+  "op": "upsert",
+  "key": {
+    "name": "dispatcher"
+  },
+  "src_xid": "184401",
+  "db_epoch": "7442191866023114771",
+  "captured_at": "2026-12-03T07:10:02.110356Z",
+  "row": {
+    "name": "dispatcher",
+    "generation": 3,
+    "holder": "dispatcher-7c9d5f6b8-x2kqp",
+    "acquired_at": "2026-12-03T07:10:01.640219Z"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema": "jammy.evt.v1",
+  "site": "a",
+  "class": "instruction",
+  "table": "commands",
+  "op": "upsert",
+  "key": {
+    "instruction_id": "I-20261203-0001",
+    "asset_id": "asset-007"
+  },
+  "src_xid": "184467",
+  "db_epoch": "7442191866023114771",
+  "captured_at": "2026-12-03T07:15:02.481233Z",
+  "row": {
+    "command_id": "4c1d7c2e-6a0b-4f43-9a51-3d2c0b9f1e77",
+    "instruction_id": "I-20261203-0001",
+    "asset_id": "asset-007",
+    "reduction_kw": "12.500",
+    "generation": 3,
+    "epoch": 12,
+    "status": "pending",
+    "sent_at": null,
+    "acked_at": null
+  }
+}

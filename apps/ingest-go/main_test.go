@@ -123,3 +123,43 @@ func TestLoadValidatesBackendEnv(t *testing.T) {
 		}
 	})
 }
+
+func TestReplicaEnv(t *testing.T) {
+	base := func(t *testing.T) {
+		t.Setenv("SITE_ID", "test")
+		t.Setenv("PIPELINE_MODE", "jetstream")
+		t.Setenv("NATS_URL", "nats://localhost")
+		t.Setenv("INGEST_STREAM", "raw")
+	}
+	for _, name := range []string{"JS_REPLICAS", "QUARANTINE_REPLICAS"} {
+		for _, value := range []string{"0", "6", "abc"} {
+			t.Run(name+"="+value, func(t *testing.T) {
+				base(t)
+				t.Setenv(name, value)
+				if _, err := load(); err == nil || err.Error() != "invalid "+name {
+					t.Fatalf("got err=%v, want invalid %s", err, name)
+				}
+			})
+		}
+	}
+	t.Run("defaults", func(t *testing.T) {
+		base(t)
+		cfg, err := load()
+		if err != nil || cfg.replicas != 1 || cfg.quarantineReps != 1 {
+			t.Fatalf("got replicas=%d quarantine=%d err=%v, want 1 and 1", cfg.replicas, cfg.quarantineReps, err)
+		}
+	})
+	t.Run("quarantine follows JS_REPLICAS", func(t *testing.T) {
+		base(t)
+		t.Setenv("JS_REPLICAS", "3")
+		cfg, err := load()
+		if err != nil || cfg.replicas != 3 || cfg.quarantineReps != 3 {
+			t.Fatalf("got replicas=%d quarantine=%d err=%v, want 3 and 3", cfg.replicas, cfg.quarantineReps, err)
+		}
+		t.Setenv("QUARANTINE_REPLICAS", "1")
+		cfg, err = load()
+		if err != nil || cfg.replicas != 3 || cfg.quarantineReps != 1 {
+			t.Fatalf("got replicas=%d quarantine=%d err=%v, want 3 and 1", cfg.replicas, cfg.quarantineReps, err)
+		}
+	})
+}

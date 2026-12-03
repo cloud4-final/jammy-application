@@ -122,7 +122,7 @@ func resourceLabel(kv attribute.KeyValue) bool {
 
 func applicationLabel(kv attribute.KeyValue) bool {
 	switch kv.Key {
-	case "result", "reason", "kind", "profile":
+	case "result", "reason", "kind", "profile", "table", "duplicate", "stage":
 		return true
 	default:
 		return false

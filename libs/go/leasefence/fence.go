@@ -76,21 +76,30 @@ func (f *Fence) Check(ctx context.Context, db rowQuerier) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if !f.now().Before(f.cachedUntil) {
+		return f.checkUncached(ctx, db)
+	}
+	if !f.allowed {
+		return ErrFenced
+	}
+	return nil
+}
+
+// checkUncached reads the lease row and refreshes the cache. Callers hold f.mu.
+func (f *Fence) checkUncached(ctx context.Context, db rowQuerier) error {
 	now := f.now()
-	if !now.Before(f.cachedUntil) {
-		var holder, fenced bool
-		var renewedAt, dbNow time.Time
-		err := db.QueryRow(ctx, `SELECT holder, fenced, renewed_at, clock_timestamp()
-			FROM jammy.site_lease_state WHERE site_id = $1`, f.siteID).Scan(&holder, &fenced, &renewedAt, &dbNow)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		remaining := f.maxAge - dbNow.Sub(renewedAt)
-		f.allowed = err == nil && holder && !fenced && remaining > 0 && f.now().Before(now.Add(remaining))
-		f.cachedUntil = now.Add(time.Second)
-		if f.allowed {
-			f.cachedUntil = now.Add(min(time.Second, remaining))
-		}
+	var holder, fenced bool
+	var renewedAt, dbNow time.Time
+	err := db.QueryRow(ctx, `SELECT holder, fenced, renewed_at, clock_timestamp()
+		FROM jammy.site_lease_state WHERE site_id = $1`, f.siteID).Scan(&holder, &fenced, &renewedAt, &dbNow)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	remaining := f.maxAge - dbNow.Sub(renewedAt)
+	f.allowed = err == nil && holder && !fenced && remaining > 0 && f.now().Before(now.Add(remaining))
+	f.cachedUntil = now.Add(time.Second)
+	if f.allowed {
+		f.cachedUntil = now.Add(min(time.Second, remaining))
 	}
 	if !f.allowed {
 		return ErrFenced
@@ -108,6 +117,11 @@ func (f *Fence) Transaction(ctx context.Context, db interface {
 		if err := write(tx); err != nil {
 			return err
 		}
-		return f.Check(ctx, tx)
+		if f == nil {
+			return nil
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.checkUncached(ctx, tx)
 	})
 }

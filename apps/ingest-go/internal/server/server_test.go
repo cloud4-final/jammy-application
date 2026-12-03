@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -35,6 +36,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -146,21 +148,38 @@ func await(t *testing.T, check func() bool) {
 	t.Fatal("dependency did not become ready")
 }
 
-func stream(t *testing.T, max int64) (*server.Intake, jetstream.JetStream) {
+func natsJS(t *testing.T) (jetstream.JetStream, func() bool) {
 	t.Helper()
 	_, addr := container(t, "4222", "nats:2.15.3", "-js")
 	t.Setenv("NATS_URL", "nats://"+addr)
 	conn, err := natsx.Connect()
 	nc := must(t, conn, err)
 	t.Cleanup(nc.Close)
-	js, err := jetstream.New(nc)
+	js, err := jetstream.New(nc, jetstream.WithPublishAsyncMaxPending(4096))
 	mustOK(t, err)
-	sink := sinkjs.New(js, nc.IsConnected, "raw-a1", 45*time.Minute, max, 168*time.Hour, 1<<30)
 	await(t, func() bool { return nc.IsConnected() })
+	return js, nc.IsConnected
+}
+
+func newSink(t *testing.T, js jetstream.JetStream, connected func() bool, rawMax, quarantineMax int64, meter metric.Meter) *sinkjs.Sink {
+	t.Helper()
+	sink, err := sinkjs.New(js, connected, "raw-a1", 45*time.Minute, rawMax, 168*time.Hour, quarantineMax, 1, 1, meter)
+	return must(t, sink, err)
+}
+
+func streamWith(t *testing.T, rawMax, quarantineMax int64, meter metric.Meter) (*server.Intake, jetstream.JetStream) {
+	t.Helper()
+	js, connected := natsJS(t)
+	sink := newSink(t, js, connected, rawMax, quarantineMax, meter)
 	mustOK(t, sink.Prepare(t.Context()))
 	handler := intake(t, sink, 2)
 	handler.SetReady(true)
 	return handler, js
+}
+
+func stream(t *testing.T, max int64) (*server.Intake, jetstream.JetStream) {
+	t.Helper()
+	return streamWith(t, max, 1<<30, noop.NewMeterProvider().Meter("test"))
 }
 
 func stored(t *testing.T, js jetstream.JetStream, name string) *jetstream.RawStreamMsg {
@@ -223,7 +242,7 @@ func TestRejectedGoToQuarantineWithReason(t *testing.T) {
 		msg.Subject != "jammy.quarantine.raw-a1" || msg.Header.Get("Jammy-Reason") != "bad_event_id" ||
 		msg.Header.Get("Nats-Msg-Id") != batch.BatchId+":q:1" || msg.Header.Get("Jammy-Batch-Id") != batch.BatchId ||
 		msg.Header.Get("Jammy-Ingest-Id") != "ingress-1" || msg.Header.Get("Jammy-Received-At-Ms") != raw.Header.Get("Jammy-Received-At-Ms") ||
-		msg.Time.After(raw.Time) {
+		msg.Time.Before(raw.Time) {
 		t.Fatalf("unexpected quarantine event %+v, headers %v, receipt %+v", event.String(), msg.Header, r)
 	}
 }
@@ -319,6 +338,34 @@ func (s blockedSink) Store(ctx context.Context, _ server.Batch) (bool, error) {
 	}
 }
 
+type failingSink struct{ err error }
+
+func (s failingSink) Store(context.Context, server.Batch) (bool, error) { return false, s.err }
+
+func TestStorageFailureLogsBatchAndError(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	h := intake(t, failingSink{errors.New("stream full")}, 1)
+	h.SetReady(true)
+	r := post(h, marshal(t, sample()), protobuf, "")
+	if r.Code != 503 {
+		t.Fatalf("got HTTP %d: %s", r.Code, r.Body)
+	}
+	var entry map[string]any
+	for line := range strings.Lines(logs.String()) {
+		var candidate map[string]any
+		mustOK(t, json.Unmarshal([]byte(line), &candidate))
+		if candidate["msg"] == "Batch storage failed" {
+			entry = candidate
+		}
+	}
+	if entry == nil || entry["batch_id"] != "batch-1" || entry["error"] != "stream full" {
+		t.Fatalf("storage failure log = %v; logs: %s", entry, logs.String())
+	}
+}
+
 func TestInflightLimit429(t *testing.T) {
 	sink := blockedSink{make(chan struct{}), make(chan struct{})}
 	h := intake(t, sink, 1)
@@ -388,7 +435,7 @@ func TestNATSDownReadyzThenRecovers(t *testing.T) {
 	t.Cleanup(nc.Close)
 	js, err := jetstream.New(nc)
 	mustOK(t, err)
-	sink := sinkjs.New(js, nc.IsConnected, "raw-a1", 45*time.Minute, testRawMaxBytes, 168*time.Hour, 1<<30)
+	sink := newSink(t, js, nc.IsConnected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
 	h := intake(t, sink, 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -408,7 +455,8 @@ func TestNATSDownReadyzThenRecovers(t *testing.T) {
 }
 
 func TestSigtermDrainsInflight(t *testing.T) {
-	_, js := stream(t, testRawMaxBytes)
+	// The ingest binary creates the missing streams with the limits below.
+	js, _ := natsJS(t)
 	root := filepath.Join("..", "..", "..", "..")
 	binary := filepath.Join(t.TempDir(), "ingest")
 	build := exec.Command("go", "build", "-o", binary, "./apps/ingest-go")
@@ -695,21 +743,202 @@ func TestRequestOpensServerSpanAndPropagatesContext(t *testing.T) {
 	}
 }
 
-type failingSink struct{ err error }
+func streamInfo(t *testing.T, js jetstream.JetStream, name string) *jetstream.StreamInfo {
+	t.Helper()
+	s, err := js.Stream(t.Context(), name)
+	mustOK(t, err)
+	info, err := s.Info(t.Context())
+	return must(t, info, err)
+}
 
-func (s failingSink) Store(context.Context, server.Batch) (bool, error) { return false, s.err }
-
-func TestStorageFailureLogsCause(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	h := intake(t, failingSink{errors.New("nats: timeout")}, 1)
-	h.SetReady(true)
-	if r := post(h, marshal(t, sample()), protobuf, ""); r.Code != 503 {
-		t.Fatalf("got HTTP %d", r.Code)
+func TestPrepareDoesNotOverwriteExistingStream(t *testing.T) {
+	js, connected := natsJS(t)
+	existing := jetstream.StreamConfig{
+		Name: "raw-a1", Subjects: []string{"jammy.raw.raw-a1"}, MaxBytes: 2 << 20, MaxAge: 10 * time.Minute,
+		Duplicates: 5 * time.Minute, Storage: jetstream.FileStorage,
 	}
-	if !strings.Contains(logs.String(), `"error":"nats: timeout"`) {
-		t.Fatalf("storage failure log omits the cause: %s", logs.String())
+	_, err := js.CreateStream(t.Context(), existing)
+	mustOK(t, err)
+	sink := newSink(t, js, connected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
+	// The second call stands in for the 10-minute refresh.
+	mustOK(t, sink.Prepare(t.Context()))
+	mustOK(t, sink.Prepare(t.Context()))
+	got := streamInfo(t, js, "raw-a1").Config
+	if got.MaxBytes != existing.MaxBytes || got.MaxAge != existing.MaxAge || got.Duplicates != existing.Duplicates ||
+		got.Discard != jetstream.DiscardOld {
+		t.Fatalf("existing stream was modified: %+v", got)
+	}
+	if q := streamInfo(t, js, "quarantine-raw-a1").Config; q.MaxBytes != 1<<30 {
+		t.Fatalf("missing quarantine stream not created as desired: %+v", q)
+	}
+}
+
+func TestPrepareCreatesMissingStreamsWithReplicas(t *testing.T) {
+	js, connected := natsJS(t)
+	sink := newSink(t, js, connected, testRawMaxBytes, 2<<20, noop.NewMeterProvider().Meter("test"))
+	mustOK(t, sink.Prepare(t.Context()))
+	for name, max := range map[string]int64{"raw-a1": testRawMaxBytes, "quarantine-raw-a1": 2 << 20} {
+		got := streamInfo(t, js, name).Config
+		if got.Replicas != 1 || got.MaxBytes != max || got.Discard != jetstream.DiscardNew || got.Duplicates != 2*time.Minute {
+			t.Fatalf("%s created with unexpected config %+v", name, got)
+		}
+	}
+}
+
+func TestPrepareFailsOnSubjectMismatch(t *testing.T) {
+	js, connected := natsJS(t)
+	_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{Name: "raw-a1", Subjects: []string{"other.subject"}})
+	mustOK(t, err)
+	sink := newSink(t, js, connected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
+	if err := sink.Prepare(t.Context()); err == nil || !strings.Contains(err.Error(), "raw-a1") {
+		t.Fatalf("got err=%v, want subject mismatch for raw-a1", err)
+	}
+}
+
+func fillStream(t *testing.T, js jetstream.JetStream, subject string) {
+	t.Helper()
+	for _, size := range []int{64 << 10, 1 << 10, 1} {
+		for i := 0; ; i++ {
+			if i == 100000 {
+				t.Fatalf("stream for %s never filled", subject)
+			}
+			if _, err := js.Publish(t.Context(), subject, make([]byte, size)); err != nil {
+				break
+			}
+		}
+	}
+}
+
+func quarantineFailures(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	mustOK(t, reader.Collect(t.Context(), &rm))
+	counts := map[string]int64{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "jammy_ingest_quarantine_failures" {
+				continue
+			}
+			for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				reason, _ := point.Attributes.Value("reason")
+				counts[reason.AsString()] += point.Value
+			}
+		}
+	}
+	return counts
+}
+
+func meterReader(t *testing.T) (metric.Meter, *sdkmetric.ManualReader) {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	return provider.Meter("ingest"), reader
+}
+
+func TestQuarantineFullStillStoresAccepted(t *testing.T) {
+	meter, reader := meterReader(t)
+	handler, js := streamWith(t, testRawMaxBytes, 1024, meter)
+	fillStream(t, js, "jammy.quarantine.raw-a1")
+	batch := sample()
+	batch.Events = append(batch.Events, &pb.Event{EventId: "invalid id"})
+	r := receipt(t, post(handler, marshal(t, batch), protobuf, ""))
+	if r.Accepted != 1 || r.Duplicate || streamInfo(t, js, "raw-a1").State.Msgs != 1 {
+		t.Fatalf("accepted event not stored: receipt %+v", r)
+	}
+	if got := quarantineFailures(t, reader); got["bad_event_id"] != 1 {
+		t.Fatalf("quarantine failures = %v, want bad_event_id=1", got)
+	}
+}
+
+func TestAllRejectedQuarantineFailureReturns202(t *testing.T) {
+	meter, reader := meterReader(t)
+	handler, js := streamWith(t, testRawMaxBytes, 1024, meter)
+	fillStream(t, js, "jammy.quarantine.raw-a1")
+	batch := sample()
+	batch.Events[0].EventId = "invalid id"
+	r := receipt(t, post(handler, marshal(t, batch), protobuf, ""))
+	if r.Duplicate || r.Rejected != 1 || quarantineFailures(t, reader)["bad_event_id"] != 1 {
+		t.Fatalf("unexpected receipt %+v", r)
+	}
+}
+
+func TestRawFailureSkipsQuarantine(t *testing.T) {
+	handler, js := stream(t, 1<<20)
+	fillStream(t, js, "jammy.raw.raw-a1")
+	batch := sample()
+	batch.Events = append(batch.Events, &pb.Event{EventId: "invalid id"})
+	r := post(handler, marshal(t, batch), protobuf, "")
+	if r.Code != 503 {
+		t.Fatalf("got HTTP %d, want 503", r.Code)
+	}
+	if n := streamInfo(t, js, "quarantine-raw-a1").State.Msgs; n != 0 {
+		t.Fatalf("quarantine has %d messages after raw failure", n)
+	}
+}
+
+func TestLargeRejectedBatchCompletesQuickly(t *testing.T) {
+	handler, js := stream(t, testRawMaxBytes)
+	batch := &pb.EventBatch{BatchId: "batch-large", ProducerId: "test"}
+	for i := 0; i < 5000; i++ {
+		batch.Events = append(batch.Events, &pb.Event{EventId: fmt.Sprintf("bad id %d", i)})
+	}
+	body := marshal(t, batch)
+	start := time.Now()
+	r := receipt(t, post(handler, body, protobuf, ""))
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("5000 rejected events took %s", elapsed)
+	}
+	if n := streamInfo(t, js, "quarantine-raw-a1").State.Msgs; r.Rejected != 5000 || n != 5000 {
+		t.Fatalf("receipt %+v, quarantine messages %d", r, n)
+	}
+}
+
+type scriptedBackend struct {
+	prepares atomic.Int32
+	entered  chan struct{}
+	checks   chan bool
+}
+
+func (b *scriptedBackend) Store(context.Context, server.Batch) (bool, error) { return false, nil }
+
+func (b *scriptedBackend) Prepare(context.Context) error {
+	if b.prepares.Add(1) == 1 {
+		return errors.New("first prepare fails")
+	}
+	return nil
+}
+
+func (b *scriptedBackend) Check(ctx context.Context) bool {
+	select {
+	case b.entered <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
+	select {
+	case ok := <-b.checks:
+		return ok
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func TestMaintainToleratesTransientCheckFailure(t *testing.T) {
+	backend := &scriptedBackend{entered: make(chan struct{}), checks: make(chan bool)}
+	h := intake(t, backend, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go h.Maintain(ctx, backend)
+	// Maintain enters Check only after it applied the previous result, so on
+	// each entry Ready reflects every result sent so far. The first Prepare
+	// fails, so Ready stays false until the first Check result.
+	results := []bool{true, false, false, true, false, false, false, true}
+	want := []bool{false, true, true, true, true, true, true, false}
+	for index, result := range results {
+		<-backend.entered
+		if got := h.Ready(t.Context()); got != want[index] {
+			t.Fatalf("after %d checks ready=%v, want %v", index, got, want[index])
+		}
+		backend.checks <- result
 	}
 }

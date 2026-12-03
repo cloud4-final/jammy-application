@@ -15,7 +15,7 @@ WORKDIR /app
 COPY --from=manifests /manifests/ ./
 COPY libs/py ./libs/py
 COPY apps/archiver-py/src ./apps/archiver-py/src
-RUN if [ -f apps/instruction-api/pyproject.toml ] && [ -f apps/dispatcher/pyproject.toml ] && [ -f apps/portal-publisher/pyproject.toml ] && [ -f apps/ingest-py/pyproject.toml ] && [ -f apps/processor-py/pyproject.toml ] && [ -f apps/archiver-py/pyproject.toml ] && [ -f tests/e2e/pyproject.toml ]; then \
+RUN if [ -f apps/ingest-py/pyproject.toml ] && [ -f apps/processor-py/pyproject.toml ] && [ -f apps/archiver-py/pyproject.toml ] && [ -f tests/e2e/pyproject.toml ]; then \
       uv sync --locked --no-dev --no-editable --package archiver-py; \
     else \
       uv sync --frozen --no-dev --no-editable --package archiver-py; \

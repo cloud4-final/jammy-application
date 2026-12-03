@@ -89,7 +89,8 @@ migrations-check:
 			-v "$(CURDIR)/contracts/db/migrations:/migrations:ro" "$(MIGRATE_IMAGE)" \
 			-path /migrations -database 'postgres://postgres@postgres:5432/jammy?sslmode=disable' $$operation; \
 	done; \
-	docker exec -i "$$pg" psql -U postgres -d jammy < contracts/testdata/direct_db_cases.sql
+	docker exec -i "$$pg" psql -U postgres -d jammy < contracts/testdata/direct_db_cases.sql; \
+	docker exec -i "$$pg" psql -U postgres -d jammy < contracts/testdata/evt_relay_cases.sql
 
 openapi-check:
 	docker run --rm -v "$(CURDIR)/contracts/openapi:/specs:ro" -w /specs "$(REDOCLY_IMAGE)" \
@@ -176,14 +177,11 @@ py-test:
 	@set -eu; \
 	for entry in \
 		"jammy-common:libs/py" \
-		"instruction-api:apps/instruction-api" \
 		"operator-dashboard:apps/operator-dashboard" \
-		"dispatcher:apps/dispatcher" \
-		"portal-publisher:apps/portal-publisher" \
 		"ingest-py:apps/ingest-py" \
 		"processor-py:apps/processor-py" \
 		"archiver-py:apps/archiver-py" \
-		"dispatcher:deploy/compose/aws:scripts"; do \
+		"jammy-common:deploy/compose/aws:scripts"; do \
 		pkg=$${entry%%:*}; rest=$${entry#*:}; dir=$${rest%%:*}; \
 		paths="$$dir"; \
 		if [ "$$rest" != "$$dir" ]; then \

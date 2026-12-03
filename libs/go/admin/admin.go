@@ -29,7 +29,12 @@ func New(port int, checks map[string]func(context.Context) bool) *Server {
 	})
 	mux.HandleFunc("GET /readyz", server.readyz)
 	mux.Handle("GET /metrics", obs.MetricsHandler())
-	server.http = &http.Server{Addr: ":" + strconv.Itoa(port), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	server.http = &http.Server{Addr: ":" + strconv.Itoa(port), Handler: mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	return server
 }
 
@@ -70,10 +75,15 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		for name, check := range s.checks {
 			checks[name] = "fail"
 			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						slog.Error("readiness check panicked", "check", name, "panic", r)
+					}
+					done <- struct{}{}
+				}()
 				if check(ctx) && ctx.Err() == nil {
 					healthy <- name
 				}
-				done <- struct{}{}
 			}()
 		}
 	wait:

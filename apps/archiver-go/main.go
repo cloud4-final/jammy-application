@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq"
@@ -174,6 +176,34 @@ func load() (settings, error) {
 	return cfg, nil
 }
 
+// maxDeliver is fixed: after the tenth delivery a batch is dead-lettered.
+const maxDeliver = 10
+
+// s3ResponseHeaderTimeout bounds the wait for response headers after the
+// request body is sent, so a stalled S3 call fails instead of hanging a flush.
+const s3ResponseHeaderTimeout = 60 * time.Second
+
+// withResponseHeaderTimeout sets only the response header timeout. A
+// BuildableClient keeps its earlier transport options, such as the
+// AWS_CA_BUNDLE root CAs, and applies this one on a cloned transport.
+func withResponseHeaderTimeout(opts s3.Options, d time.Duration) s3.Options {
+	set := func(t *http.Transport) { t.ResponseHeaderTimeout = d }
+	switch c := opts.HTTPClient.(type) {
+	case *awshttp.BuildableClient:
+		opts.HTTPClient = c.WithTransportOptions(set)
+	case nil:
+		opts.HTTPClient = awshttp.NewBuildableClient().WithTransportOptions(set)
+	}
+	return opts
+}
+
+func consumerConfig(cfg settings, stream string) jetstream.ConsumerConfig {
+	return jetstream.ConsumerConfig{
+		Durable: cfg.consumer, AckPolicy: jetstream.AckExplicitPolicy, AckWait: cfg.ackWait,
+		FilterSubject: "jammy.raw." + stream, MaxDeliver: maxDeliver,
+	}
+}
+
 type streamStatus struct {
 	name    string
 	ready   atomic.Bool
@@ -184,12 +214,21 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup("archiver", cfg.Common); err != nil {
 		return err
 	}
+	// stopBy is the single shutdown deadline shared by every shutdown step.
+	// It is set when shutdown starts, or on first use if run fails early.
+	var stopBy time.Time
+	shutdownContext := func() (context.Context, context.CancelFunc) {
+		if stopBy.IsZero() {
+			stopBy = time.Now().Add(cfg.ShutdownTimeout - time.Second)
+		}
+		return context.WithDeadline(context.Background(), stopBy)
+	}
 	meter, stop, err := obs.Setup("archiver", cfg.Common)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		shutdown, cancel := shutdownContext()
 		defer cancel()
 		_ = stop(shutdown)
 	}()
@@ -202,6 +241,7 @@ func (cfg settings) run(ctx context.Context) error {
 	}
 	opts := client.Options()
 	opts.Retryer = aws.NopRetryer{}
+	opts = withResponseHeaderTimeout(opts, s3ResponseHeaderTimeout)
 	client = s3.New(opts)
 	objects := pq.S3{Client: client, Bucket: cfg.bucket, Limit: cfg.uploadBPS}
 	if cfg.uploadBPS > 0 {
@@ -240,7 +280,7 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	defer func() {
-		shutdown, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+		shutdown, cancel := shutdownContext()
 		defer cancel()
 		_ = probe.Shutdown(shutdown)
 	}()
@@ -248,7 +288,8 @@ func (cfg settings) run(ctx context.Context) error {
 	bytes, e2 := meter.Int64Counter("jammy_archiver_upload_bytes")
 	duration, e3 := meter.Float64Histogram("jammy_archiver_upload_duration", metric.WithUnit("s"))
 	unacked, e4 := meter.Int64ObservableGauge("jammy_archiver_unacked_messages")
-	if err := errors.Join(e1, e2, e3, e4); err != nil {
+	sealConflicts, e5 := meter.Int64Counter("jammy_archiver_seal_conflicts")
+	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
 		return err
 	}
 	registration, err := meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
@@ -299,19 +340,19 @@ func (cfg settings) run(ctx context.Context) error {
 		archiver := sourcejs.Archiver{
 			Archive: archive, Lateness: cfg.lateness, KeyPrefix: cfg.s3Prefix,
 			Poison: func(ctx context.Context) { recordFile(ctx, "poison") },
+			SealConflict: func(ctx context.Context, owner string) {
+				sealConflicts.Add(ctx, 1, metric.WithAttributes(attribute.String("ingest", owner)))
+			},
 		}
 		for i, stream := range cfg.streams {
 			workers.Go(func() {
 				status := &streams[i]
 				for ctx.Err() == nil {
 					if nc.IsConnected() {
-						consumer, err := js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{
-							Durable: cfg.consumer, AckPolicy: jetstream.AckExplicitPolicy, AckWait: cfg.ackWait,
-							FilterSubject: "jammy.raw." + stream,
-						})
+						consumer, err := js.CreateOrUpdateConsumer(ctx, stream, consumerConfig(cfg, stream))
 						if err == nil {
 							status.ready.Store(true)
-							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), func(work context.Context, messages []jetstream.Msg) error {
+							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), maxDeliver, func(work context.Context, messages []jetstream.Msg) error {
 								parent, links := sourcejs.FlushTraceContext(work, messages)
 								work, span := tracer.Start(parent, "archive.flush", trace.WithSpanKind(trace.SpanKindConsumer), trace.WithLinks(links...))
 								defer span.End()
@@ -322,7 +363,7 @@ func (cfg settings) run(ctx context.Context) error {
 									slog.WarnContext(work, "JetStream archive flush failed", "error", err)
 								}
 								return err
-							}, func(n int) { status.unacked.Store(int64(n)) })
+							}, func(n int) { status.unacked.Store(int64(n)) }, func(ctx context.Context) { recordFile(ctx, "dead_letter") })
 						}
 						if err != nil && ctx.Err() == nil {
 							slog.WarnContext(ctx, "JetStream archive consumer unavailable", "stream", stream, "error", err)
@@ -335,6 +376,7 @@ func (cfg settings) run(ctx context.Context) error {
 		}
 	}
 	<-ctx.Done()
+	stopBy = time.Now().Add(cfg.ShutdownTimeout - time.Second)
 	probe.SetDraining()
 	workers.Wait()
 	return nil

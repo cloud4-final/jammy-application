@@ -79,15 +79,17 @@ def test_service_discovery_and_publish_matrix(tmp_path: Path) -> None:
             "apps/processor-py/Dockerfile",
             "apps/archiver-go/Dockerfile",
             "apps/archiver-py/Dockerfile",
+            "apps/evt-relay/Dockerfile",
             "apps/migrate/Dockerfile",
             "tools/plantsim/Dockerfile",
         ]
     )
-    assert len(full_services) == 12
+    assert len(full_services) == 13
     assert {
         "service": "operator-dashboard",
         "dockerfile": "apps/operator-dashboard/Dockerfile",
     } in full_services
+    assert {"service": "evt-relay", "dockerfile": "apps/evt-relay/Dockerfile"} in full_services
 
     assert workflow.count("include: ${{ fromJSON(needs.changes.outputs.services) }}") == 2
     publish_section = workflow.split("\n  publish:", 1)[1]
@@ -153,10 +155,7 @@ def test_smoke_test_matches_ingest_go_and_all_config_errors() -> None:
 
 def test_python_dockerfiles_use_conditional_manifests_pattern() -> None:
     for pkg in (
-        "instruction-api",
         "operator-dashboard",
-        "dispatcher",
-        "portal-publisher",
         "ingest-py",
         "processor-py",
         "archiver-py",
@@ -167,5 +166,41 @@ def test_python_dockerfiles_use_conditional_manifests_pattern() -> None:
         assert f"uv sync --locked --no-dev --no-editable --package {pkg}" in text, pkg
         assert f"uv sync --frozen --no-dev --no-editable --package {pkg}" in text, pkg
         assert "COPY tests/e2e/" not in text, pkg
-    dispatcher_df = (REPO_ROOT / "apps" / "dispatcher" / "Dockerfile").read_text(encoding="utf-8")
-    assert "apps/instruction-api/src" not in dispatcher_df
+        for control in ("instruction-api", "dispatcher", "portal-publisher"):
+            assert f"apps/{control}/pyproject.toml" not in text, pkg
+
+
+def test_control_dockerfiles_build_go_binaries() -> None:
+    for pkg in ("instruction-api", "dispatcher", "portal-publisher", "evt-relay"):
+        text = (REPO_ROOT / "apps" / pkg / "Dockerfile").read_text(encoding="utf-8")
+        assert f"go build -trimpath -o /out/{pkg} ./apps/{pkg}" in text, pkg
+        assert "FROM gcr.io/distroless/static-debian13:nonroot" in text, pkg
+        assert "USER 65532:65532" in text, pkg
+        assert "COPY libs/go/" in text, pkg
+        assert "uv sync" not in text, pkg
+
+
+def test_paths_filter_lists_every_discovered_service() -> None:
+    script = _extract_step_script("Discover service Dockerfiles")
+    discovered = re.findall(r"^\s+([\w-]+):\S+/Dockerfile(?: \\|; do)$", script, re.MULTILINE)
+    assert {"operator-dashboard", "evt-relay", "plantsim"} <= set(discovered)
+    workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+    filters = set(re.findall(r"^            ([\w-]+): '\S+/\*\*'$", workflow, re.MULTILINE))
+    missing = [service for service in discovered if service not in filters]
+    assert missing == []
+
+
+def test_python_matrix_excludes_control_services() -> None:
+    workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
+    py_section = workflow.split("\n  py:", 1)[1].split("\n  go:", 1)[0]
+    packages = re.findall(r"\{package: ([\w-]+), dir: ([\w/-]+)", py_section)
+    assert packages == [
+        ("jammy-common", "libs/py"),
+        ("operator-dashboard", "apps/operator-dashboard"),
+        ("ingest-py", "apps/ingest-py"),
+        ("processor-py", "apps/processor-py"),
+        ("archiver-py", "apps/archiver-py"),
+        ("jammy-common", "deploy/compose/aws"),
+    ]
+    for pkg in ("instruction-api", "dispatcher", "portal-publisher"):
+        assert f"apps/{pkg} " not in py_section, pkg

@@ -1,0 +1,24 @@
+{
+  "schema": "jammy.evt.v1",
+  "site": "a",
+  "class": "status",
+  "table": "summary_1m",
+  "op": "upsert",
+  "key": {
+    "profile": "solar",
+    "routing_key": "site-a.solar.asset-007",
+    "minute": "2026-12-03T07:14:00.000000Z"
+  },
+  "src_xid": "184472",
+  "db_epoch": "7442191866023114771",
+  "captured_at": "2026-12-03T07:15:30.012655Z",
+  "row": {
+    "profile": "solar",
+    "routing_key": "site-a.solar.asset-007",
+    "minute": "2026-12-03T07:14:00.000000Z",
+    "count": 60,
+    "sum": 742.5,
+    "min": 11.25,
+    "max": 13.75
+  }
+}

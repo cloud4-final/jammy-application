@@ -39,6 +39,18 @@ func TestReadyzTimesOut(t *testing.T) {
 	}
 }
 
+func TestReadyzSurvivesPanickingCheck(t *testing.T) {
+	server := New(9090, map[string]func(context.Context) bool{
+		"boom": func(context.Context) bool { panic("check failed") },
+		"fast": func(context.Context) bool { return true },
+	})
+	start := time.Now()
+	checkReady(t, server, 503, `{"status":"fail","checks":{"boom":"fail","fast":"ok"}}`)
+	if elapsed := time.Since(start); elapsed >= 1500*time.Millisecond {
+		t.Fatalf("readiness took %v", elapsed)
+	}
+}
+
 func checkReady(t *testing.T, server http.Handler, code int, body string) {
 	t.Helper()
 	response := httptest.NewRecorder()

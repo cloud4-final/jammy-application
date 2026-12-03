@@ -17,7 +17,7 @@ WORKDIR /workspace
 COPY --from=manifests /manifests/ ./
 COPY libs/py/jammy_common/ libs/py/jammy_common/
 COPY apps/operator-dashboard/src/ apps/operator-dashboard/src/
-RUN if [ -f apps/operator-dashboard/pyproject.toml ] && [ -f apps/instruction-api/pyproject.toml ] && [ -f apps/dispatcher/pyproject.toml ] && [ -f apps/portal-publisher/pyproject.toml ] && [ -f apps/ingest-py/pyproject.toml ] && [ -f apps/processor-py/pyproject.toml ] && [ -f apps/archiver-py/pyproject.toml ] && [ -f tests/e2e/pyproject.toml ]; then \
+RUN if [ -f apps/operator-dashboard/pyproject.toml ] && [ -f apps/ingest-py/pyproject.toml ] && [ -f apps/processor-py/pyproject.toml ] && [ -f apps/archiver-py/pyproject.toml ] && [ -f tests/e2e/pyproject.toml ]; then \
       uv sync --locked --no-dev --no-editable --package operator-dashboard; \
     else \
       uv sync --frozen --no-dev --no-editable --package operator-dashboard; \

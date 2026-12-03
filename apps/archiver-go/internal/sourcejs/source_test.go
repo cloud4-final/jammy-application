@@ -59,14 +59,14 @@ func TestRunFlushesAtByteOrTimeThreshold(t *testing.T) {
 			consumer := &fixtureConsumer{message: fixtureMessage{body: []byte("abc")}}
 			started := time.Now()
 			flushed := false
-			err := Run(ctx, consumer, test.limit, test.interval, time.Second, 0, func(_ context.Context, messages []jetstream.Msg) error {
+			err := Run(ctx, consumer, test.limit, test.interval, time.Second, 0, 10, func(_ context.Context, messages []jetstream.Msg) error {
 				if len(messages) != 1 || time.Since(started) < test.minimum {
 					t.Fatalf("unexpected flush of %d messages", len(messages))
 				}
 				flushed = true
 				cancel()
 				return nil
-			}, func(int) {})
+			}, func(int) {}, nil)
 			if err != nil || !flushed {
 				t.Fatalf("flush=%v error=%v", flushed, err)
 			}
@@ -83,7 +83,7 @@ func TestRunRetriesFailedFlushBeforeFetching(t *testing.T) {
 	consumer := &fixtureConsumer{message: fixtureMessage{body: []byte("abc")}}
 	var failures int
 	var first time.Time
-	err := Run(ctx, consumer, 3, time.Hour, time.Second, 0, func(_ context.Context, messages []jetstream.Msg) error {
+	err := Run(ctx, consumer, 3, time.Hour, time.Second, 0, 10, func(_ context.Context, messages []jetstream.Msg) error {
 		if len(messages) != 1 || consumer.requests != 1 {
 			t.Fatalf("retry lost the original batch or fetched more")
 		}
@@ -97,7 +97,7 @@ func TestRunRetriesFailedFlushBeforeFetching(t *testing.T) {
 		}
 		cancel()
 		return nil
-	}, func(int) {})
+	}, func(int) {}, nil)
 	if err != nil || ctx.Err() != context.Canceled {
 		t.Fatalf("unexpected retry result: %v, %v", err, ctx.Err())
 	}
@@ -201,7 +201,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		defer cancel()
 		consumer := &fixtureConsumer{message: fixtureMessage{body: []byte("abc")}}
 		budget := 50 * time.Millisecond
-		err := Run(ctx, consumer, 1, time.Hour, time.Second, budget, func(work context.Context, _ []jetstream.Msg) error {
+		err := Run(ctx, consumer, 1, time.Hour, time.Second, budget, 10, func(work context.Context, _ []jetstream.Msg) error {
 			cancel()
 			select {
 			case <-work.Done():
@@ -209,7 +209,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 			case <-time.After(time.Second):
 				return errors.New("flush context remained active after shutdown budget")
 			}
-		}, func(int) {})
+		}, func(int) {}, nil)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("flush returned %v, want shutdown deadline error", err)
 		}
@@ -221,7 +221,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
 		attempts := 0
 		started := time.Now()
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 3*time.Second, func(_ context.Context, messages []jetstream.Msg) error {
+		err := Run(ctx, consumer, 64, time.Hour, time.Second, 3*time.Second, 10, func(_ context.Context, messages []jetstream.Msg) error {
 			attempts++
 			if len(messages) != 1 {
 				t.Fatalf("got %d messages, want 1", len(messages))
@@ -230,7 +230,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 				return errors.New("transient s3 error")
 			}
 			return nil
-		}, func(int) {})
+		}, func(int) {}, nil)
 		if err != nil {
 			t.Fatalf("expected shutdown retry to succeed, got %v", err)
 		}
@@ -245,10 +245,10 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
 		attempts := 0
 		wantErr := errors.New("persistent s3 error")
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 200*time.Millisecond, func(_ context.Context, _ []jetstream.Msg) error {
+		err := Run(ctx, consumer, 64, time.Hour, time.Second, 200*time.Millisecond, 10, func(_ context.Context, _ []jetstream.Msg) error {
 			attempts++
 			return wantErr
-		}, func(int) {})
+		}, func(int) {}, nil)
 		if !errors.Is(err, wantErr) || attempts != 1 {
 			t.Fatalf("got err=%v attempts=%d, want %v with 1 attempt", err, attempts, wantErr)
 		}
@@ -260,26 +260,12 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
 		attempts := 0
 		wantErr := errors.New("transient error")
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 0, func(_ context.Context, _ []jetstream.Msg) error {
+		err := Run(ctx, consumer, 64, time.Hour, time.Second, 0, 10, func(_ context.Context, _ []jetstream.Msg) error {
 			attempts++
 			return wantErr
-		}, func(int) {})
+		}, func(int) {}, nil)
 		if !errors.Is(err, wantErr) || attempts != 1 {
 			t.Fatalf("got err=%v attempts=%d, want %v with 1 attempt", err, attempts, wantErr)
-		}
-	})
-
-	t.Run("batch id mismatch is not retried on shutdown", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(t.Context())
-		defer cancel()
-		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
-		attempts := 0
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 3*time.Second, func(_ context.Context, _ []jetstream.Msg) error {
-			attempts++
-			return errBatchID
-		}, func(int) {})
-		if !errors.Is(err, errBatchID) || attempts != 1 {
-			t.Fatalf("got err=%v attempts=%d, want errBatchID with 1 attempt", err, attempts)
 		}
 	})
 }

@@ -21,7 +21,7 @@ const cursorQuery = `
 func Poll(ctx context.Context, store *state.Store, limit int) (int, time.Time, error) {
 	var events []aggregate.Event
 	var receivedAt time.Time
-	err := store.Write(ctx, func(tx pgx.Tx) error {
+	err := store.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO jammy.consumer_cursor (consumer, last_xid, last_event_id)
 			VALUES ($1, '0', '') ON CONFLICT DO NOTHING`, store.Consumer)
 		if err != nil {

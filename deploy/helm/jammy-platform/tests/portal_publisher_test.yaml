@@ -1,0 +1,27 @@
+suite: portal-publisher rollout
+templates:
+  - deployment-app.yaml
+values:
+  - ../values-split.yaml
+  - site-values.yaml
+tests:
+  - it: split_portal_publisher_uses_recreate
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: portal-publisher
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - notExists:
+          path: spec.strategy.rollingUpdate
+  - it: mvp_portal_publisher_uses_recreate
+    values:
+      - ../values-mvp.yaml
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: portal-publisher
+    asserts:
+      - equal:
+          path: spec.strategy.type
+          value: Recreate

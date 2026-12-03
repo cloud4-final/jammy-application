@@ -3,6 +3,9 @@ package sourcejs
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -12,12 +15,19 @@ const (
 	fetchWait = time.Second
 	idleWait  = 200 * time.Millisecond
 	RetryWait = time.Second
+	// flushAttempts bounds in-process retries before the batch is returned to
+	// JetStream, so each further attempt counts against MaxDeliver.
+	flushAttempts = 3
+	nakBaseDelay  = 5 * time.Second
+	nakMaxDelay   = 60 * time.Second
 )
 
 // Run owns a stream's pull and flush cycle. A failed flush keeps its original
-// batch so a retry uses the same sequence bounds and object keys.
+// batch so an in-process retry uses the same sequence bounds and object keys.
+// After flushAttempts failures the batch is NAKed with backoff, or terminated
+// on its last delivery (maxDeliver) and reported through deadLetter.
 func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, interval, ackWait, drainTimeout time.Duration,
-	flush func(context.Context, []jetstream.Msg) error, unacked func(int)) error {
+	maxDeliver int, flush func(context.Context, []jetstream.Msg) error, unacked func(int), deadLetter func(context.Context)) error {
 	var pending []jetstream.Msg
 	positions := make(map[uint64]int)
 	var size int64
@@ -37,24 +47,38 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 		if len(pending) == 0 {
 			return nil
 		}
-		progressCtx, finish := context.WithCancel(drain)
+		progressCtx, cancelProgress := context.WithCancel(drain)
+		var progress sync.WaitGroup
+		messages := pending
+		progress.Go(func() { keepAckDeadline(progressCtx, messages, ackWait) })
+		finish := func() {
+			cancelProgress()
+			progress.Wait()
+		}
 		defer finish()
-		go keepAckDeadline(progressCtx, pending, ackWait)
-		for {
+		reset := func() {
+			pending = nil
+			clear(positions)
+			size = 0
+			deadline = time.Time{}
+			unacked(0)
+		}
+		for attempt := 1; ; attempt++ {
 			err := flush(drain, pending)
 			if err == nil {
-				pending = nil
-				clear(positions)
-				size = 0
-				deadline = time.Time{}
-				unacked(0)
+				reset()
 				return nil
 			}
-			if errors.Is(err, errBatchID) {
-				return err
-			}
-			if ctx.Err() == nil && pause(ctx, RetryWait) {
-				continue
+			if ctx.Err() == nil {
+				if attempt >= flushAttempts {
+					finish()
+					settle(ctx, pending, maxDeliver, err, deadLetter)
+					reset()
+					return nil
+				}
+				if pause(ctx, time.Duration(attempt)*RetryWait) {
+					continue
+				}
 			}
 			if drainTimeout <= 0 || !pause(drain, RetryWait) {
 				return err
@@ -112,6 +136,43 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 		}
 	}
 	return write()
+}
+
+// settle hands a batch that failed every in-process attempt back to
+// JetStream: NAK with backoff, or terminate it on its last delivery.
+func settle(ctx context.Context, messages []jetstream.Msg, maxDeliver int, cause error, deadLetter func(context.Context)) {
+	for _, message := range messages {
+		var delivered uint64 = 1
+		var stream string
+		var sequence uint64
+		if meta, err := message.Metadata(); err == nil {
+			delivered, stream, sequence = meta.NumDelivered, meta.Stream, meta.Sequence.Stream
+		}
+		if maxDeliver > 0 && delivered >= uint64(maxDeliver) {
+			if err := message.TermWithReason("max_deliver"); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
+				slog.WarnContext(ctx, "JetStream archive terminate failed", "stream", stream, "stream_seq", sequence, "error", err)
+			}
+			if deadLetter != nil {
+				deadLetter(ctx)
+			}
+			slog.ErrorContext(ctx, "JetStream archive message dead-lettered after last delivery",
+				"stream", stream, "stream_seq", sequence, "num_delivered", delivered,
+				"batch_id", message.Headers().Get("Nats-Msg-Id"), "error", cause)
+			continue
+		}
+		if err := message.NakWithDelay(archiveNakDelay(delivered)); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
+			slog.WarnContext(ctx, "JetStream archive nak failed", "stream", stream, "stream_seq", sequence, "error", err)
+		}
+	}
+}
+
+// archiveNakDelay is 5s * 2^(n-1), capped at 60s, with +/-20% jitter.
+func archiveNakDelay(delivered uint64) time.Duration {
+	delay := nakMaxDelay
+	if delivered < 5 {
+		delay = min(nakMaxDelay, nakBaseDelay<<(max(delivered, 1)-1))
+	}
+	return time.Duration(float64(delay) * (0.8 + 0.4*rand.Float64()))
 }
 
 func keepAckDeadline(ctx context.Context, messages []jetstream.Msg, ackWait time.Duration) {

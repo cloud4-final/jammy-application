@@ -16,6 +16,10 @@ exclude = [
     "libs/go",
     "apps/*-go",
     "apps/migrate",
+    "apps/instruction-api",
+    "apps/dispatcher",
+    "apps/portal-publisher",
+    "apps/evt-relay",
 ]
 
 [dependency-groups]
