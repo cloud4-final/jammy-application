@@ -146,7 +146,7 @@ func TestRankedDispatchUsesRankAndRecordsInScopeExclusions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fmt.Sprint(got) != tc.exclusions && !(tc.exclusions == "[]" && len(got) == 0) {
+			if fmt.Sprint(got) != tc.exclusions && (tc.exclusions != "[]" || len(got) != 0) {
 				t.Fatalf("exclusions %v", got)
 			}
 		})
