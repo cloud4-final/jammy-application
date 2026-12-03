@@ -182,10 +182,10 @@ def test_control_dockerfiles_build_go_binaries() -> None:
 
 def test_paths_filter_lists_every_discovered_service() -> None:
     script = _extract_step_script("Discover service Dockerfiles")
-    discovered = re.findall(r"^\s+([\w-]+):\S+/Dockerfile(?: \\|; do)$", script, re.M)
+    discovered = re.findall(r"^\s+([\w-]+):\S+/Dockerfile(?: \\|; do)$", script, re.MULTILINE)
     assert {"operator-dashboard", "evt-relay", "plantsim"} <= set(discovered)
     workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
-    filters = set(re.findall(r"^            ([\w-]+): '\S+/\*\*'$", workflow, re.M))
+    filters = set(re.findall(r"^            ([\w-]+): '\S+/\*\*'$", workflow, re.MULTILINE))
     missing = [service for service in discovered if service not in filters]
     assert missing == []
 
