@@ -68,7 +68,6 @@ jobs:
               - 'tools/**'
               - 'contracts/**'
               - 'deploy/**'
-              - 'observability/**'
               - 'loadtest/**'
               - 'tests/e2e/**'
               - 'scripts/**'
@@ -137,11 +136,6 @@ jobs:
         run: |
           if [[ -f scripts/tests/test_image_tag.sh ]]; then
             scripts/tests/test_image_tag.sh
-          fi
-      - name: Check dashboards and Alloy configuration
-        run: |
-          if [[ -f observability/dashboards/check.sh ]]; then
-            bash observability/dashboards/check.sh
           fi
 
   py:
@@ -264,8 +258,20 @@ jobs:
           cd "$RUNNER_TEMP"
           base=https://github.com/helm-unittest/helm-unittest/releases/download/v1.1.2
           archive=helm-unittest-linux-amd64-1.1.2.tgz
-          curl --fail --silent --show-error --location --remote-name "$base/$archive"
-          curl --fail --silent --show-error --location --remote-name "$base/helm-unittest-checksum.sha"
+          curl_args=(
+            --fail
+            --silent
+            --show-error
+            --location
+            --retry 5
+            --retry-all-errors
+            --retry-delay 5
+            --retry-max-time 60
+            --max-time 30
+            --remote-name
+          )
+          curl "${curl_args[@]}" "$base/$archive"
+          curl "${curl_args[@]}" "$base/helm-unittest-checksum.sha"
           awk -v archive="$archive" '$2 == "*./_dist/" archive {print $1 "  " archive}' \
             helm-unittest-checksum.sha | sha256sum --check -
           export HELM_PLUGINS="$RUNNER_TEMP/helm-plugins"

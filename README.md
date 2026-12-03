@@ -6,7 +6,7 @@ JAMMY의 데이터 수집, 처리, 보관과 제어 서비스를 담은 저장�
 | --- | --- |
 | `apps/`, `libs/`, `tools/` | 애플리케이션, 공통 라이브러리, 개발 도구 |
 | `contracts/` | 환경 변수, API, DB, 메트릭 및 데이터 계약 |
-| `deploy/`, `observability/` | Helm·Compose 구성과 Alloy·대시보드 |
+| `deploy/` | Helm·Compose 구성 |
 | `loadtest/`, `tests/` | 부하 및 E2E 테스트 |
 | `docs/backend/`, `docs/design/`, `docs/measurements/` | 운영 가이드, 설계, 측정 결과 |
 
