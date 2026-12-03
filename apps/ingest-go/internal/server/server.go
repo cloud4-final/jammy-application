@@ -107,21 +107,48 @@ func (i *Intake) Ready(context.Context) bool {
 	return i.ready.Load() && !i.draining.Load()
 }
 
+// checkFailureLimit is the number of consecutive failed checks that marks
+// the intake unready. A single slow or failed check does not reject batches.
+const checkFailureLimit = 3
+
 func (i *Intake) Maintain(ctx context.Context, sink Backend) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	var refresh time.Time
+	var (
+		refresh  time.Time
+		prepared bool
+		failures int
+		lastErr  string
+	)
 	for ctx.Err() == nil {
-		check, cancel := context.WithTimeout(ctx, time.Second)
-		ready := true
+		healthy := true
 		if !time.Now().Before(refresh) {
-			ready = sink.Prepare(check) == nil
-			if ready {
+			prepare, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := sink.Prepare(prepare)
+			cancel()
+			if err == nil {
+				prepared, lastErr = true, ""
 				refresh = time.Now().Add(10 * time.Minute)
+			} else {
+				healthy = false
+				refresh = time.Time{}
+				if err.Error() != lastErr && ctx.Err() == nil {
+					lastErr = err.Error()
+					slog.Warn("Storage prepare failed", "error", err)
+				}
 			}
 		}
-		ready = ready && sink.Check(check)
-		cancel()
+		if healthy {
+			check, cancel := context.WithTimeout(ctx, 2*time.Second)
+			healthy = sink.Check(check)
+			cancel()
+		}
+		if healthy {
+			failures = 0
+		} else {
+			failures++
+		}
+		ready := prepared && failures < checkFailureLimit
 		if !ready {
 			refresh = time.Time{}
 			if i.ready.Load() {
@@ -208,13 +235,15 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	result := gate.Validate(batch, received, i.config.Gate)
 
 	start := time.Now()
-	duplicate, err := i.sink.Store(ctx, Batch{
+	storeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	duplicate, err := i.sink.Store(storeCtx, Batch{
 		Envelope: batch, Wire: wire, Media: media, Encoding: encoding, IngestID: i.config.Instance,
 		ReceivedAt: received, Result: result,
 	})
 	i.storage.Record(ctx, time.Since(start).Seconds())
 	if err != nil {
-		slog.WarnContext(ctx, "Batch storage failed", "error", err)
+		slog.WarnContext(ctx, "Batch storage failed", "batch_id", batch.BatchId, "error", err)
 		return unavailable(w)
 	}
 

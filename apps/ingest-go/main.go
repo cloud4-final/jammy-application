@@ -23,6 +23,7 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/natsx"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/metric"
 )
 
 type settings struct {
@@ -33,6 +34,8 @@ type settings struct {
 	maxBytes        int64
 	quarantineAge   time.Duration
 	quarantineBytes int64
+	replicas        int
+	quarantineReps  int
 	fence           *leasefence.Fence
 }
 
@@ -90,6 +93,12 @@ func load() (settings, error) {
 		return settings{}, errors.New("invalid INGEST_MAX_INFLIGHT")
 	}
 	cfg.intake.Inflight = int(inflight)
+	if cfg.replicas, err = replicas("JS_REPLICAS", "1"); err != nil {
+		return settings{}, err
+	}
+	if cfg.quarantineReps, err = replicas("QUARANTINE_REPLICAS", strconv.Itoa(cfg.replicas)); err != nil {
+		return settings{}, err
+	}
 	if common.PipelineMode == "jetstream" {
 		natsURL, err := config.Lookup("NATS_URL", "")
 		if err != nil {
@@ -120,7 +129,20 @@ func load() (settings, error) {
 	return cfg, nil
 }
 
-func (cfg settings) backend(ctx context.Context) (server.Backend, func(), error) {
+// replicas reads a JetStream replica count. Only jetstream mode uses it.
+func replicas(name, fallback string) (int, error) {
+	value, err := config.Lookup(name, fallback)
+	if err != nil {
+		return 0, err
+	}
+	count, err := strconv.Atoi(value)
+	if err != nil || count < 1 || count > 5 {
+		return 0, fmt.Errorf("invalid %s", name)
+	}
+	return count, nil
+}
+
+func (cfg settings) backend(ctx context.Context, meter metric.Meter) (server.Backend, func(), error) {
 	if cfg.PipelineMode == "direct-db" {
 		pool, err := dbx.Open(ctx)
 		if err != nil {
@@ -132,12 +154,18 @@ func (cfg settings) backend(ctx context.Context) (server.Backend, func(), error)
 	if err != nil {
 		return nil, nil, err
 	}
-	js, err := jetstream.New(nc)
+	js, err := jetstream.New(nc, jetstream.WithPublishAsyncMaxPending(4096))
 	if err != nil {
 		nc.Close()
 		return nil, nil, err
 	}
-	return sinkjs.New(js, nc.IsConnected, cfg.stream, cfg.maxAge, cfg.maxBytes, cfg.quarantineAge, cfg.quarantineBytes), nc.Close, nil
+	sink, err := sinkjs.New(js, nc.IsConnected, cfg.stream, cfg.maxAge, cfg.maxBytes,
+		cfg.quarantineAge, cfg.quarantineBytes, cfg.replicas, cfg.quarantineReps, meter)
+	if err != nil {
+		nc.Close()
+		return nil, nil, err
+	}
+	return sink, nc.Close, nil
 }
 
 func (cfg settings) run(ctx context.Context) error {
@@ -153,7 +181,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup("ingest", cfg.Common); err != nil {
 		return err
 	}
-	sink, closeSink, err := cfg.backend(ctx)
+	sink, closeSink, err := cfg.backend(ctx, meter)
 	if err != nil {
 		return err
 	}
@@ -176,7 +204,10 @@ func (cfg settings) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	// No WriteTimeout: it would cut responses while storage is pending. Storage has its own deadline.
+	httpServer := &http.Server{
+		Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 120 * time.Second,
+	}
 	finished := make(chan error, 1)
 	go func() { finished <- httpServer.Serve(listener) }()
 	maintenance, cancelMaintenance := context.WithCancel(ctx)
