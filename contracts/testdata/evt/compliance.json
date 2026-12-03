@@ -1,0 +1,22 @@
+{
+  "schema": "jammy.evt.v1",
+  "site": "a",
+  "class": "instruction",
+  "table": "compliance",
+  "op": "upsert",
+  "key": {
+    "instruction_id": "I-20261203-0001",
+    "asset_id": "asset-007"
+  },
+  "src_xid": "184533",
+  "db_epoch": "7442191866023114771",
+  "captured_at": "2026-12-03T08:21:04.003918Z",
+  "row": {
+    "instruction_id": "I-20261203-0001",
+    "asset_id": "asset-007",
+    "expected_kw": "12.500",
+    "observed_reduction_kw": "11.875",
+    "verdict": "met",
+    "checked_at": "2026-12-03T08:21:02.774501Z"
+  }
+}

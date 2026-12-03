@@ -1,0 +1,20 @@
+{
+  "schema": "jammy.evt.v1",
+  "site": "a",
+  "class": "sequence",
+  "table": "site_lease_state",
+  "op": "upsert",
+  "key": {
+    "site_id": "site-a"
+  },
+  "src_xid": "184470",
+  "db_epoch": "7442191866023114771",
+  "captured_at": "2026-12-03T07:15:04.250877Z",
+  "row": {
+    "site_id": "site-a",
+    "holder": true,
+    "epoch": 12,
+    "fenced": false,
+    "renewed_at": "2026-12-03T07:15:03.998412Z"
+  }
+}

@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS jammy.processed_batches_consumer_processed_at_idx;

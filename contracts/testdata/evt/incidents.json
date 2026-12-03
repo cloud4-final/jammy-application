@@ -1,0 +1,26 @@
+{
+  "schema": "jammy.evt.v1",
+  "site": "a",
+  "class": "status",
+  "table": "incidents",
+  "op": "upsert",
+  "key": {
+    "id": 42
+  },
+  "src_xid": "184475",
+  "db_epoch": "7442191866023114771",
+  "captured_at": "2026-12-03T07:15:30.013084Z",
+  "row": {
+    "id": 42,
+    "routing_key": "site-a.solar.asset-007",
+    "profile": "solar",
+    "kind": "drop",
+    "window_start": "2026-12-03T07:09:00.000000Z",
+    "window_end": "2026-12-03T07:14:00.000000Z",
+    "details": {
+      "ratio": 0.5,
+      "last_mean": 4.1,
+      "window_mean": 9.925
+    }
+  }
+}

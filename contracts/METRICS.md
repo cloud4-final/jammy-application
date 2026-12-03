@@ -20,14 +20,16 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Ingest | `jammy_ingest_store_duration_seconds` | — |
 | Ingest | `jammy_ingest_inflight_requests` | — |
 | Ingest | `jammy_ingest_inflight_limit` | — |
-| Processor | `jammy_processor_batches_total` | `result` (`ok`, `duplicate`, `error`, `poison`, `fenced` for processing attempts blocked by the writer fence) |
+| Ingest | `jammy_ingest_quarantine_failures_total` | `reason` (gate reason code of rejected events whose quarantine publish failed) |
+| Processor | `jammy_processor_batches_total` | `result` (`ok`, `duplicate`, `error`, `poison`, `fenced` for processing attempts blocked by the writer fence, `dead_letter` for messages terminated on their last delivery after a failed commit) |
 | Processor | `jammy_processor_commit_duration_seconds` | — |
 | Processor | `jammy_processor_consumer_pending` | — |
 | Processor | `jammy_processor_lag_seconds` | — |
-| Archiver | `jammy_archiver_files_total` | `result` (`ok` for files, `poison` for terminated messages) |
+| Archiver | `jammy_archiver_files_total` | `result` (`ok` for files, `poison` for terminated messages, `dead_letter` for messages terminated on their last delivery after failed flushes) |
 | Archiver | `jammy_archiver_upload_bytes_total` | — |
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
+| Archiver | `jammy_archiver_seal_conflicts_total` | — |
 | Instruction API | `jammy_instruction_requests_total` | `result` (`accepted`, `existing`, `conflict`, `unauthorized`, `invalid`, `not_found`, `error`) |
 | Dispatcher | `jammy_dispatcher_is_leader` | — |
 | Dispatcher | `jammy_dispatcher_lease_active` | — |

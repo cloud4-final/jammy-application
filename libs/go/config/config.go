@@ -33,6 +33,24 @@ func Lookup(name, fallback string) (string, error) {
 	return fallback, nil
 }
 
+// Env panics on unreadable configuration. Use Lookup to handle errors.
+func Env(name, def string) string {
+	value, err := Lookup(name, def)
+	if err != nil {
+		panic(err)
+	}
+	return value
+}
+
+// MustEnv requires a nonempty value.
+func MustEnv(name string) string {
+	value := Env(name, "")
+	if value == "" {
+		panic(name + " is required")
+	}
+	return value
+}
+
 func LoadCommon() (Common, error) {
 	var cfg Common
 	hostname, err := os.Hostname()
