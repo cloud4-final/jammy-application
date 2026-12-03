@@ -18,7 +18,7 @@ PY_PROTO_DIR := libs/py/jammy_common/pb
 E2E_PROTO_DIR := tests/e2e/pb
 
 .PHONY: proto contracts-check proto-lint proto-breaking proto-check migrations-check openapi-check
-.PHONY: py-test go-test up-mvp up-split up-obs down seed e2e helm-test
+.PHONY: py-test go-test up-mvp up-split down seed e2e helm-test
 
 proto:
 	$(BUF) generate --output "$(PROTO_OUT)"
@@ -155,9 +155,6 @@ up-mvp up-split:
 		$(COMPOSE_LOCAL) --profile "$(profile)" up --detach $(apps); \
 		python3 tests/e2e/wait_ready.py "$(profile)"; \
 	fi
-
-up-obs:
-	$(COMPOSE_LOCAL) --profile obs up --detach grafana victoriametrics alloy loki tempo
 
 down:
 	$(COMPOSE_LOCAL) --profile '*' down
