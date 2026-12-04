@@ -826,6 +826,124 @@ func TestSameIDDiffBody409(t *testing.T) {
 	assertProblem(t, send(h, append(slices.Clone(data), '\n'), opts{}), 409, "conflict")
 }
 
+// keyedRequest sends a POST signed with the HMAC key ID keyID and the given Idempotency-Key.
+func keyedRequest(h http.Handler, keyID string, data []byte, idempotencyKey string) *httptest.ResponseRecorder {
+	r := signedRequest(data, opts{key: keyID})
+	r.Header.Set("Idempotency-Key", idempotencyKey)
+	return serve(h, r)
+}
+
+// receiptID returns the instruction_id of a JSON receipt.
+func receiptID(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var receipt map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := receipt["instruction_id"].(string)
+	return id
+}
+
+// instructionRows counts the instructions stored under any of ids.
+func instructionRows(t *testing.T, pool *pgxpool.Pool, ids ...string) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM jammy.instructions WHERE instruction_id = ANY($1)", ids).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// TestInstructionRetryAfterCommitReturnsSameID covers a commit whose response
+// is lost, as in EXP-A16: the client never learns the instruction ID, rebuilds
+// the body with a new instruction_id and retries with the same Idempotency-Key.
+// The retry returns the first instruction and stores nothing.
+func TestInstructionRetryAfterCommitReturnsSameID(t *testing.T) {
+	h, pool := dbHandler(t, "idem-site")
+	idempotencyKey := fmt.Sprintf("idem-%d", time.Now().UnixNano())
+	firstID, retryID := idempotencyKey+"-first", idempotencyKey+"-retry"
+	// The first attempt commits; the client never reads this response.
+	if w := keyedRequest(h, "k", body(map[string]any{"instruction_id": firstID}), idempotencyKey); w.Code != 202 {
+		t.Fatalf("first attempt got %d %s", w.Code, w.Body)
+	}
+	retry := keyedRequest(h, "k", body(map[string]any{"instruction_id": retryID}), idempotencyKey)
+	if retry.Code != 200 || receiptID(t, retry) != firstID {
+		t.Fatalf("retry got %d %s, want 200 with instruction_id %s", retry.Code, retry.Body, firstID)
+	}
+	if n := instructionRows(t, pool, firstID, retryID); n != 1 {
+		t.Fatalf("instructions rows = %d, want 1", n)
+	}
+	var storedKeyID, storedKey string
+	if err := pool.QueryRow(context.Background(),
+		"SELECT idempotency_key_id, idempotency_key FROM jammy.instructions WHERE instruction_id = $1",
+		firstID).Scan(&storedKeyID, &storedKey); err != nil || storedKeyID != "k" || storedKey != idempotencyKey {
+		t.Fatalf("stored key id = %q, key = %q, err = %v, want %q and %q", storedKeyID, storedKey, err, "k", idempotencyKey)
+	}
+
+	t.Run("same key under another HMAC key id is a new instruction", func(t *testing.T) {
+		other, err := New(hmacauth.New(map[string][]byte{"k2": key}, 300), repo.New(pool, "idem-site", false, nil),
+			Options{MaxBody: 65536}, noop.NewMeterProvider().Meter("test"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherID := idempotencyKey + "-other-key-id"
+		w := keyedRequest(other, "k2", body(map[string]any{"instruction_id": otherID}), idempotencyKey)
+		if w.Code != 202 || receiptID(t, w) != otherID {
+			t.Fatalf("other key id got %d %s, want 202 with instruction_id %s", w.Code, w.Body, otherID)
+		}
+	})
+	t.Run("concurrent retries store one instruction", func(t *testing.T) {
+		concurrentKey := fmt.Sprintf("idem-concurrent-%d", time.Now().UnixNano())
+		ids := []string{concurrentKey + "-a", concurrentKey + "-b"}
+		results := make([]*httptest.ResponseRecorder, len(ids))
+		var wg sync.WaitGroup
+		for i, id := range ids {
+			wg.Go(func() { results[i] = keyedRequest(h, "k", body(map[string]any{"instruction_id": id}), concurrentKey) })
+		}
+		wg.Wait()
+		codes := []int{results[0].Code, results[1].Code}
+		slices.Sort(codes)
+		if !slices.Equal(codes, []int{200, 202}) || receiptID(t, results[0]) != receiptID(t, results[1]) {
+			t.Fatalf("concurrent retries got %d %s and %d %s",
+				results[0].Code, results[0].Body, results[1].Code, results[1].Body)
+		}
+		if n := instructionRows(t, pool, ids...); n != 1 {
+			t.Fatalf("instructions rows = %d, want 1", n)
+		}
+	})
+	t.Run("malformed key is 400", func(t *testing.T) {
+		for _, bad := range []string{"", "has space", strings.Repeat("k", 256), "키"} {
+			data := body(nil)
+			assertProblem(t, keyedRequest(h, "k", data, bad), 400, "bad_request")
+			if n := countInstructions(t, pool, data); n != 0 {
+				t.Fatalf("malformed key %q stored %d rows", bad, n)
+			}
+		}
+	})
+}
+
+// TestInstructionRetryAcrossSitesReturnsSameID: the first attempt commits at
+// site A; the client retries at site B after a site switch, with the same HMAC
+// key id and Idempotency-Key and a rebuilt body. Both sites share the
+// replicated DB, so B returns A's instruction and stores nothing.
+func TestInstructionRetryAcrossSitesReturnsSameID(t *testing.T) {
+	siteA, pool := dbHandler(t, "idem-site-a")
+	siteB, _ := dbHandler(t, "idem-site-b")
+	idempotencyKey := fmt.Sprintf("idem-cross-%d", time.Now().UnixNano())
+	firstID, retryID := idempotencyKey+"-first", idempotencyKey+"-retry"
+	if w := keyedRequest(siteA, "k", body(map[string]any{"instruction_id": firstID}), idempotencyKey); w.Code != 202 {
+		t.Fatalf("first attempt at site A got %d %s", w.Code, w.Body)
+	}
+	retry := keyedRequest(siteB, "k", body(map[string]any{"instruction_id": retryID}), idempotencyKey)
+	if retry.Code != 200 || receiptID(t, retry) != firstID {
+		t.Fatalf("retry at site B got %d %s, want 200 with instruction_id %s", retry.Code, retry.Body, firstID)
+	}
+	if n := instructionRows(t, pool, firstID, retryID); n != 1 {
+		t.Fatalf("instructions rows = %d, want 1", n)
+	}
+}
+
 func TestLeaseEpochPersistedAndStaleRejected(t *testing.T) {
 	h, pool := dbHandler(t, "epoch-site")
 	if _, err := pool.Exec(context.Background(),
