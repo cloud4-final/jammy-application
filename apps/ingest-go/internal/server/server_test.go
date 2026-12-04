@@ -33,6 +33,7 @@ import (
 	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/klauspost/compress/zstd"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -363,6 +364,53 @@ func TestStorageFailureLogsBatchAndError(t *testing.T) {
 	}
 	if entry == nil || entry["batch_id"] != "batch-1" || entry["error"] != "stream full" {
 		t.Fatalf("storage failure log = %v; logs: %s", entry, logs.String())
+	}
+}
+
+// ackLostJS stores each publish in JetStream and then reports the first lost
+// publishes as failed, like a PubAck that times out after the stream stored
+// the message.
+type ackLostJS struct {
+	jetstream.JetStream
+	lost atomic.Int32
+}
+
+func (j *ackLostJS) PublishMsg(ctx context.Context, msg *nats.Msg, opts ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
+	ack, err := j.JetStream.PublishMsg(ctx, msg, opts...)
+	if err != nil || j.lost.Add(-1) < 0 {
+		return ack, err
+	}
+	return nil, context.DeadlineExceeded
+}
+
+// TestIngestReturns503WhenAckUnknown: JetStream stored the batch but the ack
+// timed out. Ingest answers 503 with Retry-After and says the batch may be
+// stored. The client's retry with the same batch_id is a replay of one message.
+func TestIngestReturns503WhenAckUnknown(t *testing.T) {
+	const wantDetail = "The batch was not stored or its storage was not confirmed; retry with the same batch_id"
+	js, connected := natsJS(t)
+	lossy := &ackLostJS{JetStream: js}
+	lossy.lost.Store(1)
+	sink := newSink(t, lossy, connected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
+	mustOK(t, sink.Prepare(t.Context()))
+	h := intake(t, sink, 1)
+	h.SetReady(true)
+	body := marshal(t, sample())
+
+	first := post(h, body, protobuf, "")
+	if first.Code != 503 || first.Header().Get("Retry-After") != "2" {
+		t.Fatalf("ack-unknown publish returned %d %v: %s", first.Code, first.Header(), first.Body)
+	}
+	var doc map[string]any
+	mustOK(t, json.Unmarshal(first.Body.Bytes(), &doc))
+	if doc["detail"] != wantDetail {
+		t.Fatalf("503 detail = %v, want %q", doc["detail"], wantDetail)
+	}
+
+	retry := receipt(t, post(h, body, protobuf, ""))
+	info := streamInfo(t, js, "raw-a1")
+	if !retry.Duplicate || retry.Accepted != 0 || info.State.Msgs != 1 {
+		t.Fatalf("retry receipt %+v with %d stream messages, want a replay of the one stored batch", retry, info.State.Msgs)
 	}
 }
 
