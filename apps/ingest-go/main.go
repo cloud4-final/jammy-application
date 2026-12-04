@@ -244,3 +244,5 @@ func main() {
 	}
 	lifecycle.Run(cfg.run, cfg.ShutdownTimeout)
 }
+
+// CI measurement only; do not merge.
