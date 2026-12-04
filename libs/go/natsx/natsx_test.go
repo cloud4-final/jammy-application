@@ -19,12 +19,6 @@ func TestConnectReturnsWhileServerUnavailable(t *testing.T) {
 	if conn.IsConnected() || !conn.IsReconnecting() {
 		t.Fatalf("initial NATS status = %s", conn.Status())
 	}
-	if conn.Opts.ReconnectWait != time.Second {
-		t.Fatalf("ReconnectWait = %v, want 1s", conn.Opts.ReconnectWait)
-	}
-	if conn.Opts.ReconnectJitter != 0 || conn.Opts.ReconnectJitterTLS != 0 {
-		t.Fatalf("reconnect jitter = %v (plain), %v (TLS), want zero", conn.Opts.ReconnectJitter, conn.Opts.ReconnectJitterTLS)
-	}
 }
 
 func TestConnectRejectsInvalidEndpointAtStartup(t *testing.T) {
@@ -107,5 +101,25 @@ func TestConnectRejectsInvalidDontRandomize(t *testing.T) {
 	}
 	if err == nil || err.Error() != "invalid NATS_DONT_RANDOMIZE: expected true or false" {
 		t.Fatalf("Connect() error = %v, want invalid NATS_DONT_RANDOMIZE", err)
+	}
+}
+
+// TestReconnectWaitIs250ms: a client that loses its JetStream server tries the
+// next one after 250 ms plus up to 250 ms jitter, so a server stop costs well
+// under a second and clients do not reconnect in lockstep.
+func TestReconnectWaitIs250ms(t *testing.T) {
+	t.Setenv("NATS_URL", "nats://127.0.0.1:1")
+	t.Setenv("NATS_URL_FILE", "")
+	t.Setenv("NATS_CREDS_FILE", "")
+	conn, err := Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if conn.Opts.ReconnectWait != 250*time.Millisecond {
+		t.Fatalf("ReconnectWait = %v, want 250ms", conn.Opts.ReconnectWait)
+	}
+	if conn.Opts.ReconnectJitter != 250*time.Millisecond || conn.Opts.ReconnectJitterTLS != 250*time.Millisecond {
+		t.Fatalf("reconnect jitter = %v (plain), %v (TLS), want 250ms", conn.Opts.ReconnectJitter, conn.Opts.ReconnectJitterTLS)
 	}
 }
