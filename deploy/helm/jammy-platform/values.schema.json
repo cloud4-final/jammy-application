@@ -124,7 +124,7 @@
       "type": "object",
       "properties": {
         "enabled": {"type": "boolean"},
-        "replicas": {"type": "integer", "minimum": 1},
+        "replicas": {"type": "integer", "minimum": 0},
         "spread": {"type": "boolean"},
         "resources": {"type": "object"},
         "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},

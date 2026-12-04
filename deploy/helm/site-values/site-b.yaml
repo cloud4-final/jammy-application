@@ -1,0 +1,68 @@
+# Site B (jammy-b) fenced-standby values for the jammy-platform release in namespace jammy.
+# Reproduces helm release revision 1 (2026-12-03) plus: dispatcher enabled with 0 replicas and LEASE_MODE dynamodb.
+# Secrets stay in Kubernetes: global.existingSecret jammy-platform-secrets.
+# Supply on the command line, never in git:
+#   --set-string global.image.tag=<version-sha7>
+global:
+  siteId: jammy-b
+  pipelineMode: jetstream
+  existingSecret: jammy-platform-secrets
+  imagePullSecrets: []
+  monitoringNamespace: monitoring
+  writeFence: true
+  controlEvents:
+    enabled: true
+    replicas: 1
+  nats:
+    urlSecretKey: NATS_URL
+
+instruction-api:
+  replicas: 1
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+  service:
+    type: NodePort
+    nodePort: 30080
+
+operator-dashboard:
+  enabled: true
+  replicas: 1
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+
+dispatcher:
+  enabled: true
+  replicas: 0
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+  env:
+    ALLOCATION_MODE: ranking
+    DB_POOL_MAX: "4"
+    LEASE_AUTO_ACQUIRE: "false"
+    LEASE_HOLDER: B
+    LEASE_MODE: dynamodb
+    LEASE_TABLE: jammy-lease
+    PLANT_GATEWAY_URL: http://jammy-platform-plantsim:8080
+
+plantsim:
+  enabled: true
+  replicas: 1
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+
+ingest:
+  enabled: false
+processor:
+  enabled: false
+archiver:
+  enabled: false
+portal-publisher:
+  enabled: false
+evt-relay:
+  enabled: false
+migrate:
+  enabled: false
