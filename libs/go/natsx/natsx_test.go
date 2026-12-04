@@ -69,7 +69,9 @@ func TestConnectDontRandomize(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.value == nil {
 				t.Setenv("NATS_DONT_RANDOMIZE", "")
-				os.Unsetenv("NATS_DONT_RANDOMIZE")
+				if err := os.Unsetenv("NATS_DONT_RANDOMIZE"); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				t.Setenv("NATS_DONT_RANDOMIZE", *tc.value)
 			}
