@@ -1,6 +1,8 @@
 package natsx
 
 import (
+	"os"
+	"slices"
 	"testing"
 	"time"
 )
@@ -47,5 +49,61 @@ func TestConnectRejectsInvalidEndpointAtStartup(t *testing.T) {
 				t.Fatalf("Connect() error = %v, want invalid NATS_URL", err)
 			}
 		})
+	}
+}
+
+func TestConnectDontRandomize(t *testing.T) {
+	t.Setenv("NATS_URL", "nats://127.0.0.1:1,nats://127.0.0.1:2")
+	t.Setenv("NATS_URL_FILE", "")
+	t.Setenv("NATS_CREDS_FILE", "")
+	t.Setenv("NATS_DONT_RANDOMIZE_FILE", "")
+	for _, tc := range []struct {
+		name  string
+		value *string
+		want  bool
+	}{
+		{"unset defaults to randomized", nil, false},
+		{"false keeps randomized", new("false"), false},
+		{"true keeps server order", new("true"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.value == nil {
+				t.Setenv("NATS_DONT_RANDOMIZE", "")
+				os.Unsetenv("NATS_DONT_RANDOMIZE")
+			} else {
+				t.Setenv("NATS_DONT_RANDOMIZE", *tc.value)
+			}
+			conn, err := Connect()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if conn.Opts.NoRandomize != tc.want {
+				t.Fatalf("NoRandomize = %v, want %v", conn.Opts.NoRandomize, tc.want)
+			}
+			if !tc.want {
+				return
+			}
+			servers := conn.Servers()
+			want := []string{"nats://127.0.0.1:1", "nats://127.0.0.1:2"}
+			if !slices.Equal(servers, want) {
+				t.Fatalf("Servers() = %v, want %v", servers, want)
+			}
+		})
+	}
+}
+
+func TestConnectRejectsInvalidDontRandomize(t *testing.T) {
+	t.Setenv("NATS_URL", "nats://127.0.0.1:1")
+	t.Setenv("NATS_URL_FILE", "")
+	t.Setenv("NATS_CREDS_FILE", "")
+	t.Setenv("NATS_DONT_RANDOMIZE_FILE", "")
+	t.Setenv("NATS_DONT_RANDOMIZE", "yes")
+	conn, err := Connect()
+	if conn != nil {
+		conn.Close()
+	}
+	if err == nil || err.Error() != "invalid NATS_DONT_RANDOMIZE: expected true or false" {
+		t.Fatalf("Connect() error = %v, want invalid NATS_DONT_RANDOMIZE", err)
 	}
 }

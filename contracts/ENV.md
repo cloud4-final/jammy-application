@@ -31,6 +31,7 @@ An invalid value fails startup. The shared [environment fixtures](testdata/env_c
 | `DB_POOL_MAX` | `10` | No | Maximum PostgreSQL connections per instance (per pod). Go services use one pool. |
 | `NATS_URL` | — | In `jetstream` mode, and for the dispatcher with control events | NATS endpoint for ingest, processor, archiver and dispatcher. |
 | `NATS_CREDS_FILE` | — | When NATS requires credentials | Path to the NATS credentials file. |
+| `NATS_DONT_RANDOMIZE` | `false` | No | Go services only. `true` connects to the `NATS_URL` servers in listed order instead of shuffling them. Use it only with a per-instance URL list (preferred server first); keep it `false` for shared `NATS_URL` consumers. |
 | `INGEST_STREAM` | — | Ingest in `jetstream` mode | Instance-specific stream, for example `raw-a1`. |
 | `NATS_STREAMS` | — | Processor and archiver in `jetstream` mode | Comma-separated list of ingest streams with no spaces, for example `raw-a1,raw-a2`. |
 | `S3_BUCKET` | — | Archiver and portal-publisher | S3 bucket. |

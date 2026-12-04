@@ -38,13 +38,15 @@ Services with an HTTP port (ingest, instruction-api, operator-dashboard, plantsi
 
 ## Stream replicas and memory
 
-Set JetStream stream settings through `ingest.jetstream`, not `ingest.env`. The chart renders `JS_REPLICAS` for JetStream ingest and renders `QUARANTINE_REPLICAS`, `QUARANTINE_MAX_AGE` and `QUARANTINE_MAX_BYTES` only when the matching `ingest.jetstream.quarantine` value is set. The chart default is one replica. Enable R3 in the site overlay:
+Set JetStream stream settings through `ingest.jetstream`, not `ingest.env`. The chart renders `JS_REPLICAS` for JetStream ingest and renders `QUARANTINE_REPLICAS`, `QUARANTINE_MAX_AGE` and `QUARANTINE_MAX_BYTES` only when the matching `ingest.jetstream.quarantine` value is set. The chart default is one replica; `values-split.yaml` sets three. Enable R3 in other site overlays:
 
 ```yaml
 ingest:
   jetstream: {replicas: 3, quarantine: {maxBytes: 1GiB}}
   env: {JS_MAX_BYTES: 7GiB}
 ```
+
+`values-split.yaml` reads each ingest instance's `NATS_URL` from `NATS_URL_A1` or `NATS_URL_A2` in `global.existingSecret` and sets `NATS_DONT_RANDOMIZE: "true"` on ingest only. List the instance's preferred NATS server first and the peers after it for failover. Processor, archiver, dispatcher and `evt-relay` keep the shared `NATS_URL` with random server order.
 
 Each R3 stream is stored on every NATS server. With two ingest instances, keep `2×JS_MAX_BYTES + 2×QUARANTINE_MAX_BYTES` well below the per-server `max_storage`. Otherwise stream creation fails and ingest stays not ready.
 
