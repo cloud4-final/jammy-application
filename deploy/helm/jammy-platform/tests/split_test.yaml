@@ -1,6 +1,7 @@
 suite: split control path
 templates:
   - deployment-app.yaml
+  - deployment-archiver.yaml
   - pdb.yaml
 values:
   - ../values-split.yaml
@@ -139,3 +140,36 @@ tests:
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: dispatcher
+  - it: shared_nats_consumers_keep_server_randomization
+    template: deployment-app.yaml
+    set:
+      evt-relay.enabled: true
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE}
+          any: true
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE}
+          any: true
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE}
+          any: true
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: evt-relay
+  - it: archiver_keeps_server_randomization
+    template: deployment-archiver.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE}
+          any: true

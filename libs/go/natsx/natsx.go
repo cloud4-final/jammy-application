@@ -2,6 +2,7 @@ package natsx
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 // Connect enables indefinite background reconnect, including after initial
 // connection failure. Readiness checks should verify the required streams.
+// NATS_DONT_RANDOMIZE=true keeps the NATS_URL server order instead of shuffling it.
 func Connect() (*nats.Conn, error) {
 	endpoint, err := config.Lookup("NATS_URL", "")
 	if err != nil {
@@ -26,11 +28,22 @@ func Connect() (*nats.Conn, error) {
 	if err := ValidateURL(endpoint); err != nil {
 		return nil, err
 	}
+	rawDontRandomize, err := config.Lookup("NATS_DONT_RANDOMIZE", "false")
+	if err != nil {
+		return nil, err
+	}
+	dontRandomize, err := config.ParseBool(rawDontRandomize)
+	if err != nil {
+		return nil, fmt.Errorf("invalid NATS_DONT_RANDOMIZE: %w", err)
+	}
 	opts := []nats.Option{
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(time.Second),
 		nats.ReconnectJitter(0, 0),
+	}
+	if dontRandomize {
+		opts = append(opts, nats.DontRandomize())
 	}
 	if path := os.Getenv("NATS_CREDS_FILE"); path != "" {
 		opts = append(opts, nats.UserCredentials(path))

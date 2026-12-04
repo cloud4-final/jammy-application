@@ -101,12 +101,12 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: NATS_URL, value: "nats://nats:4222"}
         documentIndex: 1
-  - it: default_jetstream_sets_only_stream_replicas
+  - it: split_jetstream_sets_only_stream_replicas
     documentIndex: 0
     asserts:
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: JS_REPLICAS, value: "1"}
+          content: {name: JS_REPLICAS, value: "3"}
       - notContains:
           path: spec.template.spec.containers[0].env
           content: {name: QUARANTINE_REPLICAS}
@@ -119,6 +119,38 @@ tests:
           path: spec.template.spec.containers[0].env
           content: {name: QUARANTINE_MAX_BYTES}
           any: true
+  - it: split_ingest_uses_per_instance_nats_url_in_fixed_order
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: NATS_URL
+            valueFrom:
+              secretKeyRef:
+                name: jammy-platform-test
+                key: NATS_URL_A1
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: NATS_URL
+            valueFrom:
+              secretKeyRef:
+                name: jammy-platform-test
+                key: NATS_URL_A2
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE, value: "true"}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE, value: "true"}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_REPLICAS, value: "3"}
+        documentIndex: 1
   - it: jetstream_values_render_stream_and_quarantine_env
     set:
       ingest.jetstream: {replicas: 3, maxAge: 12h, maxBytes: 10GiB, quarantine: {replicas: 3, maxAge: 168h, maxBytes: 1GiB}}
