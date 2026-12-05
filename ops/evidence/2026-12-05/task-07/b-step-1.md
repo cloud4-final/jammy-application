@@ -19,3 +19,5 @@ The prescribed test patch applied cleanly. `git diff --cached --check` reported 
 `ops/evidence/2026-12-05/task-07/raw/b-step-1.log`
 
 The code-only whitespace check was clean. A later check while staging the evidence bundle flagged tab-indented lines in the raw log, which preserves the `git diff --cached` output; this is a raw-log formatting warning, not a source-file finding.
+
+The coordinator found the raw log’s preserved diff lines failed `git show --check` due to space-before-tab whitespace. In a follow-up evidence-only commit, I removed whitespace before tabs and trailing whitespace from the affected raw-log lines; all non-whitespace log content is unchanged.
