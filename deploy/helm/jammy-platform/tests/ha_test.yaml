@@ -175,7 +175,9 @@ tests:
           value: processor
       - equal:
           path: spec.strategy
-          value: {type: Recreate}
+          value:
+            type: RollingUpdate
+            rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: portal-publisher
