@@ -1,0 +1,93 @@
+# Rendered by ops/db/patroni/install.sh (Patroni 4.1.5). Secrets are filled from the environment
+# at render time; the rendered file is mode 0600 owner postgres and never leaves the DB VM.
+scope: {{ scope }}
+namespace: /jammy-hadr/
+name: {{ member }}
+
+log:
+  level: INFO
+  dir: {{ hadr_var }}/log
+  file_num: 4
+  file_size: 26214400
+
+restapi:
+  listen: {{ node_ip }}:{{ rest_port }}
+  connect_address: {{ node_ip }}:{{ rest_port }}
+  authentication:
+    username: patroni
+    password: '{{ rest_password }}'
+
+etcd3:
+  hosts:
+    - 10.11.11.1:{{ etcd_client }}
+    - 10.11.21.1:{{ etcd_client }}
+    - 10.11.31.1:{{ etcd_client }}
+  protocol: http
+
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 5
+    retry_timeout: 5
+    maximum_lag_on_failover: 16777216
+    synchronous_mode: true
+    synchronous_node_count: 1
+    synchronous_mode_strict: false
+    failsafe_mode: false
+    check_timeline: true
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        wal_level: replica
+        hot_standby: 'on'
+        wal_log_hints: 'on'
+        max_connections: 100
+        max_wal_senders: 10
+        max_replication_slots: 10
+        max_worker_processes: 8
+        max_locks_per_transaction: 64
+        max_prepared_transactions: 0
+        track_commit_timestamp: 'off'
+        wal_keep_size: 1GB
+    # db_b2 (site B) stays a plain streaming standby tonight. Its slot is permanent so that every
+    # A member keeps it and db_b2 can follow a promoted primary (standby_cluster role, see README).
+    slots:
+      db_b2:
+        type: physical
+
+postgresql:
+  listen: '*:{{ pg_port }}'
+  connect_address: {{ node_ip }}:{{ pg_port }}
+  data_dir: {{ pgdata }}
+  config_dir: {{ pgdata }}
+  custom_conf: {{ etc_dir }}/postgresql.conf
+  bin_dir: /usr/lib/postgresql/17/bin
+  pgpass: {{ hadr_var }}/pgpass
+  pg_ctl_timeout: 60
+  use_unix_socket: true
+  use_unix_socket_repl: false
+  remove_data_directory_on_rewind_failure: false
+  remove_data_directory_on_diverged_timelines: false
+  create_replica_methods:
+    - basebackup
+  basebackup:
+    checkpoint: fast
+  authentication:
+    superuser:
+      username: postgres
+      sslmode: require
+    replication:
+      username: replicator
+      password: '{{ replication_password }}'
+      sslmode: prefer
+  parameters:
+    hba_file: {{ etc_dir }}/pg_hba.conf
+    ident_file: {{ etc_dir }}/pg_ident.conf
+    unix_socket_directories: /var/run/postgresql
+
+tags:
+  nofailover: false
+  noloadbalance: false
+  clonefrom: false
+  nosync: false
