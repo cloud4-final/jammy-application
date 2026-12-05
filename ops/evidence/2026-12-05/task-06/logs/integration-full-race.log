@@ -1,0 +1,58 @@
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	39.913s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	2.201s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	2.875s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.011s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	3.447s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	12.387s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	21.783s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	4.455s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	8.119s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	20.322s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	31.726s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	1.895s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	10.819s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	3.689s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	14.485s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	12.148s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.189s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	1.715s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	1.852s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.568s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.243s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	53.458s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.562s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	18.015s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	16.076s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.115s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	2.344s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	6.704s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	1.449s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	1.835s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	6.476s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	28.674s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	1.512s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	1.421s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	5.448s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	27.718s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.436s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	3.050s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	4.316s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	2.330s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	2.184s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	1.640s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	1.602s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	2.133s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	1.584s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	1.447s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	2.329s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	1.658s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.755s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	3.288s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	2.404s
