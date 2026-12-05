@@ -55,7 +55,7 @@ type fakeStore struct {
 	failure error
 }
 
-func (f *fakeStore) Submit(_ context.Context, in instruction.Instruction, body []byte, epoch *int64) (repo.Receipt, bool, error) {
+func (f *fakeStore) Submit(_ context.Context, in instruction.Instruction, body []byte, epoch *int64, _, _ string) (repo.Receipt, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -1001,7 +1001,7 @@ func TestSubmitQueryTimeout(t *testing.T) {
 	}
 	epoch := int64(1)
 	started := time.Now()
-	_, _, err = repo.New(pool, "timeout-site", false, nil).Submit(context.Background(), in, data, &epoch)
+	_, _, err = repo.New(pool, "timeout-site", false, nil).Submit(context.Background(), in, data, &epoch, "", "")
 	if elapsed := time.Since(started); err == nil || elapsed > repo.QueryTimeout+time.Second {
 		t.Fatalf("Submit returned %v after %s", err, elapsed)
 	}
