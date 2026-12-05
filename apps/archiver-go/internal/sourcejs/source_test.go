@@ -3,9 +3,18 @@ package sourcejs
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq"
+
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel/trace"
@@ -59,7 +68,7 @@ func TestRunFlushesAtByteOrTimeThreshold(t *testing.T) {
 			consumer := &fixtureConsumer{message: fixtureMessage{body: []byte("abc")}}
 			started := time.Now()
 			flushed := false
-			err := Run(ctx, consumer, test.limit, test.interval, time.Second, 0, 10, func(_ context.Context, messages []jetstream.Msg) error {
+			err := Run(ctx, consumer, test.limit, test.interval, time.Second, 0, func(_ context.Context, messages []jetstream.Msg) error {
 				if len(messages) != 1 || time.Since(started) < test.minimum {
 					t.Fatalf("unexpected flush of %d messages", len(messages))
 				}
@@ -83,7 +92,7 @@ func TestRunRetriesFailedFlushBeforeFetching(t *testing.T) {
 	consumer := &fixtureConsumer{message: fixtureMessage{body: []byte("abc")}}
 	var failures int
 	var first time.Time
-	err := Run(ctx, consumer, 3, time.Hour, time.Second, 0, 10, func(_ context.Context, messages []jetstream.Msg) error {
+	err := Run(ctx, consumer, 3, time.Hour, time.Second, 0, func(_ context.Context, messages []jetstream.Msg) error {
 		if len(messages) != 1 || consumer.requests != 1 {
 			t.Fatalf("retry lost the original batch or fetched more")
 		}
@@ -201,7 +210,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		defer cancel()
 		consumer := &fixtureConsumer{message: fixtureMessage{body: []byte("abc")}}
 		budget := 50 * time.Millisecond
-		err := Run(ctx, consumer, 1, time.Hour, time.Second, budget, 10, func(work context.Context, _ []jetstream.Msg) error {
+		err := Run(ctx, consumer, 1, time.Hour, time.Second, budget, func(work context.Context, _ []jetstream.Msg) error {
 			cancel()
 			select {
 			case <-work.Done():
@@ -221,7 +230,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
 		attempts := 0
 		started := time.Now()
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 3*time.Second, 10, func(_ context.Context, messages []jetstream.Msg) error {
+		err := Run(ctx, consumer, 64, time.Hour, time.Second, 3*time.Second, func(_ context.Context, messages []jetstream.Msg) error {
 			attempts++
 			if len(messages) != 1 {
 				t.Fatalf("got %d messages, want 1", len(messages))
@@ -245,7 +254,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
 		attempts := 0
 		wantErr := errors.New("persistent s3 error")
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 200*time.Millisecond, 10, func(_ context.Context, _ []jetstream.Msg) error {
+		err := Run(ctx, consumer, 64, time.Hour, time.Second, 200*time.Millisecond, func(_ context.Context, _ []jetstream.Msg) error {
 			attempts++
 			return wantErr
 		}, func(int) {}, nil)
@@ -260,7 +269,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		consumer := &shutdownConsumer{message: fixtureMessage{body: []byte("abc")}, cancel: cancel}
 		attempts := 0
 		wantErr := errors.New("transient error")
-		err := Run(ctx, consumer, 64, time.Hour, time.Second, 0, 10, func(_ context.Context, _ []jetstream.Msg) error {
+		err := Run(ctx, consumer, 64, time.Hour, time.Second, 0, func(_ context.Context, _ []jetstream.Msg) error {
 			attempts++
 			return wantErr
 		}, func(int) {}, nil)
@@ -268,4 +277,169 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 			t.Fatalf("got err=%v attempts=%d, want %v with 1 attempt", err, attempts, wantErr)
 		}
 	})
+}
+
+// redeliveringConsumer hands the same message back after every NAK with
+// NumDelivered raised by one, and cancels the run once the message is acked.
+type redeliveringConsumer struct {
+	jetstream.Consumer
+	message *recordingMessage
+	cancel  context.CancelFunc
+	sent    int
+}
+
+func (c *redeliveringConsumer) Fetch(_ int, _ ...jetstream.FetchOpt) (jetstream.MessageBatch, error) {
+	messages := make(chan jetstream.Msg, 1)
+	c.message.mu.Lock()
+	acked, naks := c.message.acked, c.message.naks
+	c.message.mu.Unlock()
+	switch {
+	case acked > 0:
+		c.cancel()
+	case naks == c.sent:
+		c.sent++
+		c.message.delivered = uint64(c.sent)
+		messages <- c.message
+	}
+	close(messages)
+	return fixtureBatch{messages}, nil
+}
+
+func TestUploadFailureNeverTerminates(t *testing.T) {
+	saved := retryWait
+	retryWait = time.Millisecond
+	t.Cleanup(func() { retryWait = saved })
+	const failedDeliveries = 20
+	hour := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	message := batchMessage(t, "batch-1", "batch-1", 9, hour)
+	store := newMemoryObjects()
+	failures := 0
+	store.fail = func(key string) error {
+		if strings.HasSuffix(key, ".parquet") && message.delivered <= failedDeliveries {
+			failures++
+			return errors.New("s3: 502 Bad Gateway")
+		}
+		return nil
+	}
+	archiver := &Archiver{Archive: pq.Archive{Objects: store, Dir: t.TempDir(), Level: 1}, Lateness: 10 * time.Minute}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	consumer := &redeliveringConsumer{message: message, cancel: cancel}
+	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, archiver.Flush, func(int) {}, nil)
+	if err != nil {
+		t.Fatalf("Run returned %v, want nil", err)
+	}
+	if message.terms != 0 {
+		t.Fatalf("terms=%d reason=%q, want no termination for upload failures", message.terms, message.termReason)
+	}
+	if message.naks != failedDeliveries || failures != failedDeliveries*flushAttempts {
+		t.Fatalf("naks=%d failures=%d, want %d NAKs after %d failed uploads", message.naks, failures, failedDeliveries, failedDeliveries*flushAttempts)
+	}
+	if message.nakDelay < 48*time.Second || message.nakDelay > 72*time.Second {
+		t.Fatalf("last NAK delay=%s, want the 60s cap +/-20%%", message.nakDelay)
+	}
+	if message.acked != 1 || consumer.sent != failedDeliveries+1 {
+		t.Fatalf("acked=%d deliveries=%d, want ack on delivery %d", message.acked, consumer.sent, failedDeliveries+1)
+	}
+	if key := "raw/profile=synth-small/dt=2026-11-23/hour=12/a1-9-9.parquet"; store.puts[key] != 1 {
+		t.Fatalf("puts=%v, want %s uploaded once", store.puts, key)
+	}
+}
+
+func TestDecodeFailureTerminates(t *testing.T) {
+	message := batchMessage(t, "batch-1", "batch-1", 4, time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC))
+	message.body = []byte{0xff}
+	store := newMemoryObjects()
+	poison := 0
+	archiver := Archiver{Archive: pq.Archive{Objects: store, Dir: t.TempDir(), Level: 1},
+		Lateness: 10 * time.Minute, Poison: func(context.Context) { poison++ }}
+	if err := archiver.Flush(t.Context(), []jetstream.Msg{message}); err != nil {
+		t.Fatalf("Flush returned %v, want nil", err)
+	}
+	if message.terms != 1 || message.termReason != "" || poison != 1 {
+		t.Fatalf("terms=%d reason=%q poison=%d, want one plain Term counted as poison", message.terms, message.termReason, poison)
+	}
+	if message.naks != 0 || message.acked != 0 || len(store.puts) != 0 {
+		t.Fatalf("naks=%d acked=%d puts=%v, want no NAK, ack or upload", message.naks, message.acked, store.puts)
+	}
+}
+
+func s3ResponseError(status int, code string) error {
+	return &awshttp.ResponseError{ResponseError: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status}},
+		Err:      &smithy.GenericAPIError{Code: code, Message: http.StatusText(status)},
+	}}
+}
+
+type timeoutError struct{}
+
+func (timeoutError) Error() string   { return "i/o timeout" }
+func (timeoutError) Timeout() bool   { return true }
+func (timeoutError) Temporary() bool { return true }
+
+func TestPermanentFlushErrorClassification(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		err       error
+		permanent bool
+	}{
+		{"403 access denied", s3ResponseError(http.StatusForbidden, "AccessDenied"), true},
+		{"404 no such bucket", s3ResponseError(http.StatusNotFound, "NoSuchBucket"), true},
+		{"400 bad request", s3ResponseError(http.StatusBadRequest, "InvalidArgument"), true},
+		{"wrapped 403", fmt.Errorf("upload archive k: %w", s3ResponseError(http.StatusForbidden, "AccessDenied")), true},
+		{"invalid parquet", fmt.Errorf("validate staged archive k: %w: rows", pq.ErrInvalidParquet), true},
+		{"parquet encode", fmt.Errorf("stage archive: %w: mixed Parquet schema versions", pq.ErrEncodeParquet), true},
+		{"408 request timeout", s3ResponseError(http.StatusRequestTimeout, "RequestTimeout"), false},
+		{"429 too many requests", s3ResponseError(http.StatusTooManyRequests, "TooManyRequests"), false},
+		{"400 throttling code", s3ResponseError(http.StatusBadRequest, "ThrottlingException"), false},
+		{"500 internal error", s3ResponseError(http.StatusInternalServerError, "InternalError"), false},
+		{"502 bad gateway", s3ResponseError(http.StatusBadGateway, "BadGateway"), false},
+		{"503 slow down", s3ResponseError(http.StatusServiceUnavailable, "SlowDown"), false},
+		{"context deadline", fmt.Errorf("upload: %w", context.DeadlineExceeded), false},
+		{"context canceled", context.Canceled, false},
+		{"network timeout", &net.OpError{Op: "dial", Net: "tcp", Err: timeoutError{}}, false},
+		{"unknown error", errors.New("s3: 502 Bad Gateway"), false},
+	} {
+		if got := permanentFlushError(test.err); got != test.permanent {
+			t.Errorf("%s: permanentFlushError = %v, want %v", test.name, got, test.permanent)
+		}
+	}
+}
+
+func TestPermanentUploadErrorTerminates(t *testing.T) {
+	hour := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	message := batchMessage(t, "batch-1", "batch-1", 11, hour)
+	store := newMemoryObjects()
+	store.fail = func(key string) error {
+		if strings.HasSuffix(key, ".parquet") {
+			return s3ResponseError(http.StatusForbidden, "AccessDenied")
+		}
+		return nil
+	}
+	archiver := &Archiver{Archive: pq.Archive{Objects: store, Dir: t.TempDir(), Level: 1}, Lateness: 10 * time.Minute}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	consumer := &onceConsumer{message: message}
+	consumer.onFetch = func(requests int) {
+		if requests > 1 {
+			cancel()
+		}
+	}
+	flushes, deadLetters := 0, 0
+	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, func(work context.Context, messages []jetstream.Msg) error {
+		flushes++
+		return archiver.Flush(work, messages)
+	}, func(int) {}, func(context.Context) { deadLetters++ })
+	if err != nil {
+		t.Fatalf("Run returned %v, want nil", err)
+	}
+	if flushes != 1 {
+		t.Fatalf("flush called %d times, want 1 (no retry of a permanent error)", flushes)
+	}
+	if message.terms != 1 || message.termReason != "permanent_error" || deadLetters != 1 {
+		t.Fatalf("terms=%d reason=%q deadLetters=%d, want one permanent_error termination", message.terms, message.termReason, deadLetters)
+	}
+	if message.naks != 0 || message.acked != 0 || len(store.puts) != 0 {
+		t.Fatalf("naks=%d acked=%d puts=%v, want no NAK, ack or upload", message.naks, message.acked, store.puts)
+	}
 }
