@@ -1,0 +1,31 @@
+$ go version
+go version go1.27.4 darwin/arm64
+$ golangci-lint version
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+$ helm version --short
+v4.3.2+g8346aaa
+$ helm plugin list
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+$ uv --version
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+$ kubeconform -v
+v0.6.7
+$ docker info --format {{.ServerVersion}}
+28.3.0
+$ go test -race -count=1 ./tools/plantsim/
+# github.com/cloud4-final/jammy-application/tools/plantsim [github.com/cloud4-final/jammy-application/tools/plantsim.test]
+tools/plantsim/main_test.go:210:11: undefined: configMapStore
+tools/plantsim/main_test.go:212:8: first.store undefined (type *simulator has no field or method store)
+tools/plantsim/main_test.go:216:9: second.store undefined (type *simulator has no field or method store)
+tools/plantsim/main_test.go:217:9: second.serving undefined (type *simulator has no field or method serving)
+tools/plantsim/main_test.go:218:19: second.becomeLeader undefined (type *simulator has no field or method becomeLeader)
+tools/plantsim/main_test.go:237:6: sim.store undefined (type *simulator has no field or method store)
+tools/plantsim/main_test.go:239:6: sim.store undefined (type *simulator has no field or method store)
+tools/plantsim/main_test.go:250:11: follower.serving undefined (type *simulator has no field or method serving)
+tools/plantsim/main_test.go:251:11: follower.identity undefined (type *simulator has no field or method identity)
+tools/plantsim/main_test.go:252:11: follower.leader undefined (type *simulator has no field or method leader)
+tools/plantsim/main_test.go:252:11: too many errors
+FAIL	github.com/cloud4-final/jammy-application/tools/plantsim [build failed]
+FAIL
+go_test_exit=1
