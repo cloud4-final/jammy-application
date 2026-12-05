@@ -70,17 +70,20 @@ func (r *Repo) acquire(ctx context.Context) (*pgxpool.Conn, error) {
 }
 
 // submitSQL inserts the instruction and, when events is true and the row is new,
-// its instruction.received control event in the same statement.
+// its instruction.received control event in the same statement. $11 and $12 are
+// the HMAC key ID and the idempotency key, both NULL without an Idempotency-Key.
+// A conflict on the instruction ID or on the idempotency key inserts nothing.
 const submitSQL = `
 	WITH context AS (
 		SELECT $1::text AS site_id, $2::boolean AS events, $3::text[] AS routing_keys
 	), inserted AS (
 		INSERT INTO jammy.instructions (
 			instruction_id, body, body_sha256, target_reduction_kw,
-			valid_from, valid_until, status, source, lease_epoch
+			valid_from, valid_until, status, source, lease_epoch,
+			idempotency_key_id, idempotency_key
 		)
-		VALUES ($4, $5, $6, $7::numeric, $8, $9, 'accepted', 'https', $10)
-		ON CONFLICT (instruction_id) DO NOTHING
+		VALUES ($4, $5, $6, $7::numeric, $8, $9, 'accepted', 'https', $10, $11, $12)
+		ON CONFLICT DO NOTHING
 		RETURNING *
 	), event AS (
 		INSERT INTO jammy.control_events (event_type, site_id, instruction_id, epoch, data)
@@ -96,12 +99,20 @@ const submitSQL = `
 	)
 	SELECT instruction_id, status, received_at FROM inserted`
 
-// Submit stores a new instruction. created is false when the same body was already stored.
+// Submit stores a new instruction. created is false when the same body was already
+// stored, or when keyID already stored an instruction under idempotencyKey (at any
+// site, because the database is shared by replication): then the receipt is the
+// instruction stored first under that key, whatever this body holds. An empty
+// idempotencyKey stores no key and keeps the instruction ID and body rules.
 // With a write fence it returns leasefence.ErrFenced unless the site holds a fresh
 // lease both when the transaction starts and just before it commits.
-func (r *Repo) Submit(ctx context.Context, in instruction.Instruction, body []byte, leaseEpoch *int64) (Receipt, bool, error) {
+func (r *Repo) Submit(ctx context.Context, in instruction.Instruction, body []byte, leaseEpoch *int64, keyID, idempotencyKey string) (Receipt, bool, error) {
 	digest := sha256.Sum256(body)
 	bodyHash := hex.EncodeToString(digest[:])
+	var keyIDParam, keyParam *string
+	if idempotencyKey != "" {
+		keyIDParam, keyParam = &keyID, &idempotencyKey
+	}
 	conn, err := r.acquire(ctx)
 	if err != nil {
 		return Receipt{}, false, err
@@ -130,7 +141,7 @@ func (r *Repo) Submit(ctx context.Context, in instruction.Instruction, body []by
 		var receivedAt time.Time
 		err := tx.QueryRow(ctx, submitSQL,
 			r.siteID, r.events, in.RoutingKeys,
-			in.ID, body, bodyHash, in.TargetKW, in.ValidFrom, in.ValidUntil, leaseEpoch,
+			in.ID, body, bodyHash, in.TargetKW, in.ValidFrom, in.ValidUntil, leaseEpoch, keyIDParam, keyParam,
 		).Scan(&receipt.InstructionID, &receipt.Status, &receivedAt)
 		if err == nil {
 			receipt.ReceivedAt = Isoformat(receivedAt)
@@ -139,6 +150,21 @@ func (r *Repo) Submit(ctx context.Context, in instruction.Instruction, body []by
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+
+		if keyParam != nil {
+			err = tx.QueryRow(ctx, `
+				SELECT instruction_id, status, received_at
+				FROM jammy.instructions WHERE idempotency_key_id = $1 AND idempotency_key = $2`,
+				keyID, idempotencyKey,
+			).Scan(&receipt.InstructionID, &receipt.Status, &receivedAt)
+			if err == nil {
+				receipt.ReceivedAt = Isoformat(receivedAt)
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
 		}
 
 		var storedHash string

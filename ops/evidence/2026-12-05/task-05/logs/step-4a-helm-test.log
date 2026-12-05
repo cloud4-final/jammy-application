@@ -1,0 +1,40 @@
+helm unittest "deploy/helm/jammy-platform"
+
+### Chart [ jammy-platform ] deploy/helm/jammy-platform
+
+ PASS  archiver instances	deploy/helm/jammy-platform/tests/archiver_test.yaml
+ PASS  aws site values alignment	deploy/helm/jammy-platform/tests/aws_values_test.yaml
+ PASS  control events	deploy/helm/jammy-platform/tests/control_events_test.yaml
+ PASS  operator dashboard	deploy/helm/jammy-platform/tests/dashboard_test.yaml
+ PASS  evt-relay	deploy/helm/jammy-platform/tests/evt_relay_test.yaml
+ PASS  high availability placement and priority	deploy/helm/jammy-platform/tests/ha_test.yaml
+ PASS  ingest deployments	deploy/helm/jammy-platform/tests/ingest_test.yaml
+ PASS  migration metadata	deploy/helm/jammy-platform/tests/migrate_test.yaml
+ PASS  mvp data path	deploy/helm/jammy-platform/tests/mvp_test.yaml
+ PASS  admin ingress policy	deploy/helm/jammy-platform/tests/networkpolicy_test.yaml
+ PASS  portal-publisher rollout	deploy/helm/jammy-platform/tests/portal_publisher_test.yaml
+ PASS  s3 dedicated secret, ca bundle, and nats url secret	deploy/helm/jammy-platform/tests/s3_nats_secret_test.yaml
+ PASS  workload secret configuration	deploy/helm/jammy-platform/tests/secrets_test.yaml
+ PASS  internal services	deploy/helm/jammy-platform/tests/services_test.yaml
+ PASS  workload shutdown configuration	deploy/helm/jammy-platform/tests/shutdown_test.yaml
+ PASS  split control path	deploy/helm/jammy-platform/tests/split_test.yaml
+ PASS  soft node spreading	deploy/helm/jammy-platform/tests/spread_test.yaml
+
+Charts:      1 passed, 1 total
+Test Suites: 17 passed, 17 total
+Tests:       103 passed, 103 total
+Snapshot:    0 passed, 0 total
+Time:        895.370875ms
+
+Validating mvp
+==> Linting deploy/helm/jammy-platform
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 23 resources found in 1 file - Valid: 23, Invalid: 0, Errors: 0, Skipped: 0
+Validating split
+==> Linting deploy/helm/jammy-platform
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 26 resources found in 1 file - Valid: 26, Invalid: 0, Errors: 0, Skipped: 0

@@ -1,0 +1,23 @@
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: jammy-control
+  labels:
+    app.kubernetes.io/name: jammy-platform
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+value: 1000000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+description: "jammy control path: instruction-api, dispatcher"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: jammy-data
+  labels:
+    app.kubernetes.io/name: jammy-platform
+    app.kubernetes.io/instance: {{ .Release.Name | quote }}
+value: 900000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+description: "jammy data path: ingest, processor, archiver"

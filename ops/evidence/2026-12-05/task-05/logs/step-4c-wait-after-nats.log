@@ -1,0 +1,77 @@
+PREFLIGHT 1/31 at 2026-12-05T01:15:07Z
+nifty_jemison 4222/tcp
+recursing_lewin 127.0.0.1:61049->5432/tcp
+gracious_golick 127.0.0.1:60941->4222/tcp
+unruffled_tesla 127.0.0.1:60879->5432/tcp
+zen_knuth 4222/tcp
+interesting_boyd 127.0.0.1:60757->4222/tcp
+interesting_antonelli 127.0.0.1:60723->5432/tcp
+k3d-ha-dr-rollback-58997-tools 
+adoring_hopper 127.0.0.1:60398->8333/tcp
+lucid_kirch 5432/tcp
+fervent_wiles 127.0.0.1:60346->5432/tcp
+trusting_feistel 5432/tcp
+k3d-ha-dr-rollback-58997-server-0 0.0.0.0:60053->6443/tcp, 0.0.0.0:38080->30080/tcp, [::]:38080->30080/tcp
+jammy-local-instruction-api-1 127.0.0.1:18080->8080/tcp, 127.0.0.1:19093->9090/tcp
+jammy-local-archiver-1 127.0.0.1:19097->9090/tcp
+jammy-local-dispatcher-1-1 127.0.0.1:19094->9090/tcp
+jammy-local-ingest-a1-1 127.0.0.1:18081->8080/tcp, 127.0.0.1:19091->9090/tcp
+jammy-local-portal-publisher-1 127.0.0.1:19098->9090/tcp
+jammy-local-plantsim-1 127.0.0.1:18090->8080/tcp, 127.0.0.1:19099->9090/tcp
+jammy-local-processor-1 127.0.0.1:19096->9090/tcp
+jammy-local-ingest-a2-1 127.0.0.1:18082->8080/tcp, 127.0.0.1:19092->9090/tcp
+jammy-local-dispatcher-2-1 127.0.0.1:19095->9090/tcp
+jammy-local-pg-standby-1 127.0.0.1:5433->5432/tcp
+jammy-local-pg-primary-1 127.0.0.1:5432->5432/tcp
+jammy-local-seaweedfs-1 127.0.0.1:8333->8333/tcp
+jammy-local-nats-1 127.0.0.1:4222->4222/tcp, 127.0.0.1:8222->8222/tcp
+jammy-local-elasticmq-1 127.0.0.1:9324->9324/tcp
+jammy-local-dynamodb-local-1 127.0.0.1:8000->8000/tcp
+k3d-t9-tools 
+k3d-t9-agent-0 
+k3d-t9-server-2 
+k3d-t9-server-1 
+k3d-t9-server-0 0.0.0.0:54233->6443/tcp
+reverent_cerf 127.0.0.1:55259->4222/tcp
+BUSY tcp/5432
+BUSY tcp/4222
+BUSY tcp/8333
+BUSY tcp/8000
+BUSY tcp/9324
+WAITING 120 seconds before next preflight
+PREFLIGHT 2/31 at 2026-12-05T01:17:15Z
+jammy-local-instruction-api-1 127.0.0.1:18080->8080/tcp, 127.0.0.1:19093->9090/tcp
+jammy-local-archiver-1 127.0.0.1:19097->9090/tcp
+jammy-local-dispatcher-1-1 127.0.0.1:19094->9090/tcp
+jammy-local-ingest-a1-1 127.0.0.1:18081->8080/tcp, 127.0.0.1:19091->9090/tcp
+jammy-local-portal-publisher-1 127.0.0.1:19098->9090/tcp
+jammy-local-plantsim-1 127.0.0.1:18090->8080/tcp, 127.0.0.1:19099->9090/tcp
+jammy-local-processor-1 127.0.0.1:19096->9090/tcp
+jammy-local-ingest-a2-1 127.0.0.1:18082->8080/tcp, 127.0.0.1:19092->9090/tcp
+jammy-local-dispatcher-2-1 127.0.0.1:19095->9090/tcp
+jammy-local-pg-standby-1 127.0.0.1:5433->5432/tcp
+jammy-local-pg-primary-1 127.0.0.1:5432->5432/tcp
+jammy-local-seaweedfs-1 127.0.0.1:8333->8333/tcp
+jammy-local-nats-1 127.0.0.1:4222->4222/tcp, 127.0.0.1:8222->8222/tcp
+jammy-local-elasticmq-1 127.0.0.1:9324->9324/tcp
+jammy-local-dynamodb-local-1 127.0.0.1:8000->8000/tcp
+k3d-t9-tools 
+k3d-t9-agent-0 
+k3d-t9-server-2 
+k3d-t9-server-1 
+k3d-t9-server-0 0.0.0.0:54233->6443/tcp
+reverent_cerf 127.0.0.1:55259->4222/tcp
+BUSY tcp/5432
+BUSY tcp/4222
+BUSY tcp/8333
+BUSY tcp/8000
+BUSY tcp/9324
+WAITING 120 seconds before next preflight
+PREFLIGHT 3/31 at 2026-12-05T01:19:16Z
+k3d-t9-tools 
+k3d-t9-agent-0 
+k3d-t9-server-2 
+k3d-t9-server-1 
+k3d-t9-server-0 0.0.0.0:54233->6443/tcp
+reverent_cerf 127.0.0.1:55259->4222/tcp
+ALL_REQUIRED_PORTS_FREE at 2026-12-05T01:19:16Z

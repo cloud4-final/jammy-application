@@ -33,6 +33,7 @@ import (
 	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/klauspost/compress/zstd"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -163,7 +164,7 @@ func natsJS(t *testing.T) (jetstream.JetStream, func() bool) {
 
 func newSink(t *testing.T, js jetstream.JetStream, connected func() bool, rawMax, quarantineMax int64, meter metric.Meter) *sinkjs.Sink {
 	t.Helper()
-	sink, err := sinkjs.New(js, connected, "raw-a1", 45*time.Minute, rawMax, 168*time.Hour, quarantineMax, 1, 1, meter)
+	sink, err := sinkjs.New(js, connected, "raw-a1", 45*time.Minute, rawMax, 168*time.Hour, quarantineMax, 1, 1, 3*time.Second, meter)
 	return must(t, sink, err)
 }
 
@@ -363,6 +364,53 @@ func TestStorageFailureLogsBatchAndError(t *testing.T) {
 	}
 	if entry == nil || entry["batch_id"] != "batch-1" || entry["error"] != "stream full" {
 		t.Fatalf("storage failure log = %v; logs: %s", entry, logs.String())
+	}
+}
+
+// ackLostJS stores each publish in JetStream and then reports the first lost
+// publishes as failed, like a PubAck that times out after the stream stored
+// the message.
+type ackLostJS struct {
+	jetstream.JetStream
+	lost atomic.Int32
+}
+
+func (j *ackLostJS) PublishMsg(ctx context.Context, msg *nats.Msg, opts ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
+	ack, err := j.JetStream.PublishMsg(ctx, msg, opts...)
+	if err != nil || j.lost.Add(-1) < 0 {
+		return ack, err
+	}
+	return nil, context.DeadlineExceeded
+}
+
+// TestIngestReturns503WhenAckUnknown: JetStream stored the batch but the ack
+// timed out. Ingest answers 503 with Retry-After and says the batch may be
+// stored. The client's retry with the same batch_id is a replay of one message.
+func TestIngestReturns503WhenAckUnknown(t *testing.T) {
+	const wantDetail = "The batch was not stored or its storage was not confirmed; retry with the same batch_id"
+	js, connected := natsJS(t)
+	lossy := &ackLostJS{JetStream: js}
+	lossy.lost.Store(1)
+	sink := newSink(t, lossy, connected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
+	mustOK(t, sink.Prepare(t.Context()))
+	h := intake(t, sink, 1)
+	h.SetReady(true)
+	body := marshal(t, sample())
+
+	first := post(h, body, protobuf, "")
+	if first.Code != 503 || first.Header().Get("Retry-After") != "2" {
+		t.Fatalf("ack-unknown publish returned %d %v: %s", first.Code, first.Header(), first.Body)
+	}
+	var doc map[string]any
+	mustOK(t, json.Unmarshal(first.Body.Bytes(), &doc))
+	if doc["detail"] != wantDetail {
+		t.Fatalf("503 detail = %v, want %q", doc["detail"], wantDetail)
+	}
+
+	retry := receipt(t, post(h, body, protobuf, ""))
+	info := streamInfo(t, js, "raw-a1")
+	if !retry.Duplicate || retry.Accepted != 0 || info.State.Msgs != 1 {
+		t.Fatalf("retry receipt %+v with %d stream messages, want a replay of the one stored batch", retry, info.State.Msgs)
 	}
 }
 
@@ -940,5 +988,95 @@ func TestMaintainToleratesTransientCheckFailure(t *testing.T) {
 			t.Fatalf("after %d checks ready=%v, want %v", index, got, want[index])
 		}
 		backend.checks <- result
+	}
+}
+
+// electionJS models a raw stream leader change. The first publish finds no
+// stream responder. The second publish is stored, but its ack is lost until the
+// attempt deadline, like a leader that stored the batch and then died. Later
+// publishes reach the new leader.
+type electionJS struct {
+	jetstream.JetStream
+	calls atomic.Int32
+}
+
+func (j *electionJS) PublishMsg(ctx context.Context, msg *nats.Msg, opts ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
+	switch j.calls.Add(1) {
+	case 1:
+		return nil, jetstream.ErrNoStreamResponse
+	case 2:
+		if _, err := j.JetStream.PublishMsg(ctx, msg, opts...); err != nil {
+			return nil, err
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return j.JetStream.PublishMsg(ctx, msg, opts...)
+}
+
+// TestPublishRetriesDuringLeaderElection: ingest retries the raw publish
+// through no responders and an ack timeout, answers 202 in under 3 s, and the
+// receipt counts the batch that this request stored.
+func TestPublishRetriesDuringLeaderElection(t *testing.T) {
+	js, connected := natsJS(t)
+	election := &electionJS{JetStream: js}
+	sink := newSink(t, election, connected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
+	mustOK(t, sink.Prepare(t.Context()))
+	h := intake(t, sink, 1)
+	h.SetReady(true)
+
+	start := time.Now()
+	r := receipt(t, post(h, marshal(t, sample()), protobuf, ""))
+	elapsed := time.Since(start)
+	if elapsed >= 3*time.Second {
+		t.Fatalf("publish retries took %s, want < 3s", elapsed)
+	}
+	if calls := election.calls.Load(); calls != 3 {
+		t.Fatalf("raw publish attempts = %d, want 3", calls)
+	}
+	if r.Accepted != 1 || r.Duplicate {
+		t.Fatalf("receipt %+v, want accepted=1 duplicate=false: this request stored the batch", r)
+	}
+	if n := streamInfo(t, js, "raw-a1").State.Msgs; n != 1 {
+		t.Fatalf("raw stream has %d messages, want 1", n)
+	}
+}
+
+// quarantineDownJS fails every lookup of the quarantine stream, like the R1
+// quarantine-raw-a1 whose only server js-a2 was stopped in EXP-A10.
+type quarantineDownJS struct{ jetstream.JetStream }
+
+func (j quarantineDownJS) Stream(ctx context.Context, name string) (jetstream.Stream, error) {
+	if name == "quarantine-raw-a1" {
+		return nil, context.DeadlineExceeded
+	}
+	return j.JetStream.Stream(ctx, name)
+}
+
+// TestReadyzIgnoresQuarantineStream: readiness depends only on the ingest's own
+// raw stream (INGEST_STREAM). A quarantine stream that cannot be reached does
+// not make /readyz fail.
+func TestReadyzIgnoresQuarantineStream(t *testing.T) {
+	js, connected := natsJS(t)
+	sink := newSink(t, quarantineDownJS{js}, connected, testRawMaxBytes, 1<<30, noop.NewMeterProvider().Meter("test"))
+	h := intake(t, sink, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go h.Maintain(ctx, sink)
+	probe := admin.New(0, map[string]func(context.Context) bool{"store": h.Ready})
+	status := func() int {
+		response := httptest.NewRecorder()
+		probe.ServeHTTP(response, httptest.NewRequest("GET", "/readyz", nil))
+		return response.Code
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for status() != 200 {
+		if time.Now().After(deadline) {
+			t.Fatal("/readyz = 503 while only the quarantine stream lookup fails, want 200")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := streamInfo(t, js, "raw-a1").Config.Name; got != "raw-a1" {
+		t.Fatalf("raw stream = %q, want raw-a1", got)
 	}
 }

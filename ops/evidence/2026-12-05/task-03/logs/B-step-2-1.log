@@ -1,0 +1,6 @@
+--- FAIL: TestResendAfterDedupWindowStoresOnce (38.54s)
+    jetstream_test.go:194: timed out waiting for PostgreSQL
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	39.283s
+FAIL
+exit=1

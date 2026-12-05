@@ -1,0 +1,40 @@
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	5.626s
+2026/12/05 04:48:42 WARN Batch storage failed batch_id=batch-1 error="nats: nats: API error: code=503 err_code=10077 description=maximum bytes exceeded"
+--- FAIL: TestIngestReturns503WhenAckUnknown (6.24s)
+    server_test.go:407: 503 detail = Storage cannot accept the batch, want "The batch was not stored or its storage was not confirmed; retry with the same batch_id"
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	173.386s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	2.597s
+{"ts":"2026-12-05T04:48:19.743194+09:00","level":"WARN","msg":"JetStream processor batch failed","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"9c557bfd5d44d72feb9a926243d8b424","span_id":"677b336f3eee8e78","stream":"raw-fixture","error":"timeout: context deadline exceeded"}
+{"ts":"2026-12-05T04:48:23.361663+09:00","level":"ERROR","msg":"Processor message reached max deliveries","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"56dc33cf9faef70fbe11c9c5cceb4658","span_id":"952238c84a170386","stream":"raw-fixture","stream_seq":1,"num_delivered":2,"batch_id":"0","error":"timeout: context deadline exceeded"}
+{"ts":"2026-12-05T04:48:23.363199+09:00","level":"ERROR","msg":"Processor message reached max deliveries","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"56dc33cf9faef70fbe11c9c5cceb4658","span_id":"952238c84a170386","stream":"raw-fixture","stream_seq":2,"num_delivered":2,"batch_id":"1","error":"timeout: context deadline exceeded"}
+{"ts":"2026-12-05T04:48:23.363793+09:00","level":"ERROR","msg":"Processor message reached max deliveries","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"56dc33cf9faef70fbe11c9c5cceb4658","span_id":"952238c84a170386","stream":"raw-fixture","stream_seq":3,"num_delivered":2,"batch_id":"2","error":"timeout: context deadline exceeded"}
+{"ts":"2026-12-05T04:48:23.365148+09:00","level":"WARN","msg":"JetStream processor batch failed","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"56dc33cf9faef70fbe11c9c5cceb4658","span_id":"952238c84a170386","stream":"raw-fixture","error":"timeout: context deadline exceeded"}
+--- FAIL: TestFencedProcessorWaitsToPullAndRecovers (56.53s)
+    jetstream_test.go:145: summary count = 0, want 3
+{"ts":"2026-12-05T04:48:30.059025+09:00","level":"WARN","msg":"Asset cache refresh failed; using previous cache","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"asset query failed"}
+{"ts":"2026-12-05T04:48:30.062184+09:00","level":"WARN","msg":"Latest state flush failed at shutdown; retrying","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"db unavailable"}
+{"ts":"2026-12-05T04:48:30.565976+09:00","level":"WARN","msg":"Latest state flush failed at shutdown; retrying","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"db unavailable"}
+{"ts":"2026-12-05T04:48:31.571681+09:00","level":"WARN","msg":"Latest state flush failed at shutdown; retrying","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"still down"}
+{"ts":"2026-12-05T04:48:32.073122+09:00","level":"ERROR","msg":"Latest state not flushed at shutdown","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","keys":4,"error":"still down"}
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	61.244s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	3.913s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	2.854s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	37.747s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	76.538s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	2.893s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	19.296s
+2026/12/05 04:47:36 WARN Instruction store unavailable error_type=context.deadlineExceededError
+2026/12/05 04:47:36 WARN Instruction store unavailable error_type=context.deadlineExceededError
+2026/12/05 04:47:36 ERROR Instruction request failed (panic) panic=boom stack="goroutine 116 [running]:\nruntime/debug.Stack()\n\t/Users/yang/.cache/jammy-tools/go/src/runtime/debug/stack.go:26 +0x6c\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).dispatch.func1()\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api.go:189 +0xd0\npanic({0x104680740?, 0x104505c30?})\n\t/Users/yang/.cache/jammy-tools/go/src/runtime/panic.go:859 +0x120\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.TestStoreFailures.func1({0xc0002d3468?, 0x102fea358?})\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api_test.go:474 +0x34\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*fakeStore).Detail(0xc0000ef4a0, {0x1?, 0x0?}, {0xc000051795, 0x1})\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api_test.go:89 +0x278\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).get(0xc0002c4a20, {0x1047a9048, 0xc0003a0060}, 0xc0002d3a68, {0xc000051795, 0x1})\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api.go:296 +0xa4\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).dispatch(0xc0002c4a20, {0x1047a9048, 0xc0003a0060}, 0xc0002d3a68, {0x103bcbfb1, 0x15})\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api.go:208 +0x4d4\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).ServeHTTP(0xc0002c4a20, {0x1047a6168, 0xc00039e240}, 0xc000394b40)\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api.go:113 +0x304\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.send({0x10479c430, 0xc0002c4a20}, {0x0, 0x0, 0x0}, {{0x103bbaff2, 0x3}, {0x103bc8ddd, 0x12}, {0x0, ...}, ...})\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api_test.go:153 +0x16c\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.TestStoreFailures(0xc00028e248)\n\t/Users/yang/orca/workspaces/jammy-application/t03-part-a/apps/instruction-api/internal/api/api_test.go:475 +0x2b8\ntesting.tRunner(0xc00028e248, 0x1047af718)\n\t/Users/yang/.cache/jammy-tools/go/src/testing/testing.go:2195 +0x168\ncreated by testing.(*T).Run in goroutine 1\n\t/Users/yang/.cache/jammy-tools/go/src/testing/testing.go:2260 +0x7c0\n"
+--- FAIL: TestSubmitQueryTimeout (8.16s)
+    api_test.go:888: Submit returned timeout: context deadline exceeded after 6.709800208s
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	63.608s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	1.687s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	1.972s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	5.637s
+FAIL
+exit=1

@@ -26,22 +26,32 @@ const protobuf = "application/x-protobuf"
 // quarantineBudget bounds the time spent waiting for quarantine acks in one request.
 const quarantineBudget = 5 * time.Second
 
+// A raw publish is retried within the publish retry total (PUBLISH_RETRY_TOTAL)
+// while the stream has no responder or an attempt times out, as during a
+// JetStream leader election. Retries reuse Nats-Msg-Id, so a stored attempt is
+// deduplicated by the stream.
+const (
+	publishAttemptTimeout = time.Second
+	publishRetryWait      = 250 * time.Millisecond
+)
+
 type Sink struct {
-	js        jetstream.JetStream
-	connected func() bool
-	raw       jetstream.StreamConfig
-	rejected  jetstream.StreamConfig
-	failures  metric.Int64Counter
-	encoder   *zstd.Encoder
+	js                jetstream.JetStream
+	connected         func() bool
+	raw               jetstream.StreamConfig
+	rejected          jetstream.StreamConfig
+	failures          metric.Int64Counter
+	encoder           *zstd.Encoder
+	publishRetryTotal time.Duration
 }
 
-func New(js jetstream.JetStream, connected func() bool, name string, maxAge time.Duration, maxBytes int64, quarantineAge time.Duration, quarantineBytes int64, replicas, quarantineReplicas int, meter metric.Meter) (*Sink, error) {
+func New(js jetstream.JetStream, connected func() bool, name string, maxAge time.Duration, maxBytes int64, quarantineAge time.Duration, quarantineBytes int64, replicas, quarantineReplicas int, publishRetryTotal time.Duration, meter metric.Meter) (*Sink, error) {
 	raw := streamConfig(name, "jammy.raw."+name, maxAge, maxBytes, replicas)
 	rejected := streamConfig("quarantine-"+name, "jammy.quarantine."+name, quarantineAge, quarantineBytes, quarantineReplicas)
 	failures, err := meter.Int64Counter("jammy_ingest_quarantine_failures")
 	// Shared for the process lifetime; EncodeAll is safe for concurrent use.
 	encoder, encoderErr := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(1)))
-	return &Sink{js: js, connected: connected, raw: raw, rejected: rejected, failures: failures, encoder: encoder}, errors.Join(err, encoderErr)
+	return &Sink{js: js, connected: connected, raw: raw, rejected: rejected, failures: failures, encoder: encoder, publishRetryTotal: publishRetryTotal}, errors.Join(err, encoderErr)
 }
 
 func streamConfig(name, subject string, maxAge time.Duration, maxBytes int64, replicas int) jetstream.StreamConfig {
@@ -52,15 +62,18 @@ func streamConfig(name, subject string, maxAge time.Duration, maxBytes int64, re
 	}
 }
 
-// Prepare creates missing streams and never modifies existing ones.
+// Prepare creates missing streams and never modifies existing ones. Only the
+// raw stream is required. A quarantine stream failure is logged; rejected events
+// then count in jammy_ingest_quarantine_failures instead of failing batches.
 func (s *Sink) Prepare(ctx context.Context) error {
 	if !s.connected() {
 		return errors.New("NATS unavailable")
 	}
-	for _, cfg := range []jetstream.StreamConfig{s.raw, s.rejected} {
-		if err := s.ensure(ctx, cfg); err != nil {
-			return fmt.Errorf("stream %s: %w", cfg.Name, err)
-		}
+	if err := s.ensure(ctx, s.raw); err != nil {
+		return fmt.Errorf("stream %s: %w", s.raw.Name, err)
+	}
+	if err := s.ensure(ctx, s.rejected); err != nil {
+		slog.WarnContext(ctx, "Quarantine stream prepare failed", "stream", s.rejected.Name, "error", err)
 	}
 	return nil
 }
@@ -102,16 +115,14 @@ func (s *Sink) ensure(ctx context.Context, cfg jetstream.StreamConfig) error {
 	return nil
 }
 
+// Check reports whether the ingest's own raw stream is reachable. The quarantine
+// stream is not checked: its failures are counted and logged per batch.
 func (s *Sink) Check(ctx context.Context) bool {
 	if !s.connected() {
 		return false
 	}
-	for _, cfg := range []jetstream.StreamConfig{s.raw, s.rejected} {
-		if _, err := s.js.Stream(ctx, cfg.Name); err != nil {
-			return false
-		}
-	}
-	return true
+	_, err := s.js.Stream(ctx, s.raw.Name)
+	return err == nil
 }
 
 func (s *Sink) Store(ctx context.Context, req server.Batch) (bool, error) {
@@ -234,8 +245,43 @@ func (s *Sink) quarantine(ctx context.Context, req server.Batch, newMsg func(str
 	return false
 }
 
+// publish stores msg in stream, retrying within s.publishRetryTotal while the
+// stream has no responder or an attempt times out. After a timed-out attempt the
+// stream may hold the message, so a later duplicate ack is reported as new: this
+// request stored the batch.
 func (s *Sink) publish(ctx context.Context, msg *nats.Msg, stream string) (*jetstream.PubAck, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.publishRetryTotal)
 	defer cancel()
-	return s.js.PublishMsg(ctx, msg, jetstream.WithExpectStream(stream))
+	stored := false
+	for {
+		attempt, cancelAttempt := context.WithTimeout(ctx, publishAttemptTimeout)
+		ack, err := s.js.PublishMsg(attempt, msg, jetstream.WithExpectStream(stream))
+		timedOut := errors.Is(attempt.Err(), context.DeadlineExceeded)
+		cancelAttempt()
+		if err == nil {
+			if stored {
+				ack.Duplicate = false
+			}
+			return ack, nil
+		}
+		if !retryable(err, timedOut) || ctx.Err() != nil {
+			return nil, err
+		}
+		stored = stored || timedOut
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(publishRetryWait):
+		}
+	}
+}
+
+// retryable reports whether a failed publish attempt may succeed later: no
+// stream responder (no leader yet), or the attempt's own deadline expired.
+// Stream errors such as a full stream are final.
+func retryable(err error, attemptTimedOut bool) bool {
+	if errors.Is(err, jetstream.ErrNoStreamResponse) || errors.Is(err, nats.ErrNoResponders) {
+		return true
+	}
+	return attemptTimedOut && errors.Is(err, context.DeadlineExceeded)
 }

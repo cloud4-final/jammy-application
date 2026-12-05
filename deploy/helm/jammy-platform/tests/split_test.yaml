@@ -66,8 +66,11 @@ tests:
       - equal:
           path: spec.template.spec.nodeSelector
           value: {role: ingest}
-      - notExists:
+      - equal:
           path: spec.template.spec.tolerations
+          value:
+            - {effect: NoExecute, key: node.kubernetes.io/not-ready, operator: Exists, tolerationSeconds: 30}
+            - {effect: NoExecute, key: node.kubernetes.io/unreachable, operator: Exists, tolerationSeconds: 30}
       - equal:
           path: spec.template.spec.topologySpreadConstraints[0].topologyKey
           value: kubernetes.io/hostname

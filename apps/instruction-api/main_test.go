@@ -217,7 +217,7 @@ type blockingStore struct {
 	entered, release chan struct{}
 }
 
-func (s blockingStore) Submit(context.Context, instruction.Instruction, []byte, *int64) (repo.Receipt, bool, error) {
+func (s blockingStore) Submit(context.Context, instruction.Instruction, []byte, *int64, string, string) (repo.Receipt, bool, error) {
 	close(s.entered)
 	<-s.release
 	return repo.Receipt{InstructionID: "drain", Status: "accepted", ReceivedAt: "2026-11-23T01:00:00+00:00"}, true, nil

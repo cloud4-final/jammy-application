@@ -21,7 +21,7 @@ func TestStreamConfigReplicas(t *testing.T) {
 	if got := streamConfig("raw-a1", "jammy.raw.raw-a1", time.Hour, 1<<20, 3).Replicas; got != 3 {
 		t.Fatalf("Replicas = %d, want 3", got)
 	}
-	sink, err := New(nil, nil, "raw-a1", time.Hour, 1<<20, time.Hour, 1<<20, 3, 2, noop.NewMeterProvider().Meter("test"))
+	sink, err := New(nil, nil, "raw-a1", time.Hour, 1<<20, time.Hour, 1<<20, 3, 2, 3*time.Second, noop.NewMeterProvider().Meter("test"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func (c *capturingJS) PublishMsg(_ context.Context, msg *nats.Msg, _ ...jetstrea
 
 func TestConcurrentJSONStoreSharesEncoder(t *testing.T) {
 	js := &capturingJS{msgs: map[string]*nats.Msg{}}
-	sink, err := New(js, nil, "raw-a1", time.Hour, 1<<20, time.Hour, 1<<20, 1, 1, noop.NewMeterProvider().Meter("test"))
+	sink, err := New(js, nil, "raw-a1", time.Hour, 1<<20, time.Hour, 1<<20, 1, 1, 3*time.Second, noop.NewMeterProvider().Meter("test"))
 	if err != nil {
 		t.Fatal(err)
 	}

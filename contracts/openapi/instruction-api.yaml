@@ -32,6 +32,22 @@ paths:
             format: int64
             minimum: 0
             maximum: 9223372036854775807
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: >-
+            Optional retry key of 1 to 255 visible ASCII characters, scoped to the
+            signing key ID (X-Jammy-Key-Id). When an instruction was already stored
+            under the same key ID and key, at this site or at the other site sharing
+            the replicated database, the API returns 200 with that instruction and
+            stores nothing, whatever the body holds. Without the header, the
+            instruction ID and exact body decide replays. This header is excluded
+            from the signing input.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: '^[!-~]+$'
       requestBody:
         required: true
         content:
@@ -46,7 +62,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/InstructionReceipt'
         '200':
-          description: The same instruction ID and exact body were already received.
+          description: >-
+            The same instruction ID and exact body were already received, or an
+            instruction was already stored under the same signing key ID and Idempotency-Key.
           content:
             application/json:
               schema:
@@ -58,7 +76,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '400':
-          description: bad_request. The X-Jammy-Lease-Epoch header is malformed.
+          description: bad_request. The X-Jammy-Lease-Epoch or Idempotency-Key header is malformed.
           content: *problemContent
         '409':
           description: >-

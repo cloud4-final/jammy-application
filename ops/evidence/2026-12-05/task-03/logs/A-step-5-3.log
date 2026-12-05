@@ -1,0 +1,7 @@
+0c09ba5 chore(evidence): task 3 part A step 4
+84d1b53 chore(evidence): task 3 part A step 3
+076b5e6 fix(ingest): say a 503 batch may be stored and must be retried with the same batch_id
+92ff348 chore(evidence): task 3 part A step 2
+21b9983 chore(evidence): task 3 part A step 1
+8b336dc test(ingest): add TestIngestReturns503WhenAckUnknown
+exit=0

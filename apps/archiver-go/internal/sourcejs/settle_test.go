@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -88,35 +89,35 @@ func (c *onceConsumer) Fetch(_ int, _ ...jetstream.FetchOpt) (jetstream.MessageB
 	return fixtureBatch{messages}, nil
 }
 
-func runAlwaysFailing(t *testing.T, delivered uint64) (*recordingMessage, int, int, error) {
+func runAlwaysFailing(t *testing.T, delivered uint64) (*recordingMessage, int, []string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	message := &recordingMessage{body: []byte("abc"), headers: nats.Header{"Nats-Msg-Id": {"batch-1"}}, seq: 7, delivered: delivered}
 	flushes := 0
+	var reasons []string
 	consumer := &onceConsumer{message: message}
 	consumer.onFetch = func(requests int) {
 		if requests > 1 {
 			cancel()
 		}
 	}
-	deadLetters := 0
-	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, 10, func(_ context.Context, messages []jetstream.Msg) error {
+	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, func(_ context.Context, messages []jetstream.Msg) error {
 		if len(messages) != 1 {
 			t.Fatalf("got %d messages, want 1", len(messages))
 		}
 		flushes++
 		return errors.New("s3 unavailable")
-	}, func(int) {}, func(context.Context) { deadLetters++ })
+	}, func(int) {}, nil, func(_ context.Context, reason string) { reasons = append(reasons, reason) })
 	if consumer.requests < 2 {
 		t.Fatalf("Run did not fetch again after settling the batch")
 	}
-	return message, flushes, deadLetters, err
+	return message, flushes, reasons, err
 }
 
 func TestRunNaksAfterFlushAttempts(t *testing.T) {
 	started := time.Now()
-	message, flushes, deadLetters, err := runAlwaysFailing(t, 2)
+	message, flushes, reasons, err := runAlwaysFailing(t, 2)
 	if err != nil {
 		t.Fatalf("Run returned %v, want nil", err)
 	}
@@ -129,24 +130,11 @@ func TestRunNaksAfterFlushAttempts(t *testing.T) {
 	if message.naks != 1 || message.nakDelay < 8*time.Second || message.nakDelay > 12*time.Second {
 		t.Fatalf("naks=%d delay=%s, want one NAK of 10s +/-20%%", message.naks, message.nakDelay)
 	}
-	if message.terms != 0 || deadLetters != 0 || message.acked != 0 {
-		t.Fatalf("terms=%d deadLetters=%d acked=%d, want none", message.terms, deadLetters, message.acked)
+	if !slices.Equal(reasons, []string{"unknown"}) {
+		t.Fatalf("retry reasons=%v, want [unknown]", reasons)
 	}
-}
-
-func TestRunTerminatesOnLastDelivery(t *testing.T) {
-	message, flushes, deadLetters, err := runAlwaysFailing(t, 10)
-	if err != nil {
-		t.Fatalf("Run returned %v, want nil", err)
-	}
-	if flushes != flushAttempts {
-		t.Fatalf("flush called %d times, want %d", flushes, flushAttempts)
-	}
-	if message.terms != 1 || message.termReason != "max_deliver" || deadLetters != 1 {
-		t.Fatalf("terms=%d reason=%q deadLetters=%d, want one max_deliver termination", message.terms, message.termReason, deadLetters)
-	}
-	if message.naks != 0 {
-		t.Fatalf("naks=%d, want none on last delivery", message.naks)
+	if message.terms != 0 || message.acked != 0 {
+		t.Fatalf("terms=%d acked=%d, want none", message.terms, message.acked)
 	}
 }
 

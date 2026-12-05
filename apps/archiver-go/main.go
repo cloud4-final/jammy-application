@@ -176,9 +176,6 @@ func load() (settings, error) {
 	return cfg, nil
 }
 
-// maxDeliver is fixed: after the tenth delivery a batch is dead-lettered.
-const maxDeliver = 10
-
 // s3ResponseHeaderTimeout bounds the wait for response headers after the
 // request body is sent, so a stalled S3 call fails instead of hanging a flush.
 const s3ResponseHeaderTimeout = 60 * time.Second
@@ -200,7 +197,9 @@ func withResponseHeaderTimeout(opts s3.Options, d time.Duration) s3.Options {
 func consumerConfig(cfg settings, stream string) jetstream.ConsumerConfig {
 	return jetstream.ConsumerConfig{
 		Durable: cfg.consumer, AckPolicy: jetstream.AckExplicitPolicy, AckWait: cfg.ackWait,
-		FilterSubject: "jammy.raw." + stream, MaxDeliver: maxDeliver,
+		// MaxDeliver -1 is unlimited: a batch whose upload keeps failing with a
+		// transient error stays in JetStream until the upload succeeds.
+		FilterSubject: "jammy.raw." + stream, MaxDeliver: -1,
 	}
 }
 
@@ -307,6 +306,12 @@ func (cfg settings) run(ctx context.Context) error {
 	recordFile := func(ctx context.Context, result string) {
 		files.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
 	}
+	recordRetry := func(ctx context.Context, reason string) {
+		files.Add(ctx, 1, metric.WithAttributes(
+			attribute.String("result", "retry"),
+			attribute.String("reason", reason),
+		))
+	}
 	archive := pq.Archive{Objects: objects, Dir: cfg.stage, Level: cfg.zstdLevel,
 		Uploaded: func(ctx context.Context, size int64, elapsed time.Duration) {
 			bytes.Add(ctx, size)
@@ -324,9 +329,11 @@ func (cfg settings) run(ctx context.Context) error {
 				work, span := tracer.Start(context.WithoutCancel(ctx), "archive.export")
 				exported, err := exporter.ExportNext(work)
 				if err != nil {
+					reason := sourcejs.RetryReason(err)
+					recordRetry(work, reason)
 					span.RecordError(err)
 					span.SetStatus(codes.Error, err.Error())
-					slog.WarnContext(work, "Direct DB archive export failed", "error", err)
+					slog.WarnContext(work, "Direct DB archive export failed", "reason", reason, "error", err)
 				}
 				span.End()
 				if err != nil {
@@ -352,7 +359,7 @@ func (cfg settings) run(ctx context.Context) error {
 						consumer, err := js.CreateOrUpdateConsumer(ctx, stream, consumerConfig(cfg, stream))
 						if err == nil {
 							status.ready.Store(true)
-							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), maxDeliver, func(work context.Context, messages []jetstream.Msg) error {
+							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), func(work context.Context, messages []jetstream.Msg) error {
 								parent, links := sourcejs.FlushTraceContext(work, messages)
 								work, span := tracer.Start(parent, "archive.flush", trace.WithSpanKind(trace.SpanKindConsumer), trace.WithLinks(links...))
 								defer span.End()
@@ -360,10 +367,10 @@ func (cfg settings) run(ctx context.Context) error {
 								if err != nil {
 									span.RecordError(err)
 									span.SetStatus(codes.Error, err.Error())
-									slog.WarnContext(work, "JetStream archive flush failed", "error", err)
+									slog.WarnContext(work, "JetStream archive flush failed", "reason", sourcejs.RetryReason(err), "error", err)
 								}
 								return err
-							}, func(n int) { status.unacked.Store(int64(n)) }, func(ctx context.Context) { recordFile(ctx, "dead_letter") })
+							}, func(n int) { status.unacked.Store(int64(n)) }, func(ctx context.Context) { recordFile(ctx, "dead_letter") }, recordRetry)
 						}
 						if err != nil && ctx.Err() == nil {
 							slog.WarnContext(ctx, "JetStream archive consumer unavailable", "stream", stream, "error", err)

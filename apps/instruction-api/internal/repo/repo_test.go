@@ -55,7 +55,7 @@ func TestRepoAcquireTimeout2s(t *testing.T) {
 	r := New(pool, "a", false, nil)
 	for name, call := range map[string]func() error{
 		"submit": func() error {
-			_, _, err := r.Submit(context.Background(), instruction.Instruction{ID: "x"}, nil, nil)
+			_, _, err := r.Submit(context.Background(), instruction.Instruction{ID: "x"}, nil, nil, "", "")
 			return err
 		},
 		"detail": func() error {

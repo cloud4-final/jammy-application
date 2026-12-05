@@ -51,6 +51,13 @@
             "caConfigMapKey": {"type": "string", "minLength": 1}
           }
         },
+        "archive": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "store": {"type": "string", "enum": ["garage", "aws"]}
+          }
+        },
         "otlpEndpoint": {"type": "string"},
         "monitoringNamespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", "maxLength": 63},
         "environment": {"type": "string", "minLength": 1},
@@ -124,7 +131,7 @@
       "type": "object",
       "properties": {
         "enabled": {"type": "boolean"},
-        "replicas": {"type": "integer", "minimum": 1},
+        "replicas": {"type": "integer", "minimum": 0},
         "spread": {"type": "boolean"},
         "resources": {"type": "object"},
         "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},

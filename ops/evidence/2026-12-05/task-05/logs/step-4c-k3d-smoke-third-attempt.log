@@ -1,0 +1,353 @@
+ Network jammy-helm-mvp-62709_default  Creating
+ Network jammy-helm-mvp-62709_default  Created
+ Volume "jammy-helm-mvp-62709_pg-primary"  Creating
+ Volume "jammy-helm-mvp-62709_pg-primary"  Created
+ Volume "jammy-helm-mvp-62709_seaweedfs"  Creating
+ Volume "jammy-helm-mvp-62709_seaweedfs"  Created
+ Container jammy-helm-mvp-62709-elasticmq-1  Creating
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Creating
+ Container jammy-helm-mvp-62709-pg-primary-1  Creating
+ Container jammy-helm-mvp-62709-seaweedfs-1  Creating
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Created
+ Container jammy-helm-mvp-62709-elasticmq-1  Created
+ Container jammy-helm-mvp-62709-seaweedfs-1  Created
+ Container jammy-helm-mvp-62709-pg-primary-1  Created
+ Container jammy-helm-mvp-62709-pg-primary-1  Starting
+ Container jammy-helm-mvp-62709-seaweedfs-1  Starting
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Starting
+ Container jammy-helm-mvp-62709-elasticmq-1  Starting
+ Container jammy-helm-mvp-62709-pg-primary-1  Started
+ Container jammy-helm-mvp-62709-elasticmq-1  Started
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Started
+ Container jammy-helm-mvp-62709-seaweedfs-1  Started
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Waiting
+ Container jammy-helm-mvp-62709-elasticmq-1  Waiting
+ Container jammy-helm-mvp-62709-pg-primary-1  Waiting
+ Container jammy-helm-mvp-62709-seaweedfs-1  Waiting
+ Container jammy-helm-mvp-62709-elasticmq-1  Healthy
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Healthy
+ Container jammy-helm-mvp-62709-seaweedfs-1  Healthy
+ Container jammy-helm-mvp-62709-pg-primary-1  Healthy
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0000] Re-using existing network 'jammy-helm-mvp-62709_default' (eb7d751b9a01ed172e053a70d6423f2bee55168381f7602a3f2e10478ee3ce55) 
+[36mINFO[0m[0000] Created image volume k3d-jammy-helm-mvp-62709-images 
+[36mINFO[0m[0000] Starting new tools node...                   
+[36mINFO[0m[0000] Starting node 'k3d-jammy-helm-mvp-62709-tools' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-mvp-62709-server-0' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-mvp-62709-agent-0' 
+[36mINFO[0m[0001] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0001] Starting new tools node...                   
+[36mINFO[0m[0002] Starting node 'k3d-jammy-helm-mvp-62709-tools' 
+[36mINFO[0m[0003] Starting cluster 'jammy-helm-mvp-62709'      
+[36mINFO[0m[0003] Starting servers...                          
+[36mINFO[0m[0003] Starting node 'k3d-jammy-helm-mvp-62709-server-0' 
+[36mINFO[0m[0007] Starting agents...                           
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-mvp-62709-agent-0' 
+[36mINFO[0m[0010] All helpers already running.                 
+[36mINFO[0m[0010] Injecting records for hostAliases (incl. host.k3d.internal) and for 7 network members into CoreDNS configmap... 
+[36mINFO[0m[0012] Cluster 'jammy-helm-mvp-62709' created successfully! 
+[36mINFO[0m[0012] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write jammy-helm-mvp-62709)
+kubectl cluster-info
+[36mINFO[0m[0000] Importing image(s) into cluster 'jammy-helm-mvp-62709' 
+[36mINFO[0m[0001] Saving 8 image(s) from runtime...            
+[36mINFO[0m[0006] Importing images into nodes...               
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-mvp-62709-images-20261205102331.tar' into node 'k3d-jammy-helm-mvp-62709-server-0'... 
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-mvp-62709-images-20261205102331.tar' into node 'k3d-jammy-helm-mvp-62709-agent-0'... 
+[31mERRO[0m[0009] failed to import images in node 'k3d-jammy-helm-mvp-62709-server-0': Exec process in node 'k3d-jammy-helm-mvp-62709-server-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0009] failed to import images in node 'k3d-jammy-helm-mvp-62709-agent-0': Exec process in node 'k3d-jammy-helm-mvp-62709-agent-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[36mINFO[0m[0009] Removing the tarball(s) from image volume... 
+[36mINFO[0m[0010] Removing k3d-tools node...                   
+[36mINFO[0m[0010] Successfully imported image(s)               
+[36mINFO[0m[0010] Successfully imported 8 image(s) into 1 cluster(s) 
+node/k3d-jammy-helm-mvp-62709-agent-0 labeled
+namespace/jammy created
+deploy/helm/k3d-smoke.sh: line 99: extra_secret_args[@]: unbound variable
+[36mINFO[0m[0000] Deleting cluster 'jammy-helm-mvp-62709'      
+[36mINFO[0m[0001] Deleting 1 attached volumes...               
+[36mINFO[0m[0001] Removing cluster details from default kubeconfig... 
+[36mINFO[0m[0001] Removing standalone kubeconfig file (if there is one)... 
+[36mINFO[0m[0001] Successfully deleted cluster jammy-helm-mvp-62709! 
+ Container jammy-helm-mvp-62709-pg-primary-1  Stopping
+ Container jammy-helm-mvp-62709-elasticmq-1  Stopping
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Stopping
+ Container jammy-helm-mvp-62709-seaweedfs-1  Stopping
+ Container jammy-helm-mvp-62709-elasticmq-1  Stopped
+ Container jammy-helm-mvp-62709-elasticmq-1  Removing
+ Container jammy-helm-mvp-62709-pg-primary-1  Stopped
+ Container jammy-helm-mvp-62709-pg-primary-1  Removing
+ Container jammy-helm-mvp-62709-elasticmq-1  Removed
+ Container jammy-helm-mvp-62709-pg-primary-1  Removed
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Stopped
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Removing
+ Container jammy-helm-mvp-62709-dynamodb-local-1  Removed
+ Container jammy-helm-mvp-62709-seaweedfs-1  Stopped
+ Container jammy-helm-mvp-62709-seaweedfs-1  Removing
+ Container jammy-helm-mvp-62709-seaweedfs-1  Removed
+ Volume jammy-helm-mvp-62709_seaweedfs  Removing
+ Network jammy-helm-mvp-62709_default  Removing
+ Volume jammy-helm-mvp-62709_pg-primary  Removing
+ Volume jammy-helm-mvp-62709_seaweedfs  Removed
+ Volume jammy-helm-mvp-62709_pg-primary  Removed
+ Network jammy-helm-mvp-62709_default  Removed
+ Network jammy-helm-split-62709_default  Creating
+ Network jammy-helm-split-62709_default  Created
+ Volume "jammy-helm-split-62709_seaweedfs"  Creating
+ Volume "jammy-helm-split-62709_seaweedfs"  Created
+ Volume "jammy-helm-split-62709_pg-primary"  Creating
+ Volume "jammy-helm-split-62709_pg-primary"  Created
+ Volume "jammy-helm-split-62709_pg-standby"  Creating
+ Volume "jammy-helm-split-62709_pg-standby"  Created
+ Volume "jammy-helm-split-62709_nats"  Creating
+ Volume "jammy-helm-split-62709_nats"  Created
+ Container jammy-helm-split-62709-seaweedfs-1  Creating
+ Container jammy-helm-split-62709-pg-primary-1  Creating
+ Container jammy-helm-split-62709-nats-1  Creating
+ Container jammy-helm-split-62709-dynamodb-local-1  Creating
+ Container jammy-helm-split-62709-elasticmq-1  Creating
+ Container jammy-helm-split-62709-dynamodb-local-1  Created
+ Container jammy-helm-split-62709-nats-1  Created
+ Container jammy-helm-split-62709-pg-primary-1  Created
+ Container jammy-helm-split-62709-pg-standby-1  Creating
+ Container jammy-helm-split-62709-elasticmq-1  Created
+ Container jammy-helm-split-62709-seaweedfs-1  Created
+ Container jammy-helm-split-62709-pg-standby-1  Created
+ Container jammy-helm-split-62709-pg-primary-1  Starting
+ Container jammy-helm-split-62709-nats-1  Starting
+ Container jammy-helm-split-62709-elasticmq-1  Starting
+ Container jammy-helm-split-62709-seaweedfs-1  Starting
+ Container jammy-helm-split-62709-dynamodb-local-1  Starting
+ Container jammy-helm-split-62709-nats-1  Started
+ Container jammy-helm-split-62709-elasticmq-1  Started
+ Container jammy-helm-split-62709-seaweedfs-1  Started
+ Container jammy-helm-split-62709-dynamodb-local-1  Started
+ Container jammy-helm-split-62709-pg-primary-1  Started
+ Container jammy-helm-split-62709-pg-primary-1  Waiting
+ Container jammy-helm-split-62709-pg-primary-1  Healthy
+ Container jammy-helm-split-62709-pg-standby-1  Starting
+ Container jammy-helm-split-62709-pg-standby-1  Started
+ Container jammy-helm-split-62709-elasticmq-1  Waiting
+ Container jammy-helm-split-62709-nats-1  Waiting
+ Container jammy-helm-split-62709-seaweedfs-1  Waiting
+ Container jammy-helm-split-62709-pg-primary-1  Waiting
+ Container jammy-helm-split-62709-pg-standby-1  Waiting
+ Container jammy-helm-split-62709-dynamodb-local-1  Waiting
+ Container jammy-helm-split-62709-dynamodb-local-1  Healthy
+ Container jammy-helm-split-62709-pg-primary-1  Healthy
+ Container jammy-helm-split-62709-elasticmq-1  Healthy
+ Container jammy-helm-split-62709-seaweedfs-1  Healthy
+ Container jammy-helm-split-62709-nats-1  Healthy
+ Container jammy-helm-split-62709-pg-standby-1  Healthy
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0000] Re-using existing network 'jammy-helm-split-62709_default' (b381bf452620946b5d5902eb7e5868ab693c9b62fe235fdf8b7fe0febdfa37aa) 
+[36mINFO[0m[0000] Created image volume k3d-jammy-helm-split-62709-images 
+[36mINFO[0m[0000] Starting new tools node...                   
+[36mINFO[0m[0000] Starting node 'k3d-jammy-helm-split-62709-tools' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-62709-server-0' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-62709-agent-0' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-62709-agent-1' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-62709-agent-2' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-62709-agent-3' 
+[36mINFO[0m[0001] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0001] Starting new tools node...                   
+[36mINFO[0m[0001] Starting node 'k3d-jammy-helm-split-62709-tools' 
+[36mINFO[0m[0003] Starting cluster 'jammy-helm-split-62709'    
+[36mINFO[0m[0003] Starting servers...                          
+[36mINFO[0m[0003] Starting node 'k3d-jammy-helm-split-62709-server-0' 
+[36mINFO[0m[0006] Starting agents...                           
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-62709-agent-2' 
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-62709-agent-3' 
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-62709-agent-1' 
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-62709-agent-0' 
+[36mINFO[0m[0014] All helpers already running.                 
+[36mINFO[0m[0014] Injecting records for hostAliases (incl. host.k3d.internal) and for 12 network members into CoreDNS configmap... 
+[36mINFO[0m[0016] Cluster 'jammy-helm-split-62709' created successfully! 
+[36mINFO[0m[0016] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write jammy-helm-split-62709)
+kubectl cluster-info
+[36mINFO[0m[0000] Importing image(s) into cluster 'jammy-helm-split-62709' 
+[36mINFO[0m[0001] Saving 8 image(s) from runtime...            
+[36mINFO[0m[0006] Importing images into nodes...               
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-62709-images-20261205102415.tar' into node 'k3d-jammy-helm-split-62709-server-0'... 
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-62709-images-20261205102415.tar' into node 'k3d-jammy-helm-split-62709-agent-1'... 
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-62709-images-20261205102415.tar' into node 'k3d-jammy-helm-split-62709-agent-2'... 
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-62709-images-20261205102415.tar' into node 'k3d-jammy-helm-split-62709-agent-0'... 
+[36mINFO[0m[0006] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-62709-images-20261205102415.tar' into node 'k3d-jammy-helm-split-62709-agent-3'... 
+[31mERRO[0m[0014] failed to import images in node 'k3d-jammy-helm-split-62709-agent-3': Exec process in node 'k3d-jammy-helm-split-62709-agent-3' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0014] failed to import images in node 'k3d-jammy-helm-split-62709-agent-1': Exec process in node 'k3d-jammy-helm-split-62709-agent-1' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0014] failed to import images in node 'k3d-jammy-helm-split-62709-agent-2': Exec process in node 'k3d-jammy-helm-split-62709-agent-2' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0014] failed to import images in node 'k3d-jammy-helm-split-62709-agent-0': Exec process in node 'k3d-jammy-helm-split-62709-agent-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0014] failed to import images in node 'k3d-jammy-helm-split-62709-server-0': Exec process in node 'k3d-jammy-helm-split-62709-server-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[36mINFO[0m[0014] Removing the tarball(s) from image volume... 
+[36mINFO[0m[0015] Removing k3d-tools node...                   
+[36mINFO[0m[0017] Successfully imported image(s)               
+[36mINFO[0m[0017] Successfully imported 8 image(s) into 1 cluster(s) 
+node/k3d-jammy-helm-split-62709-agent-0 labeled
+node/k3d-jammy-helm-split-62709-agent-0 tainted
+node/k3d-jammy-helm-split-62709-agent-1 labeled
+node/k3d-jammy-helm-split-62709-agent-1 tainted
+node/k3d-jammy-helm-split-62709-agent-2 labeled
+node/k3d-jammy-helm-split-62709-agent-3 labeled
+namespace/jammy created
+secret/jammy-smoke created
+Error: INSTALLATION FAILED: resource Deployment/jammy/jammy-platform-dispatcher not ready. status: InProgress, message: Available: 0/2
+resource Deployment/jammy/jammy-platform-processor not ready. status: InProgress, message: Available: 0/1
+resource Deployment/jammy/jammy-platform-archiver not ready. status: InProgress, message: Available: 0/1
+resource Deployment/jammy/jammy-platform-ingest-a1 not ready. status: InProgress, message: Available: 0/1
+resource Deployment/jammy/jammy-platform-ingest-a2 not ready. status: InProgress, message: Available: 0/1
+context deadline exceeded
+NAME                                                   READY   STATUS    RESTARTS   AGE   IP          NODE                                 NOMINATED NODE   READINESS GATES
+pod/jammy-platform-archiver-c68486bc6-hpb45            0/1     Running   0          5m    10.42.2.3   k3d-jammy-helm-split-62709-agent-3   <none>           <none>
+pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw         0/1     Running   0          5m    10.42.4.4   k3d-jammy-helm-split-62709-agent-0   <none>           <none>
+pod/jammy-platform-dispatcher-57cc45c6b7-nvms7         0/1     Running   0          5m    10.42.5.2   k3d-jammy-helm-split-62709-agent-1   <none>           <none>
+pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8           0/1     Running   0          5m    10.42.1.5   k3d-jammy-helm-split-62709-agent-2   <none>           <none>
+pod/jammy-platform-ingest-a2-858ddf695-vbrgr           0/1     Running   0          5m    10.42.2.2   k3d-jammy-helm-split-62709-agent-3   <none>           <none>
+pod/jammy-platform-instruction-api-b87bffbf4-6vfh5     1/1     Running   0          5m    10.42.4.3   k3d-jammy-helm-split-62709-agent-0   <none>           <none>
+pod/jammy-platform-plantsim-9f448c9df-7xvsg            1/1     Running   0          5m    10.42.1.2   k3d-jammy-helm-split-62709-agent-2   <none>           <none>
+pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p   1/1     Running   0          5m    10.42.1.3   k3d-jammy-helm-split-62709-agent-2   <none>           <none>
+pod/jammy-platform-processor-7bdd647c9c-455z5          0/1     Running   0          5m    10.42.1.4   k3d-jammy-helm-split-62709-agent-2   <none>           <none>
+
+LAST SEEN   TYPE      REASON              OBJECT                                                  SUBOBJECT                           SOURCE                                                                     MESSAGE                                                                                                                                                                 FIRST SEEN   COUNT   NAME
+4m59s       Normal    Scheduled           pod/jammy-platform-archiver-c68486bc6-hpb45                                                 default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-archiver-c68486bc6-hpb45 to k3d-jammy-helm-split-62709-agent-3                                                               4m59s        1       event/jammy-platform-archiver-c68486bc6-hpb45.18ee371a6393d1e8
+4m56s       Normal    Pulling             pod/jammy-platform-archiver-c68486bc6-hpb45             spec.containers{archiver}           kubelet, k3d-jammy-helm-split-62709-agent-3                                Pulling image "ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-0078dd3"                                                                                        4m56s        1       event/jammy-platform-archiver-c68486bc6-hpb45.18ee371b545e218e
+4m47s       Normal    Pulled              pod/jammy-platform-archiver-c68486bc6-hpb45             spec.containers{archiver}           kubelet, k3d-jammy-helm-split-62709-agent-3                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-0078dd3" in 8.723s (8.723s including waiting). Image size: 23886608 bytes.          4m47s        1       event/jammy-platform-archiver-c68486bc6-hpb45.18ee371d5c58f46d
+4m47s       Normal    Created             pod/jammy-platform-archiver-c68486bc6-hpb45             spec.containers{archiver}           kubelet, k3d-jammy-helm-split-62709-agent-3                                Container created                                                                                                                                                       4m47s        1       event/jammy-platform-archiver-c68486bc6-hpb45.18ee371d5d254e11
+4m47s       Normal    Started             pod/jammy-platform-archiver-c68486bc6-hpb45             spec.containers{archiver}           kubelet, k3d-jammy-helm-split-62709-agent-3                                Container started                                                                                                                                                       4m47s        1       event/jammy-platform-archiver-c68486bc6-hpb45.18ee371d61510a12
+4m47s       Warning   Unhealthy           pod/jammy-platform-archiver-c68486bc6-hpb45             spec.containers{archiver}           kubelet, k3d-jammy-helm-split-62709-agent-3                                Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused                                                        4m47s        1       event/jammy-platform-archiver-c68486bc6-hpb45.18ee371d61808bdb
+74s         Warning   Unhealthy           pod/jammy-platform-archiver-c68486bc6-hpb45             spec.containers{archiver}           kubelet, k3d-jammy-helm-split-62709-agent-3                                Readiness probe failed: HTTP probe failed with statuscode: 503                                                                                                          4m46s        24      event/jammy-platform-archiver-c68486bc6-hpb45.18ee371d7c2cae4c
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-archiver-c68486bc6                                                replicaset-controller                                                      Created pod: jammy-platform-archiver-c68486bc6-hpb45                                                                                                                    5m           1       event/jammy-platform-archiver-c68486bc6.18ee371a62238225
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-archiver                                                 controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-archiver.18ee371a4f3582f3
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-archiver                                                          deployment-controller                                                      Scaled up replica set jammy-platform-archiver-c68486bc6 from 0 to 1                                                                                                     5m           1       event/jammy-platform-archiver.18ee371a5ebcdd61
+4m59s       Normal    Scheduled           pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw                                              default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-dispatcher-57cc45c6b7-gj7pw to k3d-jammy-helm-split-62709-agent-0                                                            4m59s        1       event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371a663d3a02
+4m59s       Normal    Pulling             pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-0                                Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"                                                                                         4m59s        1       event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371a849fa661
+4m54s       Normal    Pulled              pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-0                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 5.293s (5.293s including waiting). Image size: 19591857 bytes.           4m54s        1       event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371bc01f5514
+4m54s       Normal    Created             pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-0                                Container created                                                                                                                                                       4m54s        1       event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371bc0d153f9
+4m54s       Normal    Started             pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-0                                Container started                                                                                                                                                       4m54s        1       event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371bc454addc
+4m54s       Warning   Unhealthy           pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-0                                Readiness probe failed: Get "http://10.42.4.4:9090/readyz": dial tcp 10.42.4.4:9090: connect: connection refused                                                        4m54s        1       event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371bc47bbb95
+93s         Warning   Unhealthy           pod/jammy-platform-dispatcher-57cc45c6b7-gj7pw          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-0                                Readiness probe failed: HTTP probe failed with statuscode: 503                                                                                                          4m53s        24      event/jammy-platform-dispatcher-57cc45c6b7-gj7pw.18ee371bdd1e0928
+5m          Normal    Scheduled           pod/jammy-platform-dispatcher-57cc45c6b7-nvms7                                              default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-dispatcher-57cc45c6b7-nvms7 to k3d-jammy-helm-split-62709-agent-1                                                            5m           1       event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371a616e7bdc
+4m55s       Normal    Pulling             pod/jammy-platform-dispatcher-57cc45c6b7-nvms7          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-1                                Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"                                                                                         4m55s        1       event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371b5c4e00bc
+4m51s       Normal    Pulled              pod/jammy-platform-dispatcher-57cc45c6b7-nvms7          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-1                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.753s (4.753s including waiting). Image size: 19591857 bytes.           4m51s        1       event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371c77a28861
+4m51s       Normal    Created             pod/jammy-platform-dispatcher-57cc45c6b7-nvms7          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-1                                Container created                                                                                                                                                       4m51s        1       event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371c78ff5365
+4m51s       Normal    Started             pod/jammy-platform-dispatcher-57cc45c6b7-nvms7          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-1                                Container started                                                                                                                                                       4m51s        1       event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371c7db237fd
+4m51s       Warning   Unhealthy           pod/jammy-platform-dispatcher-57cc45c6b7-nvms7          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-1                                Readiness probe failed: Get "http://10.42.5.2:9090/readyz": dial tcp 10.42.5.2:9090: connect: connection refused                                                        4m51s        1       event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371c7e12c08d
+86s         Warning   Unhealthy           pod/jammy-platform-dispatcher-57cc45c6b7-nvms7          spec.containers{dispatcher}         kubelet, k3d-jammy-helm-split-62709-agent-1                                Readiness probe failed: HTTP probe failed with statuscode: 503                                                                                                          4m50s        24      event/jammy-platform-dispatcher-57cc45c6b7-nvms7.18ee371ca1cdc9fe
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-dispatcher-57cc45c6b7                                             replicaset-controller                                                      Created pod: jammy-platform-dispatcher-57cc45c6b7-nvms7                                                                                                                 5m           1       event/jammy-platform-dispatcher-57cc45c6b7.18ee371a5ff814db
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-dispatcher-57cc45c6b7                                             replicaset-controller                                                      Created pod: jammy-platform-dispatcher-57cc45c6b7-gj7pw                                                                                                                 5m           1       event/jammy-platform-dispatcher-57cc45c6b7.18ee371a623ef23c
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-dispatcher                                               controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-dispatcher.18ee371a4e343963
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-dispatcher                                                        deployment-controller                                                      Scaled up replica set jammy-platform-dispatcher-57cc45c6b7 from 0 to 2                                                                                                  5m           1       event/jammy-platform-dispatcher.18ee371a5ed0e13d
+5m          Normal    Scheduled           pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8                                                default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-ingest-a1-6fd955c6f-4rzs8 to k3d-jammy-helm-split-62709-agent-2                                                              5m           1       event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371a57414520
+4m56s       Normal    Pulling             pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-2                                Pulling image "ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3"                                                                                          4m56s        1       event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371b57abac36
+4m50s       Normal    Pulled              pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-2                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3" in 5.685s (5.685s including waiting). Image size: 16706251 bytes.            4m50s        1       event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371caa9833a0
+4m50s       Normal    Created             pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-2                                Container created                                                                                                                                                       4m50s        1       event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371cacd86405
+4m50s       Normal    Started             pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-2                                Container started                                                                                                                                                       4m50s        1       event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371cb3d620b5
+4m50s       Warning   Unhealthy           pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-2                                Readiness probe failed: Get "http://10.42.1.5:9090/readyz": dial tcp 10.42.1.5:9090: connect: connection refused                                                        4m50s        1       event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371cb42613fe
+77s         Warning   Unhealthy           pod/jammy-platform-ingest-a1-6fd955c6f-4rzs8            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-2                                Readiness probe failed: HTTP probe failed with statuscode: 503                                                                                                          4m49s        24      event/jammy-platform-ingest-a1-6fd955c6f-4rzs8.18ee371cc1fbd7b9
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-ingest-a1-6fd955c6f                                               replicaset-controller                                                      Created pod: jammy-platform-ingest-a1-6fd955c6f-4rzs8                                                                                                                   5m           1       event/jammy-platform-ingest-a1-6fd955c6f.18ee371a56f30b69
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-ingest-a1                                                controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-ingest-a1.18ee371a4da213d0
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-ingest-a1                                                         deployment-controller                                                      Scaled up replica set jammy-platform-ingest-a1-6fd955c6f from 0 to 1                                                                                                    5m           1       event/jammy-platform-ingest-a1.18ee371a5534ed85
+5m          Normal    Scheduled           pod/jammy-platform-ingest-a2-858ddf695-vbrgr                                                default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-ingest-a2-858ddf695-vbrgr to k3d-jammy-helm-split-62709-agent-3                                                              5m           1       event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371a552a859e
+4m56s       Normal    Pulling             pod/jammy-platform-ingest-a2-858ddf695-vbrgr            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-3                                Pulling image "ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3"                                                                                          4m56s        1       event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371b547cb437
+4m47s       Normal    Pulled              pod/jammy-platform-ingest-a2-858ddf695-vbrgr            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-3                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3" in 8.335s (8.335s including waiting). Image size: 16706251 bytes.            4m47s        1       event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371d45527002
+4m47s       Normal    Created             pod/jammy-platform-ingest-a2-858ddf695-vbrgr            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-3                                Container created                                                                                                                                                       4m47s        1       event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371d474d8b04
+4m47s       Normal    Started             pod/jammy-platform-ingest-a2-858ddf695-vbrgr            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-3                                Container started                                                                                                                                                       4m47s        1       event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371d4c91b87b
+4m47s       Warning   Unhealthy           pod/jammy-platform-ingest-a2-858ddf695-vbrgr            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-3                                Readiness probe failed: Get "http://10.42.2.2:9090/readyz": dial tcp 10.42.2.2:9090: connect: connection refused                                                        4m47s        1       event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371d4cfb6949
+80s         Warning   Unhealthy           pod/jammy-platform-ingest-a2-858ddf695-vbrgr            spec.containers{ingest}             kubelet, k3d-jammy-helm-split-62709-agent-3                                Readiness probe failed: HTTP probe failed with statuscode: 503                                                                                                          4m46s        24      event/jammy-platform-ingest-a2-858ddf695-vbrgr.18ee371d7c2dad58
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-ingest-a2-858ddf695                                               replicaset-controller                                                      Created pod: jammy-platform-ingest-a2-858ddf695-vbrgr                                                                                                                   5m           1       event/jammy-platform-ingest-a2-858ddf695.18ee371a5459749f
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-ingest-a2                                                controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-ingest-a2.18ee371a4c72cb84
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-ingest-a2                                                         deployment-controller                                                      Scaled up replica set jammy-platform-ingest-a2-858ddf695 from 0 to 1                                                                                                    5m           1       event/jammy-platform-ingest-a2.18ee371a53dccda7
+5m          Normal    Scheduled           pod/jammy-platform-instruction-api-b87bffbf4-6vfh5                                          default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-instruction-api-b87bffbf4-6vfh5 to k3d-jammy-helm-split-62709-agent-0                                                        5m           1       event/jammy-platform-instruction-api-b87bffbf4-6vfh5.18ee371a62430a69
+4m59s       Normal    Pulling             pod/jammy-platform-instruction-api-b87bffbf4-6vfh5      spec.containers{instruction-api}    kubelet, k3d-jammy-helm-split-62709-agent-0                                Pulling image "ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-0078dd3"                                                                                    4m59s        1       event/jammy-platform-instruction-api-b87bffbf4-6vfh5.18ee371a84e1eecd
+4m55s       Normal    Pulled              pod/jammy-platform-instruction-api-b87bffbf4-6vfh5      spec.containers{instruction-api}    kubelet, k3d-jammy-helm-split-62709-agent-0                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-0078dd3" in 3.85s (3.85s including waiting). Image size: 15050542 bytes.        4m55s        1       event/jammy-platform-instruction-api-b87bffbf4-6vfh5.18ee371b6a5dfbc9
+4m55s       Normal    Created             pod/jammy-platform-instruction-api-b87bffbf4-6vfh5      spec.containers{instruction-api}    kubelet, k3d-jammy-helm-split-62709-agent-0                                Container created                                                                                                                                                       4m55s        1       event/jammy-platform-instruction-api-b87bffbf4-6vfh5.18ee371b6c2ba990
+4m55s       Normal    Started             pod/jammy-platform-instruction-api-b87bffbf4-6vfh5      spec.containers{instruction-api}    kubelet, k3d-jammy-helm-split-62709-agent-0                                Container started                                                                                                                                                       4m55s        1       event/jammy-platform-instruction-api-b87bffbf4-6vfh5.18ee371b70769522
+4m55s       Warning   Unhealthy           pod/jammy-platform-instruction-api-b87bffbf4-6vfh5      spec.containers{instruction-api}    kubelet, k3d-jammy-helm-split-62709-agent-0                                Readiness probe failed: Get "http://10.42.4.3:9090/readyz": dial tcp 10.42.4.3:9090: connect: connection refused                                                        4m55s        1       event/jammy-platform-instruction-api-b87bffbf4-6vfh5.18ee371b70b4eeb8
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-instruction-api-b87bffbf4                                         replicaset-controller                                                      Created pod: jammy-platform-instruction-api-b87bffbf4-6vfh5                                                                                                             5m           1       event/jammy-platform-instruction-api-b87bffbf4.18ee371a5f86e9fd
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-instruction-api                                          controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-instruction-api.18ee371a4ee72807
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-instruction-api                                                   deployment-controller                                                      Scaled up replica set jammy-platform-instruction-api-b87bffbf4 from 0 to 1                                                                                              5m           1       event/jammy-platform-instruction-api.18ee371a592c38e2
+5m11s       Normal    Scheduled           pod/jammy-platform-migrate-brv2d                                                            default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-migrate-brv2d to k3d-jammy-helm-split-62709-agent-0                                                                          5m11s        1       event/jammy-platform-migrate-brv2d.18ee3717c67d2b74
+5m7s        Normal    Pulling             pod/jammy-platform-migrate-brv2d                        spec.containers{migrate}            kubelet, k3d-jammy-helm-split-62709-agent-0                                Pulling image "ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-0078dd3"                                                                                            5m7s         1       event/jammy-platform-migrate-brv2d.18ee3718b2b09fb3
+5m3s        Normal    Pulled              pod/jammy-platform-migrate-brv2d                        spec.containers{migrate}            kubelet, k3d-jammy-helm-split-62709-agent-0                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-0078dd3" in 3.891s (3.891s including waiting). Image size: 7049523 bytes.               5m3s         1       event/jammy-platform-migrate-brv2d.18ee37199aaaa194
+5m3s        Normal    Created             pod/jammy-platform-migrate-brv2d                        spec.containers{migrate}            kubelet, k3d-jammy-helm-split-62709-agent-0                                Container created                                                                                                                                                       5m3s         1       event/jammy-platform-migrate-brv2d.18ee37199bb421d7
+5m3s        Normal    Started             pod/jammy-platform-migrate-brv2d                        spec.containers{migrate}            kubelet, k3d-jammy-helm-split-62709-agent-0                                Container started                                                                                                                                                       5m3s         1       event/jammy-platform-migrate-brv2d.18ee3719a0d46a2d
+5m11s       Normal    SuccessfulCreate    job/jammy-platform-migrate                                                                  job-controller                                                             Created pod: jammy-platform-migrate-brv2d                                                                                                                               5m11s        1       event/jammy-platform-migrate.18ee3717c5f7505d
+5m          Normal    Completed           job/jammy-platform-migrate                                                                  job-controller                                                             Job completed                                                                                                                                                           5m           1       event/jammy-platform-migrate.18ee371a438db4c8
+5m          Normal    Scheduled           pod/jammy-platform-plantsim-9f448c9df-7xvsg                                                 default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-plantsim-9f448c9df-7xvsg to k3d-jammy-helm-split-62709-agent-2                                                               5m           1       event/jammy-platform-plantsim-9f448c9df-7xvsg.18ee371a551e1d06
+4m56s       Normal    Pulling             pod/jammy-platform-plantsim-9f448c9df-7xvsg             spec.containers{plantsim}           kubelet, k3d-jammy-helm-split-62709-agent-2                                Pulling image "ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-0078dd3"                                                                                           4m56s        1       event/jammy-platform-plantsim-9f448c9df-7xvsg.18ee371b58598900
+4m45s       Normal    Pulled              pod/jammy-platform-plantsim-9f448c9df-7xvsg             spec.containers{plantsim}           kubelet, k3d-jammy-helm-split-62709-agent-2                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-0078dd3" in 10.331s (10.332s including waiting). Image size: 12840603 bytes.           4m45s        1       event/jammy-platform-plantsim-9f448c9df-7xvsg.18ee371dc03707f5
+4m45s       Normal    Created             pod/jammy-platform-plantsim-9f448c9df-7xvsg             spec.containers{plantsim}           kubelet, k3d-jammy-helm-split-62709-agent-2                                Container created                                                                                                                                                       4m45s        1       event/jammy-platform-plantsim-9f448c9df-7xvsg.18ee371dc1453911
+4m45s       Normal    Started             pod/jammy-platform-plantsim-9f448c9df-7xvsg             spec.containers{plantsim}           kubelet, k3d-jammy-helm-split-62709-agent-2                                Container started                                                                                                                                                       4m45s        1       event/jammy-platform-plantsim-9f448c9df-7xvsg.18ee371dcc5ab5b6
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-plantsim-9f448c9df                                                replicaset-controller                                                      Created pod: jammy-platform-plantsim-9f448c9df-7xvsg                                                                                                                    5m           1       event/jammy-platform-plantsim-9f448c9df.18ee371a545086a7
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-plantsim                                                 controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-plantsim.18ee371a4e90cfdd
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-plantsim                                                          deployment-controller                                                      Scaled up replica set jammy-platform-plantsim-9f448c9df from 0 to 1                                                                                                     5m           1       event/jammy-platform-plantsim.18ee371a544b5f7b
+5m          Normal    Scheduled           pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p                                        default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-portal-publisher-5654b5b5d6-n2p8p to k3d-jammy-helm-split-62709-agent-2                                                      5m           1       event/jammy-platform-portal-publisher-5654b5b5d6-n2p8p.18ee371a54f4d7c2
+4m56s       Normal    Pulling             pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p    spec.containers{portal-publisher}   kubelet, k3d-jammy-helm-split-62709-agent-2                                Pulling image "ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-0078dd3"                                                                                   4m56s        1       event/jammy-platform-portal-publisher-5654b5b5d6-n2p8p.18ee371b5814b536
+4m45s       Normal    Pulled              pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p    spec.containers{portal-publisher}   kubelet, k3d-jammy-helm-split-62709-agent-2                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-0078dd3" in 10.952s (10.952s including waiting). Image size: 19082220 bytes.   4m45s        1       event/jammy-platform-portal-publisher-5654b5b5d6-n2p8p.18ee371de4e541be
+4m45s       Normal    Created             pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p    spec.containers{portal-publisher}   kubelet, k3d-jammy-helm-split-62709-agent-2                                Container created                                                                                                                                                       4m45s        1       event/jammy-platform-portal-publisher-5654b5b5d6-n2p8p.18ee371de5e597d0
+4m45s       Normal    Started             pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p    spec.containers{portal-publisher}   kubelet, k3d-jammy-helm-split-62709-agent-2                                Container started                                                                                                                                                       4m45s        1       event/jammy-platform-portal-publisher-5654b5b5d6-n2p8p.18ee371dea99c629
+4m44s       Warning   Unhealthy           pod/jammy-platform-portal-publisher-5654b5b5d6-n2p8p    spec.containers{portal-publisher}   kubelet, k3d-jammy-helm-split-62709-agent-2                                Readiness probe failed: Get "http://10.42.1.3:9090/readyz": dial tcp 10.42.1.3:9090: connect: connection refused                                                        4m44s        1       event/jammy-platform-portal-publisher-5654b5b5d6-n2p8p.18ee371dead6d217
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-portal-publisher-5654b5b5d6                                       replicaset-controller                                                      Created pod: jammy-platform-portal-publisher-5654b5b5d6-n2p8p                                                                                                           5m           1       event/jammy-platform-portal-publisher-5654b5b5d6.18ee371a553853a3
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-portal-publisher                                         controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-portal-publisher.18ee371a502dae33
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-portal-publisher                                                  deployment-controller                                                      Scaled up replica set jammy-platform-portal-publisher-5654b5b5d6 from 0 to 1                                                                                            5m           1       event/jammy-platform-portal-publisher.18ee371a53cd7738
+5m          Normal    Scheduled           pod/jammy-platform-processor-7bdd647c9c-455z5                                               default-scheduler, default-scheduler-k3d-jammy-helm-split-62709-server-0   Successfully assigned jammy/jammy-platform-processor-7bdd647c9c-455z5 to k3d-jammy-helm-split-62709-agent-2                                                             5m           1       event/jammy-platform-processor-7bdd647c9c-455z5.18ee371a5541edce
+4m56s       Normal    Pulling             pod/jammy-platform-processor-7bdd647c9c-455z5           spec.containers{processor}          kubelet, k3d-jammy-helm-split-62709-agent-2                                Pulling image "ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-0078dd3"                                                                                       4m56s        1       event/jammy-platform-processor-7bdd647c9c-455z5.18ee371b5844f9d1
+4m46s       Normal    Pulled              pod/jammy-platform-processor-7bdd647c9c-455z5           spec.containers{processor}          kubelet, k3d-jammy-helm-split-62709-agent-2                                Successfully pulled image "ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-0078dd3" in 9.329s (9.329s including waiting). Image size: 16541109 bytes.         4m46s        1       event/jammy-platform-processor-7bdd647c9c-455z5.18ee371d84600ba3
+4m46s       Normal    Created             pod/jammy-platform-processor-7bdd647c9c-455z5           spec.containers{processor}          kubelet, k3d-jammy-helm-split-62709-agent-2                                Container created                                                                                                                                                       4m46s        1       event/jammy-platform-processor-7bdd647c9c-455z5.18ee371d855784fd
+4m46s       Normal    Started             pod/jammy-platform-processor-7bdd647c9c-455z5           spec.containers{processor}          kubelet, k3d-jammy-helm-split-62709-agent-2                                Container started                                                                                                                                                       4m46s        1       event/jammy-platform-processor-7bdd647c9c-455z5.18ee371d892247a3
+4m46s       Warning   Unhealthy           pod/jammy-platform-processor-7bdd647c9c-455z5           spec.containers{processor}          kubelet, k3d-jammy-helm-split-62709-agent-2                                Readiness probe failed: Get "http://10.42.1.4:9090/readyz": dial tcp 10.42.1.4:9090: connect: connection refused                                                        4m46s        1       event/jammy-platform-processor-7bdd647c9c-455z5.18ee371d89853bd5
+63s         Warning   Unhealthy           pod/jammy-platform-processor-7bdd647c9c-455z5           spec.containers{processor}          kubelet, k3d-jammy-helm-split-62709-agent-2                                Readiness probe failed: HTTP probe failed with statuscode: 503                                                                                                          4m45s        24      event/jammy-platform-processor-7bdd647c9c-455z5.18ee371db1cbbc70
+5m          Normal    SuccessfulCreate    replicaset/jammy-platform-processor-7bdd647c9c                                              replicaset-controller                                                      Created pod: jammy-platform-processor-7bdd647c9c-455z5                                                                                                                  5m           1       event/jammy-platform-processor-7bdd647c9c.18ee371a54ad457e
+5m          Normal    NoPods              poddisruptionbudget/jammy-platform-processor                                                controllermanager                                                          No matching pods found                                                                                                                                                  5m           2       event/jammy-platform-processor.18ee371a4f9a3b4a
+5m          Normal    ScalingReplicaSet   deployment/jammy-platform-processor                                                         deployment-controller                                                      Scaled up replica set jammy-platform-processor-7bdd647c9c from 0 to 1                                                                                                   5m           1       event/jammy-platform-processor.18ee371a54404e25
+[36mINFO[0m[0000] Deleting cluster 'jammy-helm-split-62709'    
+[36mINFO[0m[0004] Deleting 1 attached volumes...               
+[36mINFO[0m[0004] Removing cluster details from default kubeconfig... 
+[36mINFO[0m[0004] Removing standalone kubeconfig file (if there is one)... 
+[36mINFO[0m[0004] Successfully deleted cluster jammy-helm-split-62709! 
+ Container jammy-helm-split-62709-dynamodb-local-1  Stopping
+ Container jammy-helm-split-62709-elasticmq-1  Stopping
+ Container jammy-helm-split-62709-nats-1  Stopping
+ Container jammy-helm-split-62709-pg-standby-1  Stopping
+ Container jammy-helm-split-62709-seaweedfs-1  Stopping
+ Container jammy-helm-split-62709-nats-1  Stopped
+ Container jammy-helm-split-62709-nats-1  Removing
+ Container jammy-helm-split-62709-pg-standby-1  Stopped
+ Container jammy-helm-split-62709-pg-standby-1  Removing
+ Container jammy-helm-split-62709-nats-1  Removed
+ Container jammy-helm-split-62709-elasticmq-1  Stopped
+ Container jammy-helm-split-62709-elasticmq-1  Removing
+ Container jammy-helm-split-62709-pg-standby-1  Removed
+ Container jammy-helm-split-62709-pg-primary-1  Stopping
+ Container jammy-helm-split-62709-elasticmq-1  Removed
+ Container jammy-helm-split-62709-dynamodb-local-1  Stopped
+ Container jammy-helm-split-62709-dynamodb-local-1  Removing
+ Container jammy-helm-split-62709-pg-primary-1  Stopped
+ Container jammy-helm-split-62709-pg-primary-1  Removing
+ Container jammy-helm-split-62709-dynamodb-local-1  Removed
+ Container jammy-helm-split-62709-pg-primary-1  Removed
+ Container jammy-helm-split-62709-seaweedfs-1  Stopped
+ Container jammy-helm-split-62709-seaweedfs-1  Removing
+ Container jammy-helm-split-62709-seaweedfs-1  Removed
+ Volume jammy-helm-split-62709_pg-standby  Removing
+ Volume jammy-helm-split-62709_seaweedfs  Removing
+ Volume jammy-helm-split-62709_pg-primary  Removing
+ Volume jammy-helm-split-62709_nats  Removing
+ Network jammy-helm-split-62709_default  Removing
+ Volume jammy-helm-split-62709_seaweedfs  Removed
+ Volume jammy-helm-split-62709_pg-primary  Removed
+ Network jammy-helm-split-62709_default  Removed
+ Volume jammy-helm-split-62709_pg-standby  Removed
+ Volume jammy-helm-split-62709_nats  Removed

@@ -25,7 +25,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Processor | `jammy_processor_commit_duration_seconds` | — |
 | Processor | `jammy_processor_consumer_pending` | — |
 | Processor | `jammy_processor_lag_seconds` | — |
-| Archiver | `jammy_archiver_files_total` | `result` (`ok` for files, `poison` for terminated messages, `dead_letter` for messages terminated on their last delivery after failed flushes) |
+| Archiver | `jammy_archiver_files_total` | `result` (`ok` for files, `retry` for each message NAKed or each failed direct DB export after a transient error, `poison` for terminated messages, `dead_letter` for batches terminated after a permanent flush error); `reason` (`auth`, `bucket`, `throttle`, `server`, `io`, `unknown`; only with `result="retry"`) |
 | Archiver | `jammy_archiver_upload_bytes_total` | — |
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
