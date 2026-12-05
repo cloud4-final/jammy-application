@@ -39,6 +39,13 @@ const (
 
 var leaseEpochPattern = regexp.MustCompile(`^[0-9]{1,19}$`)
 
+// idempotencyHeader names the optional retry key. Like the lease epoch header,
+// it is excluded from the signing input.
+const idempotencyHeader = "Idempotency-Key"
+
+// idempotencyKeyPattern accepts 1 to 255 visible ASCII characters.
+var idempotencyKeyPattern = regexp.MustCompile(`^[!-~]{1,255}$`)
+
 // Defaults of LEASE_EPOCH_HEADER, INSTRUCTION_ID_FIELD and INSTRUCTION_POST_PATHS.
 // The second entries accept the AWS command router's request shape.
 var (
@@ -61,7 +68,9 @@ type Options struct {
 
 // Store is the persistence used by the handler.
 type Store interface {
-	Submit(ctx context.Context, in instruction.Instruction, body []byte, leaseEpoch *int64) (repo.Receipt, bool, error)
+	// Submit stores in. keyID is the authenticated HMAC key ID; with a nonempty
+	// idempotencyKey the pair (keyID, idempotencyKey) identifies a retry.
+	Submit(ctx context.Context, in instruction.Instruction, body []byte, leaseEpoch *int64, keyID, idempotencyKey string) (repo.Receipt, bool, error)
 	Detail(ctx context.Context, id string) (*repo.Detail, error)
 }
 
@@ -212,31 +221,32 @@ func (h *Handler) dispatch(ctx context.Context, r *http.Request, route string) (
 }
 
 // authenticatedBody validates the HMAC headers, reads the body within the limit and verifies the signature.
-func (h *Handler) authenticatedBody(r *http.Request) ([]byte, *response) {
+// It returns the body and the authenticated key ID.
+func (h *Handler) authenticatedBody(r *http.Request) ([]byte, string, *response) {
 	signed, code := h.auth.ValidateHeaders(r.Header)
 	if code != "" {
-		return nil, closing(problem(code))
+		return nil, "", closing(problem(code))
 	}
 	if r.ContentLength > h.maxBody {
-		return nil, closing(problem("payload_too_large"))
+		return nil, "", closing(problem("payload_too_large"))
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, h.maxBody+1))
 	if err != nil {
-		return nil, closing(problem("bad_request"))
+		return nil, "", closing(problem("bad_request"))
 	}
 	if int64(len(body)) > h.maxBody {
-		return nil, closing(problem("payload_too_large"))
+		return nil, "", closing(problem("payload_too_large"))
 	}
 	rawPath, _, _ := strings.Cut(r.RequestURI, "?")
 	if !isASCII(rawPath) || !signed.Verify(r.Method, rawPath, body) {
 		failed := problem("bad_signature")
-		return nil, &failed
+		return nil, "", &failed
 	}
-	return body, nil
+	return body, signed.KeyID, nil
 }
 
 func (h *Handler) post(ctx context.Context, r *http.Request) response {
-	body, failed := h.authenticatedBody(r)
+	body, keyID, failed := h.authenticatedBody(r)
 	if failed != nil {
 		return *failed
 	}
@@ -255,7 +265,14 @@ func (h *Handler) post(ctx context.Context, r *http.Request) response {
 		}
 		leaseEpoch = &epoch
 	}
-	receipt, created, err := h.store.Submit(ctx, in, body, leaseEpoch)
+	var idempotencyKey string
+	if values, present := r.Header[idempotencyHeader]; present {
+		if len(values) != 1 || !idempotencyKeyPattern.MatchString(values[0]) {
+			return problem("bad_request")
+		}
+		idempotencyKey = values[0]
+	}
+	receipt, created, err := h.store.Submit(ctx, in, body, leaseEpoch, keyID, idempotencyKey)
 	switch {
 	case errors.Is(err, repo.ErrStaleEpoch):
 		return problem("stale_epoch")
@@ -287,7 +304,7 @@ func (h *Handler) leaseEpochHeader(header http.Header) (string, bool) {
 }
 
 func (h *Handler) get(ctx context.Context, r *http.Request, id string) response {
-	if _, failed := h.authenticatedBody(r); failed != nil {
+	if _, _, failed := h.authenticatedBody(r); failed != nil {
 		return *failed
 	}
 	if strings.ContainsRune(id, 0) {
