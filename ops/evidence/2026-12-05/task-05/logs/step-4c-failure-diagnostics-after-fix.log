@@ -1,0 +1,1 @@
+diagnostic watcher armed; captures split-arm pods unready for 60 seconds or in fatal waiting state

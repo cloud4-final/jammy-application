@@ -47,7 +47,11 @@ imagePullSecrets:
 nodeSelector:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .app.tolerations }}
+{{- $tolerations := .app.tolerations -}}
+{{- if hasKey . "tolerations" -}}
+{{- $tolerations = .tolerations -}}
+{{- end -}}
+{{- with $tolerations }}
 tolerations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
@@ -270,6 +274,13 @@ tolerations:
   {{- $_ := set $env "STAGE_DIR" $stageDir }}
 {{- end }}
 {{- $lease := and (eq $svc "dispatcher") (eq (toString $app.env.LEASE_MODE) "dynamodb") -}}
+{{- $tolerations := concat (default list $app.tolerations) (list (dict "key" "node.kubernetes.io/not-ready" "operator" "Exists" "effect" "NoExecute" "tolerationSeconds" 30) (dict "key" "node.kubernetes.io/unreachable" "operator" "Exists" "effect" "NoExecute" "tolerationSeconds" 30)) -}}
+{{- $priorityClass := "" -}}
+{{- if has $svc (list "instruction-api" "dispatcher") }}
+  {{- $priorityClass = "jammy-control" }}
+{{- else if has $svc (list "ingest" "processor" "archiver") }}
+  {{- $priorityClass = "jammy-data" }}
+{{- end }}
 {{- if and (eq $svc "evt-relay") (ne (int $app.replicas) 1) }}
   {{- fail "evt-relay.replicas must be 1" }}
 {{- end }}
@@ -294,7 +305,7 @@ spec:
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
-  {{- else if $apiHA }}
+  {{- else }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -312,7 +323,10 @@ spec:
         jammy.io/port: {{ $adminPort | quote }}
         checksum/config: {{ include "jammy.configData" $root | sha256sum }}
     spec:
-      {{- include "jammy.podSettings" (merge (dict "stageDir" $stageDir) .) | nindent 6 }}
+      {{- include "jammy.podSettings" (merge (dict "stageDir" $stageDir "tolerations" $tolerations) .) | nindent 6 }}
+      {{- with $priorityClass }}
+      priorityClassName: {{ . }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ if $http }}35{{ else }}30{{ end }}
       {{- if $app.spread }}
       topologySpreadConstraints:

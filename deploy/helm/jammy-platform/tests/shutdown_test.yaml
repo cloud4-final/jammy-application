@@ -2,6 +2,7 @@ suite: workload shutdown configuration
 templates:
   - deployment-ingest.yaml
   - deployment-app.yaml
+  - deployment-archiver.yaml
 values:
   - ../values-split.yaml
   - site-values.yaml
@@ -67,3 +68,37 @@ tests:
       - equal:
           path: spec.template.spec.terminationGracePeriodSeconds
           value: 30
+  - it: control pods tolerate unreachable for 30s
+    set:
+      archiver.instances:
+        - {name: a1, stream: raw-a1}
+        - {name: a2, stream: raw-a2}
+      plantsim.enabled: true
+      operator-dashboard.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.tolerations
+          content: {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      - contains:
+          path: spec.template.spec.tolerations
+          content: {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - {key: role, operator: Equal, value: control, effect: NoSchedule}
+            - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+            - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.template.spec.tolerations
+          value:
+            - {key: role, operator: Equal, value: control, effect: NoSchedule}
+            - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+            - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher

@@ -1,0 +1,301 @@
+ Network jammy-helm-mvp-94172_default  Creating
+ Network jammy-helm-mvp-94172_default  Created
+ Volume "jammy-helm-mvp-94172_pg-primary"  Creating
+ Volume "jammy-helm-mvp-94172_pg-primary"  Created
+ Volume "jammy-helm-mvp-94172_seaweedfs"  Creating
+ Volume "jammy-helm-mvp-94172_seaweedfs"  Created
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Creating
+ Container jammy-helm-mvp-94172-elasticmq-1  Creating
+ Container jammy-helm-mvp-94172-pg-primary-1  Creating
+ Container jammy-helm-mvp-94172-seaweedfs-1  Creating
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Created
+ Container jammy-helm-mvp-94172-elasticmq-1  Created
+ Container jammy-helm-mvp-94172-seaweedfs-1  Created
+ Container jammy-helm-mvp-94172-pg-primary-1  Created
+ Container jammy-helm-mvp-94172-elasticmq-1  Starting
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Starting
+ Container jammy-helm-mvp-94172-pg-primary-1  Starting
+ Container jammy-helm-mvp-94172-seaweedfs-1  Starting
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Started
+ Container jammy-helm-mvp-94172-elasticmq-1  Started
+ Container jammy-helm-mvp-94172-pg-primary-1  Started
+ Container jammy-helm-mvp-94172-seaweedfs-1  Started
+ Container jammy-helm-mvp-94172-elasticmq-1  Waiting
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Waiting
+ Container jammy-helm-mvp-94172-pg-primary-1  Waiting
+ Container jammy-helm-mvp-94172-seaweedfs-1  Waiting
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Healthy
+ Container jammy-helm-mvp-94172-seaweedfs-1  Healthy
+ Container jammy-helm-mvp-94172-elasticmq-1  Healthy
+ Container jammy-helm-mvp-94172-pg-primary-1  Healthy
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0000] Re-using existing network 'jammy-helm-mvp-94172_default' (573ef2bb3ca6d9c7243b777649f7d6d7d313ad873360a483418cf17cf7e0c62d) 
+[36mINFO[0m[0000] Created image volume k3d-jammy-helm-mvp-94172-images 
+[36mINFO[0m[0000] Starting new tools node...                   
+[36mINFO[0m[0001] Starting node 'k3d-jammy-helm-mvp-94172-tools' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-mvp-94172-server-0' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-mvp-94172-agent-0' 
+[36mINFO[0m[0002] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0002] Starting new tools node...                   
+[36mINFO[0m[0002] Starting node 'k3d-jammy-helm-mvp-94172-tools' 
+[36mINFO[0m[0003] Starting cluster 'jammy-helm-mvp-94172'      
+[36mINFO[0m[0003] Starting servers...                          
+[36mINFO[0m[0004] Starting node 'k3d-jammy-helm-mvp-94172-server-0' 
+[36mINFO[0m[0010] Starting agents...                           
+[36mINFO[0m[0010] Starting node 'k3d-jammy-helm-mvp-94172-agent-0' 
+[36mINFO[0m[0015] All helpers already running.                 
+[36mINFO[0m[0015] Injecting records for hostAliases (incl. host.k3d.internal) and for 7 network members into CoreDNS configmap... 
+[36mINFO[0m[0017] Cluster 'jammy-helm-mvp-94172' created successfully! 
+[36mINFO[0m[0017] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write jammy-helm-mvp-94172)
+kubectl cluster-info
+[36mINFO[0m[0000] Importing image(s) into cluster 'jammy-helm-mvp-94172' 
+[36mINFO[0m[0002] Saving 8 image(s) from runtime...            
+[36mINFO[0m[0007] Importing images into nodes...               
+[36mINFO[0m[0007] Importing images from tarball '/k3d/images/k3d-jammy-helm-mvp-94172-images-20261205165121.tar' into node 'k3d-jammy-helm-mvp-94172-agent-0'... 
+[36mINFO[0m[0007] Importing images from tarball '/k3d/images/k3d-jammy-helm-mvp-94172-images-20261205165121.tar' into node 'k3d-jammy-helm-mvp-94172-server-0'... 
+[31mERRO[0m[0015] failed to import images in node 'k3d-jammy-helm-mvp-94172-server-0': Exec process in node 'k3d-jammy-helm-mvp-94172-server-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0015] failed to import images in node 'k3d-jammy-helm-mvp-94172-agent-0': Exec process in node 'k3d-jammy-helm-mvp-94172-agent-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[36mINFO[0m[0015] Removing the tarball(s) from image volume... 
+[36mINFO[0m[0017] Removing k3d-tools node...                   
+[36mINFO[0m[0017] Successfully imported image(s)               
+[36mINFO[0m[0017] Successfully imported 8 image(s) into 1 cluster(s) 
+node/k3d-jammy-helm-mvp-94172-agent-0 labeled
+namespace/jammy created
+secret/jammy-smoke created
+NAME: jammy-platform
+LAST DEPLOYED: Sat Dec  5 16:51:39 2026
+NAMESPACE: jammy
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Check rollout in jammy with:
+  kubectl -n jammy get deployments,pods,services
+The admin endpoint on each pod exposes /livez, /readyz and /metrics on port 9090.
+pod/jammy-platform-archiver-5d6495996c-s5gqp condition met
+pod/jammy-platform-dispatcher-8747c64b5-twk5p condition met
+pod/jammy-platform-ingest-a1-85c88858d7-dwgw6 condition met
+pod/jammy-platform-instruction-api-67fc74588f-582fv condition met
+pod/jammy-platform-plantsim-7fc797f89b-6tqxz condition met
+pod/jammy-platform-portal-publisher-67bd546ccf-r9txv condition met
+pod/jammy-platform-processor-66c7594b75-jpsnc condition met
+NAME                                               READY   STATUS    RESTARTS   AGE   IP           NODE                               NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-5d6495996c-s5gqp           1/1     Running   0          24s   10.42.0.5    k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+jammy-platform-dispatcher-8747c64b5-twk5p          1/1     Running   0          24s   10.42.0.9    k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+jammy-platform-ingest-a1-85c88858d7-dwgw6          1/1     Running   0          24s   10.42.0.8    k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+jammy-platform-instruction-api-67fc74588f-582fv    1/1     Running   0          24s   10.42.0.11   k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+jammy-platform-plantsim-7fc797f89b-6tqxz           1/1     Running   0          24s   10.42.0.6    k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+jammy-platform-portal-publisher-67bd546ccf-r9txv   1/1     Running   0          24s   10.42.0.7    k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+jammy-platform-processor-66c7594b75-jpsnc          1/1     Running   0          24s   10.42.0.10   k3d-jammy-helm-mvp-94172-agent-0   <none>           <none>
+[36mINFO[0m[0000] Deleting cluster 'jammy-helm-mvp-94172'      
+[36mINFO[0m[0007] Deleting 1 attached volumes...               
+[36mINFO[0m[0007] Removing cluster details from default kubeconfig... 
+[36mINFO[0m[0007] Removing standalone kubeconfig file (if there is one)... 
+[36mINFO[0m[0007] Successfully deleted cluster jammy-helm-mvp-94172! 
+ Container jammy-helm-mvp-94172-elasticmq-1  Stopping
+ Container jammy-helm-mvp-94172-seaweedfs-1  Stopping
+ Container jammy-helm-mvp-94172-pg-primary-1  Stopping
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Stopping
+ Container jammy-helm-mvp-94172-pg-primary-1  Stopped
+ Container jammy-helm-mvp-94172-pg-primary-1  Removing
+ Container jammy-helm-mvp-94172-pg-primary-1  Removed
+ Container jammy-helm-mvp-94172-elasticmq-1  Stopped
+ Container jammy-helm-mvp-94172-elasticmq-1  Removing
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Stopped
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Removing
+ Container jammy-helm-mvp-94172-dynamodb-local-1  Removed
+ Container jammy-helm-mvp-94172-elasticmq-1  Removed
+ Container jammy-helm-mvp-94172-seaweedfs-1  Stopped
+ Container jammy-helm-mvp-94172-seaweedfs-1  Removing
+ Container jammy-helm-mvp-94172-seaweedfs-1  Removed
+ Network jammy-helm-mvp-94172_default  Removing
+ Volume jammy-helm-mvp-94172_seaweedfs  Removing
+ Volume jammy-helm-mvp-94172_pg-primary  Removing
+ Volume jammy-helm-mvp-94172_seaweedfs  Removed
+ Volume jammy-helm-mvp-94172_pg-primary  Removed
+ Network jammy-helm-mvp-94172_default  Removed
+ Network jammy-helm-split-94172_default  Creating
+ Network jammy-helm-split-94172_default  Created
+ Volume "jammy-helm-split-94172_nats"  Creating
+ Volume "jammy-helm-split-94172_nats"  Created
+ Volume "jammy-helm-split-94172_pg-standby"  Creating
+ Volume "jammy-helm-split-94172_pg-standby"  Created
+ Volume "jammy-helm-split-94172_seaweedfs"  Creating
+ Volume "jammy-helm-split-94172_seaweedfs"  Created
+ Volume "jammy-helm-split-94172_pg-primary"  Creating
+ Volume "jammy-helm-split-94172_pg-primary"  Created
+ Container jammy-helm-split-94172-nats-1  Creating
+ Container jammy-helm-split-94172-dynamodb-local-1  Creating
+ Container jammy-helm-split-94172-seaweedfs-1  Creating
+ Container jammy-helm-split-94172-pg-primary-1  Creating
+ Container jammy-helm-split-94172-elasticmq-1  Creating
+ Container jammy-helm-split-94172-elasticmq-1  Created
+ Container jammy-helm-split-94172-dynamodb-local-1  Created
+ Container jammy-helm-split-94172-seaweedfs-1  Created
+ Container jammy-helm-split-94172-nats-1  Created
+ Container jammy-helm-split-94172-pg-primary-1  Created
+ Container jammy-helm-split-94172-pg-standby-1  Creating
+ Container jammy-helm-split-94172-pg-standby-1  Created
+ Container jammy-helm-split-94172-elasticmq-1  Starting
+ Container jammy-helm-split-94172-dynamodb-local-1  Starting
+ Container jammy-helm-split-94172-nats-1  Starting
+ Container jammy-helm-split-94172-pg-primary-1  Starting
+ Container jammy-helm-split-94172-seaweedfs-1  Starting
+ Container jammy-helm-split-94172-dynamodb-local-1  Started
+ Container jammy-helm-split-94172-pg-primary-1  Started
+ Container jammy-helm-split-94172-pg-primary-1  Waiting
+ Container jammy-helm-split-94172-seaweedfs-1  Started
+ Container jammy-helm-split-94172-elasticmq-1  Started
+ Container jammy-helm-split-94172-nats-1  Started
+ Container jammy-helm-split-94172-pg-primary-1  Healthy
+ Container jammy-helm-split-94172-pg-standby-1  Starting
+ Container jammy-helm-split-94172-pg-standby-1  Started
+ Container jammy-helm-split-94172-dynamodb-local-1  Waiting
+ Container jammy-helm-split-94172-nats-1  Waiting
+ Container jammy-helm-split-94172-elasticmq-1  Waiting
+ Container jammy-helm-split-94172-pg-standby-1  Waiting
+ Container jammy-helm-split-94172-seaweedfs-1  Waiting
+ Container jammy-helm-split-94172-pg-primary-1  Waiting
+ Container jammy-helm-split-94172-seaweedfs-1  Healthy
+ Container jammy-helm-split-94172-nats-1  Healthy
+ Container jammy-helm-split-94172-pg-primary-1  Healthy
+ Container jammy-helm-split-94172-dynamodb-local-1  Healthy
+ Container jammy-helm-split-94172-elasticmq-1  Healthy
+ Container jammy-helm-split-94172-pg-standby-1  Healthy
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0000] Re-using existing network 'jammy-helm-split-94172_default' (d22dce05cab3f61b49e8e196be72f715efe882ab9e1e74db1c21c6afb39b255c) 
+[36mINFO[0m[0000] Created image volume k3d-jammy-helm-split-94172-images 
+[36mINFO[0m[0000] Starting new tools node...                   
+[36mINFO[0m[0000] Starting node 'k3d-jammy-helm-split-94172-tools' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-94172-server-0' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-94172-agent-0' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-94172-agent-1' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-94172-agent-2' 
+[36mINFO[0m[0001] Creating node 'k3d-jammy-helm-split-94172-agent-3' 
+[36mINFO[0m[0001] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0002] Starting new tools node...                   
+[36mINFO[0m[0002] Starting node 'k3d-jammy-helm-split-94172-tools' 
+[36mINFO[0m[0003] Starting cluster 'jammy-helm-split-94172'    
+[36mINFO[0m[0003] Starting servers...                          
+[36mINFO[0m[0003] Starting node 'k3d-jammy-helm-split-94172-server-0' 
+[36mINFO[0m[0006] Starting agents...                           
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-94172-agent-0' 
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-94172-agent-3' 
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-94172-agent-1' 
+[36mINFO[0m[0007] Starting node 'k3d-jammy-helm-split-94172-agent-2' 
+[36mINFO[0m[0010] All helpers already running.                 
+[36mINFO[0m[0010] Injecting records for hostAliases (incl. host.k3d.internal) and for 12 network members into CoreDNS configmap... 
+[36mINFO[0m[0013] Cluster 'jammy-helm-split-94172' created successfully! 
+[36mINFO[0m[0013] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write jammy-helm-split-94172)
+kubectl cluster-info
+[36mINFO[0m[0000] Importing image(s) into cluster 'jammy-helm-split-94172' 
+[36mINFO[0m[0003] Saving 8 image(s) from runtime...            
+[36mINFO[0m[0016] Importing images into nodes...               
+[36mINFO[0m[0016] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-94172-images-20261205165300.tar' into node 'k3d-jammy-helm-split-94172-agent-1'... 
+[36mINFO[0m[0016] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-94172-images-20261205165300.tar' into node 'k3d-jammy-helm-split-94172-agent-0'... 
+[36mINFO[0m[0016] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-94172-images-20261205165300.tar' into node 'k3d-jammy-helm-split-94172-agent-2'... 
+[36mINFO[0m[0016] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-94172-images-20261205165300.tar' into node 'k3d-jammy-helm-split-94172-agent-3'... 
+[36mINFO[0m[0016] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-94172-images-20261205165300.tar' into node 'k3d-jammy-helm-split-94172-server-0'... 
+[31mERRO[0m[0031] failed to import images in node 'k3d-jammy-helm-split-94172-agent-3': Exec process in node 'k3d-jammy-helm-split-94172-agent-3' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0032] failed to import images in node 'k3d-jammy-helm-split-94172-agent-0': Exec process in node 'k3d-jammy-helm-split-94172-agent-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0032] failed to import images in node 'k3d-jammy-helm-split-94172-agent-2': Exec process in node 'k3d-jammy-helm-split-94172-agent-2' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0033] failed to import images in node 'k3d-jammy-helm-split-94172-agent-1': Exec process in node 'k3d-jammy-helm-split-94172-agent-1' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0033] failed to import images in node 'k3d-jammy-helm-split-94172-server-0': Exec process in node 'k3d-jammy-helm-split-94172-server-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[36mINFO[0m[0033] Removing the tarball(s) from image volume... 
+[36mINFO[0m[0034] Removing k3d-tools node...                   
+[36mINFO[0m[0035] Successfully imported image(s)               
+[36mINFO[0m[0035] Successfully imported 8 image(s) into 1 cluster(s) 
+node/k3d-jammy-helm-split-94172-agent-0 labeled
+node/k3d-jammy-helm-split-94172-agent-0 tainted
+node/k3d-jammy-helm-split-94172-agent-1 labeled
+node/k3d-jammy-helm-split-94172-agent-1 tainted
+node/k3d-jammy-helm-split-94172-agent-2 labeled
+node/k3d-jammy-helm-split-94172-agent-3 labeled
+namespace/jammy created
+secret/jammy-smoke created
+NAME: jammy-platform
+LAST DEPLOYED: Sat Dec  5 16:53:39 2026
+NAMESPACE: jammy
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Check rollout in jammy with:
+  kubectl -n jammy get deployments,pods,services
+The admin endpoint on each pod exposes /livez, /readyz and /metrics on port 9090.
+pod/jammy-platform-archiver-67c4c6595b-pwk6g condition met
+pod/jammy-platform-dispatcher-57f6786c47-hvtp9 condition met
+pod/jammy-platform-dispatcher-57f6786c47-s5x8w condition met
+pod/jammy-platform-ingest-a1-74cff89f87-k9xqq condition met
+pod/jammy-platform-ingest-a2-6d669c9897-w24rf condition met
+pod/jammy-platform-instruction-api-b87bffbf4-t8rbt condition met
+pod/jammy-platform-plantsim-9f448c9df-m4ccz condition met
+pod/jammy-platform-portal-publisher-5654b5b5d6-rg9x2 condition met
+pod/jammy-platform-processor-6cb84b59bf-sbnt8 condition met
+NAME                                               READY   STATUS    RESTARTS   AGE   IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-67c4c6595b-pwk6g           1/1     Running   0          87s   10.42.3.3   k3d-jammy-helm-split-94172-agent-2   <none>           <none>
+jammy-platform-dispatcher-57f6786c47-hvtp9         1/1     Running   0          86s   10.42.1.3   k3d-jammy-helm-split-94172-agent-0   <none>           <none>
+jammy-platform-dispatcher-57f6786c47-s5x8w         1/1     Running   0          86s   10.42.2.6   k3d-jammy-helm-split-94172-agent-1   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-k9xqq          1/1     Running   0          87s   10.42.3.2   k3d-jammy-helm-split-94172-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-w24rf          1/1     Running   0          87s   10.42.4.2   k3d-jammy-helm-split-94172-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-t8rbt     1/1     Running   0          86s   10.42.2.5   k3d-jammy-helm-split-94172-agent-1   <none>           <none>
+jammy-platform-plantsim-9f448c9df-m4ccz            1/1     Running   0          86s   10.42.4.4   k3d-jammy-helm-split-94172-agent-3   <none>           <none>
+jammy-platform-portal-publisher-5654b5b5d6-rg9x2   1/1     Running   0          87s   10.42.3.4   k3d-jammy-helm-split-94172-agent-2   <none>           <none>
+jammy-platform-processor-6cb84b59bf-sbnt8          1/1     Running   0          87s   10.42.4.3   k3d-jammy-helm-split-94172-agent-3   <none>           <none>
+[36mINFO[0m[0000] Deleting cluster 'jammy-helm-split-94172'    
+[36mINFO[0m[0036] Deleting 1 attached volumes...               
+[36mINFO[0m[0036] Removing cluster details from default kubeconfig... 
+[36mINFO[0m[0036] Removing standalone kubeconfig file (if there is one)... 
+[36mINFO[0m[0036] Successfully deleted cluster jammy-helm-split-94172! 
+ Container jammy-helm-split-94172-seaweedfs-1  Stopping
+ Container jammy-helm-split-94172-elasticmq-1  Stopping
+ Container jammy-helm-split-94172-dynamodb-local-1  Stopping
+ Container jammy-helm-split-94172-nats-1  Stopping
+ Container jammy-helm-split-94172-pg-standby-1  Stopping
+ Container jammy-helm-split-94172-nats-1  Stopped
+ Container jammy-helm-split-94172-nats-1  Removing
+ Container jammy-helm-split-94172-nats-1  Removed
+ Container jammy-helm-split-94172-pg-standby-1  Stopped
+ Container jammy-helm-split-94172-pg-standby-1  Removing
+ Container jammy-helm-split-94172-pg-standby-1  Removed
+ Container jammy-helm-split-94172-pg-primary-1  Stopping
+ Container jammy-helm-split-94172-dynamodb-local-1  Stopped
+ Container jammy-helm-split-94172-dynamodb-local-1  Removing
+ Container jammy-helm-split-94172-elasticmq-1  Stopped
+ Container jammy-helm-split-94172-elasticmq-1  Removing
+ Container jammy-helm-split-94172-dynamodb-local-1  Removed
+ Container jammy-helm-split-94172-seaweedfs-1  Stopped
+ Container jammy-helm-split-94172-seaweedfs-1  Removing
+ Container jammy-helm-split-94172-elasticmq-1  Removed
+ Container jammy-helm-split-94172-seaweedfs-1  Removed
+ Container jammy-helm-split-94172-pg-primary-1  Stopped
+ Container jammy-helm-split-94172-pg-primary-1  Removing
+ Container jammy-helm-split-94172-pg-primary-1  Removed
+ Volume jammy-helm-split-94172_pg-primary  Removing
+ Volume jammy-helm-split-94172_nats  Removing
+ Network jammy-helm-split-94172_default  Removing
+ Volume jammy-helm-split-94172_pg-standby  Removing
+ Volume jammy-helm-split-94172_seaweedfs  Removing
+ Network jammy-helm-split-94172_default  Removed
+ Volume jammy-helm-split-94172_pg-primary  Removed
+ Volume jammy-helm-split-94172_nats  Removed
+ Volume jammy-helm-split-94172_seaweedfs  Removed
+ Volume jammy-helm-split-94172_pg-standby  Removed
+exit=0

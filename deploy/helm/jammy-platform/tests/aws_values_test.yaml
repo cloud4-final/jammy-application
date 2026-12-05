@@ -70,8 +70,11 @@ tests:
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: dispatcher
-      - notExists:
+      - equal:
           path: spec.template.spec.tolerations
+          value:
+            - {effect: NoExecute, key: node.kubernetes.io/not-ready, operator: Exists, tolerationSeconds: 30}
+            - {effect: NoExecute, key: node.kubernetes.io/unreachable, operator: Exists, tolerationSeconds: 30}
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: dispatcher
