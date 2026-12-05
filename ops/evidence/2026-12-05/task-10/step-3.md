@@ -70,3 +70,7 @@
 - Load generator source removed: yes.
 - COMPOSE_PROJECT_NAME unset after cleanup.
 - Final Step 3 result including cleanup: FAIL gap_pass=false replicas=[{"name":"raw-a2","leader":"nats","cur":[true,true]},{"name":"raw-a1","leader":"nats-2","cur":[true,false]},{"name":"quarantine-raw-a2","leader":"nats-2","cur":[true,false]},{"name":"quarantine-raw-a1","leader":"nats","cur":[true,true]}].
+
+## Step commit
+
+- `f6b07e71b0398d539ca6d4eedb761f9b89e8e50a` — `docs(evidence): record task 10 R3 node-stop test`
