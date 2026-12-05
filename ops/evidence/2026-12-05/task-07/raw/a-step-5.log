@@ -1,0 +1,51 @@
+Task 7 Part A Step 5 raw command log
+
+$ git status --short --branch (immediately after Step 4 evidence commit, before Step 5 files)
+## YangJunMan/t07-part-a
+
+$ git status --short --branch (after raw log creation, before Step 5 evidence commit)
+## YangJunMan/t07-part-a
+?? ops/evidence/2026-12-05/task-07/raw/a-step-5.log
+
+$ git rev-parse HEAD
+52455120f4d290fc5545d3c4688e69b3b00ca26b
+
+$ git log --oneline --reverse 0078dd3..HEAD
+9187429 test(dbx): add failover and dead-peer tests
+41b16ca docs(evidence): task-07 a step 1
+b159471 docs(evidence): task-07 a step 2
+94a2eb2 fix(dbx): bound pings and detect dead primaries
+0a1ad7e docs(evidence): task-07 a step 3
+5245512 docs(evidence): task-07 a step 4
+
+$ git diff --name-only 0078dd3..HEAD
+libs/go/dbx/dbx.go
+libs/go/dbx/dbx_linux.go
+libs/go/dbx/dbx_other.go
+libs/go/dbx/dbx_test.go
+ops/evidence/2026-12-05/task-07/a-step-1.md
+ops/evidence/2026-12-05/task-07/a-step-2.md
+ops/evidence/2026-12-05/task-07/a-step-3.md
+ops/evidence/2026-12-05/task-07/a-step-4.md
+ops/evidence/2026-12-05/task-07/raw/a-step-1.log
+ops/evidence/2026-12-05/task-07/raw/a-step-2.log
+ops/evidence/2026-12-05/task-07/raw/a-step-3.log
+ops/evidence/2026-12-05/task-07/raw/a-step-4.log
+
+$ git diff --stat 0078dd3..HEAD
+ libs/go/dbx/dbx.go                               |  35 ++-
+ libs/go/dbx/dbx_linux.go                         |  23 ++
+ libs/go/dbx/dbx_other.go                         |   9 +
+ libs/go/dbx/dbx_test.go                          | 157 ++++++++++++++
+ ops/evidence/2026-12-05/task-07/a-step-1.md      |   6 +
+ ops/evidence/2026-12-05/task-07/a-step-2.md      |   8 +
+ ops/evidence/2026-12-05/task-07/a-step-3.md      |   7 +
+ ops/evidence/2026-12-05/task-07/a-step-4.md      |  10 +
+ ops/evidence/2026-12-05/task-07/raw/a-step-1.log |  17 ++
+ ops/evidence/2026-12-05/task-07/raw/a-step-2.log |  14 ++
+ ops/evidence/2026-12-05/task-07/raw/a-step-3.log |  21 ++
+ ops/evidence/2026-12-05/task-07/raw/a-step-4.log | 261 +++++++++++++++++++++++
+ 12 files changed, 565 insertions(+), 3 deletions(-)
+
+$ git status --short --branch (after Step 5 evidence commit)
+## YangJunMan/t07-part-a
