@@ -205,3 +205,33 @@ ERROR apps/operator-dashboard/tests/test_queries.py
 ERROR apps/operator-dashboard/tests/test_submit.py
 !!!!!!!!!!!!!!!!!!! Interrupted: 4 errors during collection !!!!!!!!!!!!!!!!!!!!
 ============================== 4 errors in 3.68s ===============================
+
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q
+   Building operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard
+      Built operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard
+Installed 5 packages in 36ms
+....................................................                     [100%]
+52 passed in 54.80s
+
+$ tool versions (resume shell)
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.4 from (unknown, modified: ?, mod sum: "h1:ot8QffRa4LzAAEgtvNYrVs9esxQ7xoTwoAv6uhp4ngA=") on (unknown)
+uv 0.12.12 (Homebrew 2026-09-09 aarch64-apple-darwin)
+error: Required uv version `>=0.12.24, <0.13` does not match the running version `0.12.12`
+docker 28.3.0
+v4.3.1+gc0d08d0
+v0.8.0
+
+$ uv run ruff check apps/operator-dashboard tests/e2e
+error: Required uv version `>=0.12.24, <0.13` does not match the running version `0.12.12`
+exit=2
+
+$ §6.0 toolchain (t07bin PATH)
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+ruff 0.16.10
+v4.3.2+g8346aaa
+v0.6.7
+
+$ uv run ruff check apps/operator-dashboard tests/e2e
+All checks passed!
+exit=0
