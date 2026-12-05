@@ -10,6 +10,7 @@ git status --short >ops/evidence/2026-12-05/task-06/logs/A-step-5-1.log 2>&1; ec
 git log --oneline ha-dr/integration..HEAD >ops/evidence/2026-12-05/task-06/logs/A-step-5-2.log 2>&1; echo "exit=$?" | tee -a ops/evidence/2026-12-05/task-06/logs/A-step-5-2.log
 git log --oneline origin/ha-dr/integration..HEAD >ops/evidence/2026-12-05/task-06/logs/A-step-5-3.log 2>&1; echo "exit=$?" | tee -a ops/evidence/2026-12-05/task-06/logs/A-step-5-3.log
 touch ops/evidence/2026-12-05/task-06/logs/A-step-5-4.log
+git status --short >ops/evidence/2026-12-05/task-06/logs/A-step-5-4.log 2>&1; echo "exit=$?" | tee -a ops/evidence/2026-12-05/task-06/logs/A-step-5-4.log
 ```
 
 ```sh
@@ -42,7 +43,7 @@ git merge-base --is-ancestor origin/ha-dr/integration HEAD; echo "ancestor_exit=
   ```
 
 - The coordinator stopped without answering the Step 4 gate; the status instructed me to decide. I chose PASS because all Step 4 outputs matched the plan, then proceeded to Step 5.
-- A final `git status --short` check will be captured after the first evidence commit and recorded in the follow-up evidence update.
+- After the initial evidence commit `cd93abe`, the final `git status --short` command printed no paths and exited `0`; the empty stdout and exit code are recorded in `A-step-5-4.log`.
 
 ## Raw logs
 
