@@ -1,6 +1,7 @@
 package lease
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -82,13 +83,31 @@ func LoadConfig() (Config, error) {
 	return cfg, nil
 }
 
-// NewTable builds the DynamoDB client for the configured endpoint.
+// NewTable builds the DynamoDB client for the configured endpoint and table.
 func (c Config) NewTable(awsCfg aws.Config) Table {
-	return dynamodb.NewFromConfig(awsCfg, func(o *dynamodb.Options) {
+	return boundTable{name: c.Table, client: dynamodb.NewFromConfig(awsCfg, func(o *dynamodb.Options) {
 		if c.Endpoint != "" {
 			o.BaseEndpoint = &c.Endpoint
 		}
-	})
+	})}
+}
+
+// boundTable names the configured table on every call; Lease leaves TableName unset.
+type boundTable struct {
+	client Table
+	name   string
+}
+
+func (t boundTable) GetItem(ctx context.Context, in *dynamodb.GetItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
+	bound := *in
+	bound.TableName = &t.name
+	return t.client.GetItem(ctx, &bound, opts...)
+}
+
+func (t boundTable) UpdateItem(ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error) {
+	bound := *in
+	bound.TableName = &t.name
+	return t.client.UpdateItem(ctx, &bound, opts...)
 }
 
 // HTTPURL reports an absolute http or https URL.
