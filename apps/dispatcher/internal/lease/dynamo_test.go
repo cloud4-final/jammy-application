@@ -79,10 +79,8 @@ func dynamoEndpoint(t *testing.T) string {
 	return "http://" + strings.TrimSpace(string(addr))
 }
 
-func TestLeaseAgainstDynamoDBLocal(t *testing.T) {
-	cfg := lease.Config{Table: fmt.Sprintf("lease-test-%d", time.Now().UnixNano()), Endpoint: dynamoEndpoint(t)}
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
-	defer cancel()
+func createDynamoLocalTable(t *testing.T, ctx context.Context, cfg lease.Config) *dynamodb.Client {
+	t.Helper()
 	client := dynamodb.NewFromConfig(testAWS(), func(o *dynamodb.Options) { o.BaseEndpoint = &cfg.Endpoint })
 	key := "lease_id"
 	for { // the container needs a moment before it answers
@@ -103,6 +101,14 @@ func TestLeaseAgainstDynamoDBLocal(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: &cfg.Table})
 	})
+	return client
+}
+
+func TestLeaseAgainstDynamoDBLocal(t *testing.T) {
+	cfg := lease.Config{Table: fmt.Sprintf("lease-test-%d", time.Now().UnixNano()), Endpoint: dynamoEndpoint(t)}
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	createDynamoLocalTable(t, ctx, cfg)
 	l := lease.New(cfg.NewTable(testAWS()), options("site-a", true))
 	for _, force := range []bool{false, true} { // acquire, then conditional renew
 		if state, err := l.Tick(ctx, force); err != nil || state != (lease.State{Active: true, Epoch: 1}) {
@@ -111,5 +117,66 @@ func TestLeaseAgainstDynamoDBLocal(t *testing.T) {
 	}
 	if !l.Ready(ctx) {
 		t.Fatal("not ready")
+	}
+}
+
+func TestSecondHolderIsFencedOnDynamoDBLocal(t *testing.T) {
+	cfg := lease.Config{Table: fmt.Sprintf("lease-test-%d", time.Now().UnixNano()), Endpoint: dynamoEndpoint(t)}
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+	client := createDynamoLocalTable(t, ctx, cfg)
+	key := map[string]types.AttributeValue{"lease_id": &types.AttributeValueMemberS{Value: "db-primary"}}
+
+	siteA := lease.New(cfg.NewTable(testAWS()), options("site-a", true))
+	if state, err := siteA.Tick(ctx, false); err != nil || state != (lease.State{Active: true, Epoch: 1}) {
+		t.Fatalf("site-a acquire: %+v %v", state, err)
+	}
+
+	siteB := lease.New(cfg.NewTable(testAWS()), options("site-b", false))
+	for _, force := range []bool{true, false} {
+		if state, err := siteB.Tick(ctx, force); err != nil || state != (lease.State{Active: false, Epoch: 1}) {
+			t.Fatalf("site-b before handover force=%v: %+v %v", force, state, err)
+		}
+	}
+	assertDynamoLeaseHolderEpoch(t, ctx, client, cfg.Table, key, "site-a", 1)
+
+	updateExpression := "SET holder = :holder ADD epoch :one"
+	_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:        &cfg.Table,
+		Key:              key,
+		UpdateExpression: &updateExpression,
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":holder": &types.AttributeValueMemberS{Value: "site-b"},
+			":one":    &types.AttributeValueMemberN{Value: "1"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if state, err := siteA.Tick(ctx, true); err != nil || state != (lease.State{Active: false, Epoch: 2}) {
+		t.Fatalf("site-a after handover: %+v %v", state, err)
+	}
+	if state, err := siteB.Tick(ctx, false); err != nil || state != (lease.State{Active: true, Epoch: 2}) {
+		t.Fatalf("site-b after handover: %+v %v", state, err)
+	}
+	if state, err := siteA.Tick(ctx, false); err != nil || state != (lease.State{Active: false, Epoch: 2}) {
+		t.Fatalf("site-a stale tick: %+v %v", state, err)
+	}
+	assertDynamoLeaseHolderEpoch(t, ctx, client, cfg.Table, key, "site-b", 2)
+}
+
+func assertDynamoLeaseHolderEpoch(t *testing.T, ctx context.Context, client *dynamodb.Client, table string, key map[string]types.AttributeValue, holder string, epoch int64) {
+	t.Helper()
+	consistentRead := true
+	out, err := client.GetItem(ctx, &dynamodb.GetItemInput{TableName: &table, Key: key, ConsistentRead: &consistentRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotHolder, holderOK := out.Item["holder"].(*types.AttributeValueMemberS)
+	gotEpoch, epochOK := out.Item["epoch"].(*types.AttributeValueMemberN)
+	wantEpoch := fmt.Sprint(epoch)
+	if !holderOK || !epochOK || gotHolder.Value != holder || gotEpoch.Value != wantEpoch {
+		t.Fatalf("lease item holder=%v epoch=%v, want holder=%q epoch=%s", out.Item["holder"], out.Item["epoch"], holder, wantEpoch)
 	}
 }
