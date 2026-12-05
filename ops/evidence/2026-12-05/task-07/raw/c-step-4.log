@@ -122,3 +122,27 @@ Installed 1 package in 3ms
 All checks passed!
 $ python3 -c "import shutil; shutil.rmtree(\".venv\")" (remove test environment created during Step 4)
  M ops/evidence/2026-12-05/task-07/raw/c-step-4.log
+$ tool versions
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q -k test_plant_reasons_and_windows
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: .venv
+Installed 60 packages in 258ms
+.                                                                        [100%]
+1 passed, 52 deselected in 12.09s
+focused dashboard test exit=0
+$ go test -race -count=1 -run ^TestLargeRejectedBatchCompletesQuickly$ ./apps/ingest-go/internal/server/.
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	3.594s
+focused ingest-go test exit=0
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q
+.....................................................                    [100%]
+53 passed in 43.92s
+full dashboard suite exit=0
+all requested test exits: plant=0 ingest=0 dashboard_full=0
+$ python3 -c "import shutil; shutil.rmtree(\".venv\")" (remove uv-created environment)
+$ git status --short before evidence update
+ M ops/evidence/2026-12-05/task-07/raw/c-step-4.log
