@@ -1,0 +1,18 @@
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	1.493s
+--- FAIL: TestRejectInvalidParityEnv (0.00s)
+    --- FAIL: TestRejectInvalidParityEnv/PUBLISH_RETRY_TOTAL (0.00s)
+        main_test.go:23: accepted PUBLISH_RETRY_TOTAL="0s"
+{"ts":"2026-12-05T17:25:21.346411+09:00","level":"WARN","msg":"Storage prepare failed","service":"ingest","instance":"YANGui-MacBookPro.local","site":"test","trace_id":"","span_id":"","error":"NATS unavailable"}
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/ingest-go	5.389s
+2026/12/05 17:25:24 WARN Batch storage failed batch_id=batch-1 error="nats: nats: API error: code=503 err_code=10077 description=maximum bytes exceeded"
+--- FAIL: TestPublishRetriesDuringLeaderElection (0.49s)
+    server_test.go:1029: got HTTP 503: {"type":"https://jammy.dev/problems/unavailable","title":"Unavailable","status":503,"detail":"The batch was not stored or its storage was not confirmed; retry with the same batch_id"}
+--- FAIL: TestReadyzIgnoresQuarantineStream (10.71s)
+    server_test.go:1075: /readyz = 503 while only the quarantine stream lookup fails, want 200
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	36.947s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.472s
+FAIL
+exit=1

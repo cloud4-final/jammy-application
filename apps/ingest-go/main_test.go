@@ -15,7 +15,7 @@ func TestRejectInvalidParityEnv(t *testing.T) {
 	for name, value := range map[string]string{
 		"HTTP_PORT": "0", "ADMIN_PORT": "0",
 		"INGEST_MAX_BODY_BYTES": "0", "INGEST_MAX_DECOMPRESSED_BYTES": "0", "JS_MAX_BYTES": "0",
-		"QUARANTINE_MAX_AGE": "0h", "QUARANTINE_MAX_BYTES": "0",
+		"QUARANTINE_MAX_AGE": "0h", "QUARANTINE_MAX_BYTES": "0", "PUBLISH_RETRY_TOTAL": "0s",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(name, value)
