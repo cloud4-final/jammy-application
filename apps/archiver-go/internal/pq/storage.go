@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"iter"
 	"os"
 	"strings"
@@ -23,6 +24,10 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit"
 	"github.com/parquet-go/parquet-go"
 )
+
+// ErrInvalidParquet marks a staged Parquet file that failed validation. The
+// same rows fail the same way on every retry.
+var ErrInvalidParquet = errors.New("invalid staged Parquet file")
 
 type Objects interface {
 	// Put writes or replaces an object.
@@ -195,7 +200,10 @@ func (a Archive) Write(ctx context.Context, key string, rows iter.Seq2[Row, erro
 
 func (a Archive) commitStaged(ctx context.Context, path string, file File, key string, manifest Manifest) (Ref, Manifest, error) {
 	if err := ValidateFile(path, file.Size, file.Rows); err != nil {
-		return Ref{}, manifest, fmt.Errorf("validate staged archive %s: %w", key, err)
+		if errors.As(err, new(*fs.PathError)) {
+			return Ref{}, manifest, fmt.Errorf("validate staged archive %s: %w", key, err)
+		}
+		return Ref{}, manifest, fmt.Errorf("validate staged archive %s: %w: %w", key, ErrInvalidParquet, err)
 	}
 	ref := Ref{key, file.Rows, file.SHA256}
 	if err := a.upload(ctx, path, key, file.Size); err != nil {

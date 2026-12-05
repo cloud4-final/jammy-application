@@ -31,6 +31,11 @@ global:
     # Optional ConfigMap containing a CA certificate mounted as AWS_CA_BUNDLE for S3 clients only.
     caConfigMap: ""
     caConfigMapKey: ca.crt
+  # Object store for the archiver only. garage uses the global.s3 endpoint,
+  # region, forcePathStyle and caConfigMap. aws ignores those four and uses
+  # AWS S3 in ap-northeast-2 with virtual-hosted-style requests.
+  archive:
+    store: garage
   otlpEndpoint: ""
   monitoringNamespace: monitoring
   environment: production

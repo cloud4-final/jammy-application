@@ -51,6 +51,13 @@
             "caConfigMapKey": {"type": "string", "minLength": 1}
           }
         },
+        "archive": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "store": {"type": "string", "enum": ["garage", "aws"]}
+          }
+        },
         "otlpEndpoint": {"type": "string"},
         "monitoringNamespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", "maxLength": 63},
         "environment": {"type": "string", "minLength": 1},

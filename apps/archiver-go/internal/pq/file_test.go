@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,5 +104,27 @@ func TestManifestRowsAndSHA256(t *testing.T) {
 	hash := sha256.Sum256(data)
 	if info.Rows != 2 || info.SHA256 != hex.EncodeToString(hash[:]) || info.MinTime.UnixMilli() != 100 || info.MaxTime.UnixMilli() != 200 {
 		t.Fatalf("incorrect Parquet summary: %+v", info)
+	}
+}
+
+func TestStageFromMarksOnlyEncodeFailures(t *testing.T) {
+	_, _, err := Stage(t.TempDir(), []Row{{SchemaVersion: 1}, {SchemaVersion: 2}}, 1)
+	if !errors.Is(err, ErrEncodeParquet) {
+		t.Fatalf("mixed schema versions: err=%v, want ErrEncodeParquet", err)
+	}
+	_, _, err = Stage(filepath.Join(t.TempDir(), "missing"), []Row{{SchemaVersion: 1}}, 1)
+	if err == nil || errors.Is(err, ErrEncodeParquet) {
+		t.Fatalf("missing stage dir: err=%v, want an IO error without ErrEncodeParquet", err)
+	}
+	encode := errors.New("parquet: invalid column value")
+	if err := markEncode(nil, encode); !errors.Is(err, ErrEncodeParquet) || !errors.Is(err, encode) {
+		t.Fatalf("writer error without file IO error: err=%v, want ErrEncodeParquet wrapping it", err)
+	}
+	disk := errors.New("write /stage/jammy-1.parquet: no space left on device")
+	if err := markEncode(disk, disk); errors.Is(err, ErrEncodeParquet) || !errors.Is(err, disk) {
+		t.Fatalf("writer error caused by file IO: err=%v, want the IO error unmarked", err)
+	}
+	if err := markEncode(nil, nil); err != nil {
+		t.Fatalf("markEncode(nil, nil) = %v, want nil", err)
 	}
 }
