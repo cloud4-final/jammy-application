@@ -1,0 +1,13 @@
+# Isolated 3-node NATS 2.15.3 JetStream cluster for ops/nats/test-discard.sh rehearsal.
+name: ha-dr-nats-test
+services:
+  js1:
+    image: nats:2.15.3
+    command: ["-js", "-sd", "/data", "-n", "js1", "--cluster_name", "ha-dr-test", "--cluster", "nats://0.0.0.0:6222", "--routes", "nats://js2:6222,nats://js3:6222"]
+    ports: ["127.0.0.1:14222:4222"]
+  js2:
+    image: nats:2.15.3
+    command: ["-js", "-sd", "/data", "-n", "js2", "--cluster_name", "ha-dr-test", "--cluster", "nats://0.0.0.0:6222", "--routes", "nats://js1:6222,nats://js3:6222"]
+  js3:
+    image: nats:2.15.3
+    command: ["-js", "-sd", "/data", "-n", "js3", "--cluster_name", "ha-dr-test", "--cluster", "nats://0.0.0.0:6222", "--routes", "nats://js1:6222,nats://js2:6222"]
