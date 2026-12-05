@@ -1,0 +1,59 @@
+Task 7 Part P Step 1 raw command/output record
+
+Base preparation:
+$ git fetch origin
+Output: no output (fetch completed).
+$ git reset --hard YangJunMan/t07-part-l
+HEAD is now at 1eb5d02 docs(evidence): task-07 l step 5
+$ git status --short --branch
+## YangJunMan/t07-part-p
+$ git log -1 --format='%H %s'
+1eb5d0277a238abd5c627d3440e8b132ab72496b docs(evidence): task-07 l step 5
+
+Initial patch attempt before coordinator regenerated the Part P diff:
+$ git apply --index /tmp/t07-p-step1.diff
+error: patch failed: apps/portal-publisher/main_test.go:19
+error: apps/portal-publisher/main_test.go: patch does not apply
+$ git apply --3way --index /tmp/t07-p-step1.diff
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: patch failed: apps/portal-publisher/main_test.go:19
+error: apps/portal-publisher/main_test.go: patch does not apply
+
+Coordinator update: Part P diffs regenerated on Part L 1eb5d02; extract the diff block from task-07.md and retry.
+
+Regenerated patch extraction command:
+python3 - <<'PY'
+from pathlib import Path
+import re
+plan = Path('/Users/yang/orca/projects/Final-Project/docs/superpowers/plans/2026-12-05-ha-dr/task-07.md').read_text()
+part = plan.split('### 6.P Part P', 1)[1].split('### 6.S Part S', 1)[0]
+match = re.search(r'````diff\n(.*?)\n````', part, re.DOTALL)
+if match is None:
+    raise SystemExit('Part P Step 1 diff block not found')
+Path('/tmp/t07-p-step1.diff').write_text(match.group(1) + '\n')
+PY
+sha256sum /tmp/t07-p-step1.diff
+3bc569552d0cb003d63c2ec1de9314dc2e20bb86d3ca428a605186ce5d3241a2  /tmp/t07-p-step1.diff
+
+$ git apply --index /tmp/t07-p-step1.diff
+Output: success (exit 0).
+$ git diff --cached --check
+Output: no output; exit 0.
+$ git status --short
+M  apps/portal-publisher/main_test.go
+$ git diff --cached --stat
+ apps/portal-publisher/main_test.go | 124 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 124 insertions(+)
+
+$ git commit -m 'test(portal-publisher): add single-leader publish test' -m 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
+[YangJunMan/t07-part-p 5aceb82] test(portal-publisher): add single-leader publish test
+ 1 file changed, 124 insertions(+)
+$ git log -1 --format='%H%n%s%n%b'
+5aceb8259c2ebbe9446813d7b13f24cc10336098
+test(portal-publisher): add single-leader publish test
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+$ git status --short --branch
+## YangJunMan/t07-part-p
+
+No Go test is specified for Step 1; the test runs in Step 2 after the Step 1 code commit and the coordinator PASS gate.
