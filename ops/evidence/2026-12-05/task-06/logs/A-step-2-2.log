@@ -1,0 +1,10 @@
+--- FAIL: TestReconnectWaitIs250ms (0.00s)
+    natsx_test.go:120: ReconnectWait = 1s, want 250ms
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/libs/go/natsx	0.554s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	5.851s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	178.641s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.826s
+FAIL
+exit=1
