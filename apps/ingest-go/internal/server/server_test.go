@@ -164,7 +164,7 @@ func natsJS(t *testing.T) (jetstream.JetStream, func() bool) {
 
 func newSink(t *testing.T, js jetstream.JetStream, connected func() bool, rawMax, quarantineMax int64, meter metric.Meter) *sinkjs.Sink {
 	t.Helper()
-	sink, err := sinkjs.New(js, connected, "raw-a1", 45*time.Minute, rawMax, 168*time.Hour, quarantineMax, 1, 1, meter)
+	sink, err := sinkjs.New(js, connected, "raw-a1", 45*time.Minute, rawMax, 168*time.Hour, quarantineMax, 1, 1, 3*time.Second, meter)
 	return must(t, sink, err)
 }
 
