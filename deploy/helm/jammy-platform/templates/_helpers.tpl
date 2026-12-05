@@ -109,7 +109,8 @@ tolerations:
 {{- $jetstream := and $pipeline (eq $global.pipelineMode "jetstream") -}}
 {{- $database := or $capabilities.database (and $pipeline (not $jetstream)) -}}
 {{- $s3 := $capabilities.s3 -}}
-{{- $s3Ca := and $s3 $global.s3.caConfigMap -}}
+{{- $archiveAws := and (eq $svc "archiver") (eq (toString $global.archive.store) "aws") -}}
+{{- $s3Ca := and $s3 $global.s3.caConfigMap (not $archiveAws) -}}
 {{- $hmac := $capabilities.hmac -}}
 {{- $dashboard := $capabilities.dashboard -}}
 {{- $controlEvents := $global.controlEvents.enabled -}}
@@ -229,13 +230,13 @@ tolerations:
   {{- else }}
     {{- $_ := unset $env "S3_PREFIX" }}
   {{- end }}
-  {{- with $global.s3.endpoint }}
-    {{- $_ := set $env "S3_ENDPOINT" . }}
+  {{- if and $global.s3.endpoint (not $archiveAws) }}
+    {{- $_ := set $env "S3_ENDPOINT" $global.s3.endpoint }}
   {{- else }}
     {{- $_ := unset $env "S3_ENDPOINT" }}
   {{- end }}
-  {{- $_ := set $env "S3_REGION" $global.s3.region }}
-  {{- $_ := set $env "S3_FORCE_PATH_STYLE" $global.s3.forcePathStyle }}
+  {{- $_ := set $env "S3_REGION" (ternary "ap-northeast-2" $global.s3.region $archiveAws) }}
+  {{- $_ := set $env "S3_FORCE_PATH_STYLE" (ternary false $global.s3.forcePathStyle $archiveAws) }}
   {{- if $s3Ca }}
     {{- $_ := set $env "AWS_CA_BUNDLE" "/var/run/jammy/s3-ca/ca.crt" }}
   {{- end }}
