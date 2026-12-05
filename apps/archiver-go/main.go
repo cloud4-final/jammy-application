@@ -176,9 +176,6 @@ func load() (settings, error) {
 	return cfg, nil
 }
 
-// maxDeliver is fixed: after the tenth delivery a batch is dead-lettered.
-const maxDeliver = 10
-
 // s3ResponseHeaderTimeout bounds the wait for response headers after the
 // request body is sent, so a stalled S3 call fails instead of hanging a flush.
 const s3ResponseHeaderTimeout = 60 * time.Second
@@ -200,7 +197,9 @@ func withResponseHeaderTimeout(opts s3.Options, d time.Duration) s3.Options {
 func consumerConfig(cfg settings, stream string) jetstream.ConsumerConfig {
 	return jetstream.ConsumerConfig{
 		Durable: cfg.consumer, AckPolicy: jetstream.AckExplicitPolicy, AckWait: cfg.ackWait,
-		FilterSubject: "jammy.raw." + stream, MaxDeliver: maxDeliver,
+		// MaxDeliver -1 is unlimited: a batch whose upload keeps failing with a
+		// transient error stays in JetStream until the upload succeeds.
+		FilterSubject: "jammy.raw." + stream, MaxDeliver: -1,
 	}
 }
 
@@ -352,7 +351,7 @@ func (cfg settings) run(ctx context.Context) error {
 						consumer, err := js.CreateOrUpdateConsumer(ctx, stream, consumerConfig(cfg, stream))
 						if err == nil {
 							status.ready.Store(true)
-							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), maxDeliver, func(work context.Context, messages []jetstream.Msg) error {
+							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), func(work context.Context, messages []jetstream.Msg) error {
 								parent, links := sourcejs.FlushTraceContext(work, messages)
 								work, span := tracer.Start(parent, "archive.flush", trace.WithSpanKind(trace.SpanKindConsumer), trace.WithLinks(links...))
 								defer span.End()

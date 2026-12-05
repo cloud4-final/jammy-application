@@ -15,19 +15,27 @@ const (
 	fetchWait = time.Second
 	idleWait  = 200 * time.Millisecond
 	RetryWait = time.Second
-	// flushAttempts bounds in-process retries before the batch is returned to
-	// JetStream, so each further attempt counts against MaxDeliver.
+	// flushAttempts bounds in-process retries of a transient failure before
+	// the batch is returned to JetStream with a delayed NAK.
 	flushAttempts = 3
 	nakBaseDelay  = 5 * time.Second
 	nakMaxDelay   = 60 * time.Second
+	// permanentReason is the Term reason for a batch whose flush failed with
+	// a permanent error.
+	permanentReason = "permanent_error"
 )
+
+// retryWait is the in-process backoff step between flush attempts. Tests
+// shorten it; production code never changes it.
+var retryWait = RetryWait
 
 // Run owns a stream's pull and flush cycle. A failed flush keeps its original
 // batch so an in-process retry uses the same sequence bounds and object keys.
-// After flushAttempts failures the batch is NAKed with backoff, or terminated
-// on its last delivery (maxDeliver) and reported through deadLetter.
+// A permanent failure (see permanentFlushError) terminates the batch at once
+// and reports it through deadLetter. A transient failure is retried
+// flushAttempts times, then NAKed with backoff and redelivered without limit.
 func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, interval, ackWait, drainTimeout time.Duration,
-	maxDeliver int, flush func(context.Context, []jetstream.Msg) error, unacked func(int), deadLetter func(context.Context)) error {
+	flush func(context.Context, []jetstream.Msg) error, unacked func(int), deadLetter func(context.Context)) error {
 	var pending []jetstream.Msg
 	positions := make(map[uint64]int)
 	var size int64
@@ -70,13 +78,19 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 				return nil
 			}
 			if ctx.Err() == nil {
-				if attempt >= flushAttempts {
+				if permanentFlushError(err) {
 					finish()
-					settle(ctx, pending, maxDeliver, err, deadLetter)
+					terminate(ctx, pending, err, deadLetter)
 					reset()
 					return nil
 				}
-				if pause(ctx, time.Duration(attempt)*RetryWait) {
+				if attempt >= flushAttempts {
+					finish()
+					settle(ctx, pending)
+					reset()
+					return nil
+				}
+				if pause(ctx, time.Duration(attempt)*retryWait) {
 					continue
 				}
 			}
@@ -138,9 +152,9 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 	return write()
 }
 
-// settle hands a batch that failed every in-process attempt back to
-// JetStream: NAK with backoff, or terminate it on its last delivery.
-func settle(ctx context.Context, messages []jetstream.Msg, maxDeliver int, cause error, deadLetter func(context.Context)) {
+// settle hands a batch whose transient failure outlasted every in-process
+// attempt back to JetStream with a delayed NAK. It never terminates.
+func settle(ctx context.Context, messages []jetstream.Msg) {
 	for _, message := range messages {
 		var delivered uint64 = 1
 		var stream string
@@ -148,21 +162,31 @@ func settle(ctx context.Context, messages []jetstream.Msg, maxDeliver int, cause
 		if meta, err := message.Metadata(); err == nil {
 			delivered, stream, sequence = meta.NumDelivered, meta.Stream, meta.Sequence.Stream
 		}
-		if maxDeliver > 0 && delivered >= uint64(maxDeliver) {
-			if err := message.TermWithReason("max_deliver"); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
-				slog.WarnContext(ctx, "JetStream archive terminate failed", "stream", stream, "stream_seq", sequence, "error", err)
-			}
-			if deadLetter != nil {
-				deadLetter(ctx)
-			}
-			slog.ErrorContext(ctx, "JetStream archive message dead-lettered after last delivery",
-				"stream", stream, "stream_seq", sequence, "num_delivered", delivered,
-				"batch_id", message.Headers().Get("Nats-Msg-Id"), "error", cause)
-			continue
-		}
 		if err := message.NakWithDelay(archiveNakDelay(delivered)); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
 			slog.WarnContext(ctx, "JetStream archive nak failed", "stream", stream, "stream_seq", sequence, "error", err)
 		}
+	}
+}
+
+// terminate ends a batch whose flush failed with a permanent error and
+// reports each message through deadLetter.
+func terminate(ctx context.Context, messages []jetstream.Msg, cause error, deadLetter func(context.Context)) {
+	for _, message := range messages {
+		var delivered uint64 = 1
+		var stream string
+		var sequence uint64
+		if meta, err := message.Metadata(); err == nil {
+			delivered, stream, sequence = meta.NumDelivered, meta.Stream, meta.Sequence.Stream
+		}
+		if err := message.TermWithReason(permanentReason); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
+			slog.WarnContext(ctx, "JetStream archive terminate failed", "stream", stream, "stream_seq", sequence, "error", err)
+		}
+		if deadLetter != nil {
+			deadLetter(ctx)
+		}
+		slog.ErrorContext(ctx, "JetStream archive message dead-lettered after a permanent flush error",
+			"stream", stream, "stream_seq", sequence, "num_delivered", delivered,
+			"batch_id", message.Headers().Get("Nats-Msg-Id"), "error", cause)
 	}
 }
 

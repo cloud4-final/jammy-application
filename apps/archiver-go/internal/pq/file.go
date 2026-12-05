@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"iter"
 	"os"
@@ -15,6 +16,35 @@ import (
 )
 
 const Stamp = "2006-01-02T15:04:05.000Z"
+
+// ErrEncodeParquet marks a Parquet encode or schema failure. The same rows
+// fail the same way on every retry. File IO errors (create, write, seek,
+// close) are never wrapped with it.
+var ErrEncodeParquet = errors.New("parquet encode failed")
+
+// ioErrorWriter records the first error of the underlying file writer, so a
+// Parquet writer error can be told apart from a file IO error.
+type ioErrorWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (e *ioErrorWriter) Write(p []byte) (int, error) {
+	n, err := e.w.Write(p)
+	if err != nil && e.err == nil {
+		e.err = err
+	}
+	return n, err
+}
+
+// markEncode wraps a Parquet writer error with ErrEncodeParquet unless the
+// file writer failed first (ioErr), in which case it is an IO error.
+func markEncode(ioErr, err error) error {
+	if err == nil || ioErr != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrEncodeParquet, err)
+}
 
 const (
 	rowGroupRows  = 4096
@@ -71,7 +101,8 @@ func StageFrom(dir string, rows iter.Seq2[Row, error], level int, options ...par
 		parquet.Compression(&parquetzstd.Codec{Level: zstd.EncoderLevelFromZstd(level), Concurrency: 1}),
 		parquet.MaxRowsPerRowGroup(rowGroupRows),
 		parquet.SkipPageBounds("payload"))
-	w := parquet.NewGenericWriter[Row](io.MultiWriter(temp, hash), options...)
+	sink := &ioErrorWriter{w: io.MultiWriter(temp, hash)}
+	w := parquet.NewGenericWriter[Row](sink, options...)
 	buffer := make([]Row, 0, rowGroupRows)
 	bufferBytes := 0
 	flush := func() error {
@@ -94,7 +125,7 @@ func StageFrom(dir string, rows iter.Seq2[Row, error], level int, options ...par
 		// A row larger than the target is written in a group of its own.
 		rowBytes := len(row.EventID) + len(row.RoutingKey) + len(row.Profile) + len(row.IngestID) + len(row.Payload) + 28
 		if len(buffer) == cap(buffer) || bufferBytes+rowBytes > rowGroupBytes {
-			if err = flush(); err != nil {
+			if err = markEncode(sink.err, flush()); err != nil {
 				return "", file, err
 			}
 		}
@@ -103,7 +134,7 @@ func StageFrom(dir string, rows iter.Seq2[Row, error], level int, options ...par
 			file.MinTime, file.MaxTime, file.SchemaVersion = ts, ts, row.SchemaVersion
 		}
 		if row.SchemaVersion != file.SchemaVersion {
-			return "", file, errors.New("mixed Parquet schema versions")
+			return "", file, fmt.Errorf("%w: mixed Parquet schema versions", ErrEncodeParquet)
 		}
 		if ts.Before(file.MinTime) {
 			file.MinTime = ts
@@ -115,15 +146,15 @@ func StageFrom(dir string, rows iter.Seq2[Row, error], level int, options ...par
 		buffer = append(buffer, row)
 		bufferBytes += rowBytes
 		if bufferBytes >= rowGroupBytes {
-			if err = flush(); err != nil {
+			if err = markEncode(sink.err, flush()); err != nil {
 				return "", file, err
 			}
 		}
 	}
-	if err = flush(); err != nil {
+	if err = markEncode(sink.err, flush()); err != nil {
 		return "", file, err
 	}
-	if err = w.Close(); err != nil {
+	if err = markEncode(sink.err, w.Close()); err != nil {
 		return "", file, err
 	}
 	file.Size, err = temp.Seek(0, io.SeekCurrent)
