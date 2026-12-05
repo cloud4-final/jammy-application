@@ -1,0 +1,108 @@
+Task 7 Part L Step 4 verification log
+PATH prefix: ~/.cache/jammy-tools/go/bin, bp-data-go-otel-lint/bin, bin
+
+$ go test -race -count=1 -v ./libs/go/k8slease/
+=== RUN   TestLoadConfig
+--- PASS: TestLoadConfig (0.00s)
+=== RUN   TestDisabledModeAlwaysLeads
+--- PASS: TestDisabledModeAlwaysLeads (0.00s)
+=== RUN   TestNewRejectsMissingClientAndBadTiming
+--- PASS: TestNewRejectsMissingClientAndBadTiming (1.49s)
+=== RUN   TestOnlyOneLeaderAtATime
+I1205 12:04:29.905431   36450 leaderelection.go:258] "Attempting to acquire leader lease..." lock="jammy/test-lease"
+I1205 12:04:29.923036   36450 leaderelection.go:272] "Successfully acquired lease" lock="jammy/test-lease"
+2026/12/05 12:04:29 INFO leadership acquired lease=test-lease identity=pod-1
+I1205 12:04:29.927078   36450 leaderelection.go:258] "Attempting to acquire leader lease..." lock="jammy/test-lease"
+2026/12/05 12:04:30 INFO leadership ended lease=test-lease identity=pod-1
+I1205 12:04:31.042325   36450 leaderelection.go:272] "Successfully acquired lease" lock="jammy/test-lease"
+2026/12/05 12:04:31 INFO leadership acquired lease=test-lease identity=pod-2
+2026/12/05 12:04:31 INFO leadership ended lease=test-lease identity=pod-2
+--- PASS: TestOnlyOneLeaderAtATime (1.16s)
+PASS
+ok  	github.com/cloud4-final/jammy-application/libs/go/k8slease	4.912s
+exit=0
+
+$ golangci-lint run ./libs/go/k8slease/...
+0 issues.
+exit=0
+
+$ go build ./...
+exit=0
+
+$ go test -race -count=1 ./...
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	167.944s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	2.337s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	3.362s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.481s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	3.884s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	11.527s
+2026/12/05 12:06:19 WARN Dispatch cycle failed error_type=*errors.errorString
+2026/12/05 12:06:19 WARN Dispatch cycle failed error_type=*errors.errorString
+2026/12/05 12:06:19 WARN Dispatch cycle failed error_type=*errors.errorString
+2026/12/05 12:06:52 WARN SQS drain failed error_type=*errors.errorString
+--- FAIL: TestReadyzSingleConnection (6.76s)
+    main_test.go:825: not ready before leading
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/dispatcher	87.496s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	3.844s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	29.544s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	141.303s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	189.504s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	4.201s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	63.756s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	4.014s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	94.189s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	70.361s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.065s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	1.687s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	2.484s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.548s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.428s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	189.647s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.739s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	18.254s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	78.688s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	1.641s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	1.570s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	6.011s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	1.973s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	1.729s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	53.216s
+--- FAIL: TestFencedProcessorWaitsToPullAndRecovers (46.48s)
+    jetstream_test.go:61: timed out waiting for PostgreSQL
+2026/12/05 12:08:52 WARN Asset cache refresh failed; using previous cache error="asset query failed"
+2026/12/05 12:08:52 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:08:52 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:08:53 WARN Latest state flush failed at shutdown; retrying error="still down"
+2026/12/05 12:08:54 ERROR Latest state not flushed at shutdown keys=4 error="still down"
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	49.387s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	1.994s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	1.520s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	48.815s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	66.392s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.600s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	2.615s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	10.356s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	1.900s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	1.586s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	2.350s
+ok  	github.com/cloud4-final/jammy-application/libs/go/k8slease	5.924s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	3.374s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	2.285s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	1.716s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	4.053s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	2.913s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	3.085s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.500s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	2.513s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	2.469s
+FAIL
+exit=1
