@@ -1,0 +1,14 @@
+ok: apply one server
+ok: apply twice is idempotent
+ok: revert restores the original
+ok: revert twice is idempotent
+ok: cp-b2 skips etcd and handles missing newline
+ok: cp-b2 revert
+ok: existing key is refused
+ok: unhealthy etcd blocks apply before any edit
+ok: apply before broken revert
+ok: revert on unhealthy cluster still restores, then fails checks
+ok: no argument
+ok: unknown server
+ok: docker mode needs etcd nodes
+ALL TESTS PASSED

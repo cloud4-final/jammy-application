@@ -1,0 +1,2 @@
+not ok: apply one server: exit 1, want 0
+ops/k3s/test-grace.sh: line 58: /Users/yang/orca/workspaces/jammy-application/t09-k3s-grace/ops/k3s/apply-grace.sh: No such file or directory

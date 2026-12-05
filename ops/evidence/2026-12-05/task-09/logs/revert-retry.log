@@ -1,0 +1,40 @@
+08:10:41Z == revert k3d-t9-server-0
+08:10:41Z k3d-t9-server-0 config: changed
+08:10:46Z k3d-t9-server-0 k3s restarted
+08:10:51Z ok: k3d-t9-server-0 /readyz ok
+08:10:51Z ok: node k3d-t9-server-0 Ready
+08:10:51Z ok: all nodes Ready
+08:10:51Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:10:51Z ok: k3d-t9-server-0 kube-controller-manager runs as revert
+08:11:22Z ok: k3d-t9-server-0 /readyz ok
+08:11:22Z ok: node k3d-t9-server-0 Ready
+08:11:22Z ok: all nodes Ready
+08:11:22Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:11:22Z == done k3d-t9-server-0
+08:11:22Z == revert k3d-t9-server-1
+08:11:22Z k3d-t9-server-1 config: changed
+08:11:26Z k3d-t9-server-1 k3s restarted
+08:11:35Z ok: k3d-t9-server-1 /readyz ok
+08:11:35Z ok: node k3d-t9-server-1 Ready
+08:11:35Z ok: all nodes Ready
+08:11:35Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:11:36Z ok: k3d-t9-server-1 kube-controller-manager runs as revert
+08:12:06Z ok: k3d-t9-server-1 /readyz ok
+08:12:06Z ok: node k3d-t9-server-1 Ready
+08:12:06Z ok: all nodes Ready
+08:12:06Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:12:06Z == done k3d-t9-server-1
+08:12:06Z == revert k3d-t9-server-2
+08:12:06Z k3d-t9-server-2 config: changed
+08:12:09Z k3d-t9-server-2 k3s restarted
+08:12:18Z ok: k3d-t9-server-2 /readyz ok
+08:12:18Z ok: node k3d-t9-server-2 Ready
+08:12:18Z ok: all nodes Ready
+08:12:19Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:12:19Z ok: k3d-t9-server-2 kube-controller-manager runs as revert
+08:12:49Z ok: k3d-t9-server-2 /readyz ok
+08:12:49Z ok: node k3d-t9-server-2 Ready
+08:12:49Z ok: all nodes Ready
+08:12:49Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:12:49Z == done k3d-t9-server-2
+08:12:49Z ALL OK: revert k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2
