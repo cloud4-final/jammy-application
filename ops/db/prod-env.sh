@@ -20,7 +20,7 @@ u = urlsplit(base64.b64decode(sys.stdin.read()).decode().strip())
 userinfo = u.netloc.rsplit("@", 1)[0]
 q = dict(parse_qsl(u.query))
 q["target_session_attrs"] = "read-write"
-q["connect_timeout"] = "2"
+q["connect_timeout"] = "3"
 netloc = userinfo + "@10.11.11.1:5432,10.11.21.1:5432,10.11.31.1:5432"
 print(urlunsplit((u.scheme, netloc, u.path, urlencode(q), "")))'
     ;;
