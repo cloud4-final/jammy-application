@@ -72,6 +72,7 @@ run_arm() (
     k3d kubeconfig get "$project" > "$kubeconfig"
     k3d image import --cluster "$project" "${images[@]}"
     extra_secret_args=()
+    extra_helm_args=()
     if [[ $arm == mvp ]]; then
         k label node "k3d-$project-agent-0" role=main
         lease=(--set-string dispatcher.env.LEASE_MODE=disabled)
@@ -85,6 +86,11 @@ run_arm() (
         extra_secret_args=(
             --from-literal="NATS_URL_A1=nats://$(container_ip nats):4222"
             --from-literal="NATS_URL_A2=nats://$(container_ip nats):4222"
+        )
+        # The split smoke Compose profile runs one NATS node, so it cannot create R3 streams.
+        extra_helm_args=(
+            --set global.controlEvents.replicas=1
+            --set ingest.jetstream.replicas=1
         )
         lease=(
             --set-string dispatcher.env.LEASE_MODE=dynamodb
@@ -101,7 +107,7 @@ run_arm() (
         --from-literal='HMAC_KEYS={"key-a":"fixture-secret"}' \
         --from-literal=AWS_ACCESS_KEY_ID=jammy \
         --from-literal=AWS_SECRET_ACCESS_KEY=jammy \
-        "${extra_secret_args[@]}"
+        ${extra_secret_args[@]+"${extra_secret_args[@]}"}
     helm install jammy-platform "$chart" --kubeconfig "$kubeconfig" --namespace jammy \
         -f "$chart/values-$arm.yaml" -f deploy/helm/smoke-values.yaml --wait=watcher --timeout 5m \
         --set-string "global.image.tag=$tag" \
@@ -114,7 +120,8 @@ run_arm() (
         --set-string dispatcher.env.PLANT_GATEWAY_URL=http://jammy-platform-plantsim:8080 \
         --set-string dispatcher.env.AWS_REGION=ap-northeast-2 \
         --set-string dispatcher.env.AWS_DEFAULT_REGION=ap-northeast-2 \
-        "${lease[@]}"
+        "${lease[@]}" \
+        ${extra_helm_args[@]+"${extra_helm_args[@]}"}
     k -n jammy wait --for=condition=Ready pods --all --timeout=120s
     k -n jammy get pods -o wide
 )
