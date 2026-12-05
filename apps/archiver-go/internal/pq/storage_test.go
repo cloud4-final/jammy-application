@@ -2,7 +2,9 @@ package pq
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -84,5 +86,27 @@ func TestValidateStagedParquetBeforeUpload(t *testing.T) {
 
 	if spy.puts != 0 {
 		t.Fatalf("expected 0 S3 uploads on pre-upload validation failure, got %d", spy.puts)
+	}
+}
+
+func TestValidateIOErrorIsNotInvalidParquet(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.parquet")
+	err := ValidateFile(missing, 0, 0)
+	var pathErr *fs.PathError
+	if !errors.As(err, &pathErr) {
+		t.Fatalf("ValidateFile error = %v, want *fs.PathError", err)
+	}
+
+	archive := Archive{Objects: &spyObjects{}}
+	_, _, err = archive.commitStaged(t.Context(), missing, File{}, "raw/missing.parquet", Manifest{})
+	if err == nil {
+		t.Fatal("commitStaged succeeded for missing staged file")
+	}
+	if errors.Is(err, ErrInvalidParquet) {
+		t.Fatalf("commitStaged error = %v, want file IO error to remain transient", err)
+	}
+	pathErr = nil
+	if !errors.As(err, &pathErr) {
+		t.Fatalf("commitStaged error = %v, want wrapped *fs.PathError", err)
 	}
 }
