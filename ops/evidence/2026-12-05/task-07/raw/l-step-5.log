@@ -1,0 +1,15 @@
+Task 7 Part L Step 5 raw command/output record
+
+$ git rev-parse HEAD
+29004aeed439d854e779ac691850f786e4966b48
+
+$ git status --short --branch
+## YangJunMan/t07-part-l
+?? ops/evidence/2026-12-05/task-07/raw/l-step-5.log
+
+$ git log -5 --oneline --decorate
+29004ae (HEAD -> YangJunMan/t07-part-l) docs(evidence): task-07 l step 4
+58fed72 docs(evidence): task-07 l step 4
+39da0b5 docs(evidence): task-07 l step 4
+0f77524 docs(evidence): task-07 l step 4
+f411da0 docs(evidence): task-07 l step 3
