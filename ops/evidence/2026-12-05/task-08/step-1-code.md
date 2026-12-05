@@ -67,4 +67,3 @@ Applied the plan amendment for the Task 7 DSN contract in commit `23d951f`:
 - `ops/db/isolated/dsn-5433.sh` now uses `sslmode=disable&target_session_attrs=read-write&connect_timeout=3`.
 - `ops/db/prod-env.sh` now sets `connect_timeout` to `3`; its existing `sslmode` value is retained.
 - Re-ran `shellcheck -x ops/db/*.sh ops/db/*/*.sh`; no output, exit 0.
-
