@@ -1,0 +1,148 @@
+$ toolchain versions
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+28.3.0
+$ go test -race -count=1 ./...
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	179.901s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	2.504s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	4.314s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.357s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	3.720s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	11.479s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	94.017s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	3.007s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	36.289s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	148.354s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	205.917s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	3.035s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	55.544s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	3.862s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	76.099s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	57.731s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.747s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	2.581s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	2.015s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.558s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.405s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	200.711s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.859s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	18.419s
+2026/12/05 12:07:12 WARN Instruction store unavailable error_type=context.deadlineExceededError
+2026/12/05 12:07:12 WARN Instruction store unavailable error_type=context.deadlineExceededError
+2026/12/05 12:07:12 ERROR Instruction request failed (panic) panic=boom stack="goroutine 10 [running]:\nruntime/debug.Stack()\n\t/Users/yang/.cache/jammy-tools/go/src/runtime/debug/stack.go:26 +0x6c\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).dispatch.func1()\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api.go:189 +0xd0\npanic({0x106644740?, 0x1064c9c30?})\n\t/Users/yang/.cache/jammy-tools/go/src/runtime/panic.go:859 +0x120\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.TestStoreFailures.func1({0xc00048b468?, 0x104faa358?})\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api_test.go:474 +0x34\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*fakeStore).Detail(0xc00041ebe0, {0x1?, 0x0?}, {0xc000428535, 0x1})\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api_test.go:89 +0x278\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).get(0xc0003b8e10, {0x10676d048, 0xc0003f8450}, 0xc00048ba68, {0xc000428535, 0x1})\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api.go:296 +0xa4\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).dispatch(0xc0003b8e10, {0x10676d048, 0xc0003f8450}, 0xc00048ba68, {0x105b8bfb1, 0x15})\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api.go:208 +0x4d4\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.(*Handler).ServeHTTP(0xc0003b8e10, {0x10676a168, 0xc00030a140}, 0xc0003faa00)\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api.go:113 +0x304\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.send({0x106760430, 0xc0003b8e10}, {0x0, 0x0, 0x0}, {{0x105b7aff2, 0x3}, {0x105b88ddd, 0x12}, {0x0, ...}, ...})\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api_test.go:153 +0x16c\ngithub.com/cloud4-final/jammy-application/apps/instruction-api/internal/api.TestStoreFailures(0xc000464b48)\n\t/Users/yang/orca/workspaces/jammy-application/t07-part-c/apps/instruction-api/internal/api/api_test.go:475 +0x2b8\ntesting.tRunner(0xc000464b48, 0x106773718)\n\t/Users/yang/.cache/jammy-tools/go/src/testing/testing.go:2195 +0x168\ncreated by testing.(*T).Run in goroutine 1\n\t/Users/yang/.cache/jammy-tools/go/src/testing/testing.go:2260 +0x7c0\n"
+--- FAIL: TestLeaseEpochPersistedAndStaleRejected (3.50s)
+    api_test.go:858: site without lease row got 503
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	96.073s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	1.683s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	2.096s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	5.866s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	1.534s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	2.406s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	47.433s
+--- FAIL: TestFencedProcessorWaitsToPullAndRecovers (47.98s)
+    jetstream_test.go:61: timed out waiting for PostgreSQL
+2026/12/05 12:08:23 WARN Asset cache refresh failed; using previous cache error="asset query failed"
+2026/12/05 12:08:23 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:08:24 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:08:25 WARN Latest state flush failed at shutdown; retrying error="still down"
+2026/12/05 12:08:25 ERROR Latest state not flushed at shutdown keys=4 error="still down"
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	51.484s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	1.551s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	1.473s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	59.185s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	68.463s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.490s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	2.668s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	7.820s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	1.467s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	1.528s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	1.685s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	1.734s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	2.100s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	1.499s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	1.588s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	1.724s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	2.163s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.354s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	2.207s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	1.717s
+FAIL
+command exit=1: go test -race -count=1 ./...
+$ git status --short
+?? ops/evidence/2026-12-05/task-07/raw/c-step-4.log
+$ toolchain versions for isolated reruns
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+28.3.0
+$ go test -race -count=1 -run ^TestLeaseEpochPersistedAndStaleRejected$ ./apps/instruction-api/internal/api
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	32.196s
+isolated instruction-api test exit=0
+$ go test -race -count=1 ./apps/processor-go/
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	63.972s
+isolated processor-go test exit=0
+$ toolchain versions for remaining checks
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+28.3.0
+$ golangci-lint run ./...
+0 issues.
+$ gofmt -l libs apps tools
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: .venv
+Installed 60 packages in 306ms
+.....................................................                    [100%]
+53 passed in 105.99s (0:01:45)
+$ uv run ruff check apps/operator-dashboard tests/e2e
+Installed 1 package in 3ms
+All checks passed!
+$ python3 -c "import shutil; shutil.rmtree(\".venv\")" (remove test environment created during Step 4)
+ M ops/evidence/2026-12-05/task-07/raw/c-step-4.log
+$ tool versions
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q -k test_plant_reasons_and_windows
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: .venv
+Installed 60 packages in 258ms
+.                                                                        [100%]
+1 passed, 52 deselected in 12.09s
+focused dashboard test exit=0
+$ go test -race -count=1 -run ^TestLargeRejectedBatchCompletesQuickly$ ./apps/ingest-go/internal/server/.
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	3.594s
+focused ingest-go test exit=0
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q
+.....................................................                    [100%]
+53 passed in 43.92s
+full dashboard suite exit=0
+all requested test exits: plant=0 ingest=0 dashboard_full=0
+$ python3 -c "import shutil; shutil.rmtree(\".venv\")" (remove uv-created environment)
+$ git status --short before evidence update
+ M ops/evidence/2026-12-05/task-07/raw/c-step-4.log

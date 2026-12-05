@@ -25,6 +25,7 @@ from jammy_common.config import (
     validate_database_url,
 )
 from jammy_common.http import HeaderTimeoutProtocol
+from psycopg.conninfo import conninfo_to_dict
 from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from . import queries, submit
@@ -144,15 +145,42 @@ class _PublicServer(uvicorn.Server):
         yield
 
 
+# libpq settings that make a vanished primary fail fast. They stay out of
+# DATABASE_URL because the Go services send unknown URL keys to the server.
+FAILOVER_KWARGS = {
+    "keepalives": 1,
+    "keepalives_idle": 5,
+    "keepalives_interval": 5,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 10000,
+}
+
+
+def connection_kwargs(conninfo: str) -> dict[str, object]:
+    kwargs: dict[str, object] = {
+        "options": "-c default_transaction_read_only=on", **FAILOVER_KWARGS,
+    }
+    params = conninfo_to_dict(conninfo)
+    if "connect_timeout" not in params:
+        kwargs["connect_timeout"] = 3
+    if params.get("target_session_attrs") == "read-write":
+        # The read-only session option never satisfies read-write; primary
+        # selects the same server.
+        kwargs["target_session_attrs"] = "primary"
+    return kwargs
+
+
 async def open_pool(cfg: CommonConfig) -> AsyncConnectionPool:
     minimum, maximum = db.worker_pool_limits(1, 0)
+    conninfo = validate_database_url(env("DATABASE_URL", required=True))
     pool = AsyncConnectionPool(
         name=cfg.instance_id,
-        conninfo=validate_database_url(env("DATABASE_URL", required=True)),
-        kwargs={"options": "-c default_transaction_read_only=on"},
+        conninfo=conninfo,
+        kwargs=connection_kwargs(conninfo),
         min_size=minimum,
         max_size=maximum,
         open=False,
+        check=AsyncConnectionPool.check_connection,
     )
     await pool.open(wait=False)
     return pool
