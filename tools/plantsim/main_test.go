@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,9 +17,12 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric/noop"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestLoadRejectsEmptyInstanceID(t *testing.T) {
@@ -189,5 +193,95 @@ func sendCommand(t *testing.T, sim *simulator, asset string, epoch int64, wantCo
 	}
 	if res.Code != wantCode || body.Status != wantStatus {
 		t.Fatalf("command %s at epoch %d returned %d %q, want %d %q", asset, epoch, res.Code, body.Status, wantCode, wantStatus)
+	}
+}
+
+func noopSimulator(t *testing.T) *simulator {
+	t.Helper()
+	sim, err := newSimulator(0, 0, noop.NewMeterProvider().Meter("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sim
+}
+
+func TestNewLeaderRestoresMaxEpoch(t *testing.T) {
+	client := fake.NewClientset()
+	store := configMapStore{client: client.CoreV1().ConfigMaps("jammy"), name: "jammy-platform-plantsim-state"}
+	first := noopSimulator(t)
+	first.store = store
+	sendCommand(t, first, "asset-1", 5, 200, "acked")
+
+	second := noopSimulator(t)
+	second.store = store
+	second.serving.Store(false)
+	if err := second.becomeLeader(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sendCommand(t, second, "asset-1", 4, 409, "stale_epoch")
+	sendCommand(t, second, "asset-1", 6, 200, "acked")
+
+	cm, err := client.CoreV1().ConfigMaps("jammy").Get(context.Background(), "jammy-platform-plantsim-state", metav1.GetOptions{})
+	if err != nil || cm.Data["max_epoch.json"] != `{"asset-1":6}` {
+		t.Fatalf("state = %v, err = %v", cm.Data, err)
+	}
+}
+
+type failingStore struct{}
+
+func (failingStore) Load(context.Context) (map[string]int64, error) { return map[string]int64{}, nil }
+func (failingStore) Save(context.Context, map[string]int64) error   { return errors.New("api down") }
+
+func TestStateSaveFailureIsNotAcked(t *testing.T) {
+	sim := noopSimulator(t)
+	sim.store = failingStore{}
+	sendCommand(t, sim, "asset-1", 3, 503, "error")
+	sim.store = nil
+	sendCommand(t, sim, "asset-1", 3, 200, "acked") // same command ID: not recorded as failed
+}
+
+func TestFollowerForwardsToLeader(t *testing.T) {
+	leader := noopSimulator(t)
+	server := httptest.NewServer(http.HandlerFunc(leader.command))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+
+	follower := noopSimulator(t)
+	follower.serving.Store(false)
+	follower.identity = "plantsim-2@10.0.0.2:8080"
+	follower.leader = func() string { return "plantsim-1@" + host }
+	sendCommand(t, follower, "asset-1", 7, 200, "acked")
+	sendCommand(t, leader, "asset-1", 6, 409, "stale_epoch")
+
+	req := commandRequest("asset-1", 8)
+	req.Header.Set("X-Plantsim-Forwarded", "1")
+	res := httptest.NewRecorder()
+	follower.command(res, req)
+	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), "not_leader") {
+		t.Fatalf("forwarded twice: %d %s", res.Code, res.Body.String())
+	}
+	follower.leader = func() string { return "" }
+	res = httptest.NewRecorder()
+	follower.command(res, commandRequest("asset-1", 9))
+	if res.Code != http.StatusServiceUnavailable || !strings.Contains(res.Body.String(), "not_leader") {
+		t.Fatalf("no leader: %d %s", res.Code, res.Body.String())
+	}
+}
+
+func TestLoadRequiresPodIPUnderLeaderElection(t *testing.T) {
+	t.Setenv("SITE_ID", "site-a")
+	t.Setenv("INSTANCE_ID", "plantsim-1")
+	t.Setenv("LEADER_ELECTION", "kubernetes")
+	t.Setenv("LEADER_ELECTION_LEASE", "jammy-platform-plantsim")
+	t.Setenv("POD_NAMESPACE", "jammy")
+	t.Setenv("PLANTSIM_STATE_CONFIGMAP", "jammy-platform-plantsim-state")
+	t.Setenv("POD_IP", "")
+	if _, err := load(); err == nil || err.Error() != "POD_IP is required when LEADER_ELECTION=kubernetes" {
+		t.Fatalf("err = %v", err)
+	}
+	t.Setenv("POD_IP", "10.42.0.7")
+	cfg, err := load()
+	if err != nil || cfg.election.Identity != "plantsim-1@10.42.0.7:8080" || cfg.stateName != "jammy-platform-plantsim-state" {
+		t.Fatalf("cfg = %+v, err = %v", cfg.election, err)
 	}
 }
