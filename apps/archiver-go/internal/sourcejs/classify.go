@@ -27,9 +27,10 @@ const (
 // permanentFlushError reports whether a flush error fails the same way on
 // every retry: a Parquet encode or schema failure, an invalid staged Parquet
 // file, or an S3 HTTP 4xx response other than 401, 403, 404 NoSuchBucket,
-// 408, 429 and throttling error codes. Every other error, including network
-// errors, timeouts, context errors, HTTP 5xx and errors without an HTTP status,
-// is transient.
+// 400 with RequestTimeout, RequestTimeoutException, ExpiredToken or
+// ExpiredTokenException codes, 408, 429 and throttling error codes. Every
+// other error, including network errors, timeouts, context errors, HTTP 5xx
+// and errors without an HTTP status, is transient.
 func permanentFlushError(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
@@ -37,13 +38,15 @@ func permanentFlushError(err error) bool {
 	if errors.Is(err, pq.ErrEncodeParquet) || errors.Is(err, pq.ErrInvalidParquet) {
 		return true
 	}
-	status, _ := s3Failure(err)
+	status, code := s3Failure(err)
 	if status < 400 || status >= 500 || status == http.StatusRequestTimeout {
 		return false
 	}
 	switch RetryReason(err) {
 	case reasonAuth, reasonBucket, reasonThrottle:
 		return false
+	case reasonIO:
+		return status != http.StatusBadRequest || (code != "RequestTimeout" && code != "RequestTimeoutException")
 	default:
 		return true
 	}
@@ -52,6 +55,14 @@ func permanentFlushError(err error) bool {
 // RetryReason classifies a transient flush error for retry metrics.
 func RetryReason(err error) string {
 	status, code := s3Failure(err)
+	if status == http.StatusBadRequest {
+		switch code {
+		case "RequestTimeout", "RequestTimeoutException":
+			return reasonIO
+		case "ExpiredToken", "ExpiredTokenException":
+			return reasonAuth
+		}
+	}
 	if _, throttle := retry.DefaultThrottleErrorCodes[code]; throttle || status == http.StatusTooManyRequests {
 		return reasonThrottle
 	}
