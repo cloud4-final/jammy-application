@@ -1,0 +1,273 @@
+ Network jammy-helm-mvp-3166_default  Creating
+ Network jammy-helm-mvp-3166_default  Created
+ Volume "jammy-helm-mvp-3166_pg-primary"  Creating
+ Volume "jammy-helm-mvp-3166_pg-primary"  Created
+ Volume "jammy-helm-mvp-3166_seaweedfs"  Creating
+ Volume "jammy-helm-mvp-3166_seaweedfs"  Created
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Creating
+ Container jammy-helm-mvp-3166-pg-primary-1  Creating
+ Container jammy-helm-mvp-3166-seaweedfs-1  Creating
+ Container jammy-helm-mvp-3166-elasticmq-1  Creating
+ Container jammy-helm-mvp-3166-elasticmq-1  Created
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Created
+ Container jammy-helm-mvp-3166-seaweedfs-1  Created
+ Container jammy-helm-mvp-3166-pg-primary-1  Created
+ Container jammy-helm-mvp-3166-pg-primary-1  Starting
+ Container jammy-helm-mvp-3166-elasticmq-1  Starting
+ Container jammy-helm-mvp-3166-seaweedfs-1  Starting
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Starting
+ Container jammy-helm-mvp-3166-elasticmq-1  Started
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Started
+ Container jammy-helm-mvp-3166-seaweedfs-1  Started
+ Container jammy-helm-mvp-3166-pg-primary-1  Started
+ Container jammy-helm-mvp-3166-seaweedfs-1  Waiting
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Waiting
+ Container jammy-helm-mvp-3166-pg-primary-1  Waiting
+ Container jammy-helm-mvp-3166-elasticmq-1  Waiting
+ Container jammy-helm-mvp-3166-elasticmq-1  Healthy
+ Container jammy-helm-mvp-3166-seaweedfs-1  Healthy
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Healthy
+ Container jammy-helm-mvp-3166-pg-primary-1  Healthy
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0000] Re-using existing network 'jammy-helm-mvp-3166_default' (c7b6e3305edb2fdff22487f9ae131157eddbc53cb710ea078873a8ed49bd3de4) 
+[36mINFO[0m[0000] Created image volume k3d-jammy-helm-mvp-3166-images 
+[36mINFO[0m[0000] Starting new tools node...                   
+[36mINFO[0m[0002] Creating node 'k3d-jammy-helm-mvp-3166-server-0' 
+[36mINFO[0m[0003] Starting node 'k3d-jammy-helm-mvp-3166-tools' 
+[36mINFO[0m[0004] Creating node 'k3d-jammy-helm-mvp-3166-agent-0' 
+[36mINFO[0m[0007] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0012] Starting new tools node...                   
+[36mINFO[0m[0014] Starting node 'k3d-jammy-helm-mvp-3166-tools' 
+[36mINFO[0m[0018] Starting cluster 'jammy-helm-mvp-3166'       
+[36mINFO[0m[0018] Starting servers...                          
+[36mINFO[0m[0020] Starting node 'k3d-jammy-helm-mvp-3166-server-0' 
+[36mINFO[0m[0041] Starting agents...                           
+[36mINFO[0m[0044] Starting node 'k3d-jammy-helm-mvp-3166-agent-0' 
+[36mINFO[0m[0049] All helpers already running.                 
+[36mINFO[0m[0049] Injecting records for hostAliases (incl. host.k3d.internal) and for 7 network members into CoreDNS configmap... 
+[36mINFO[0m[0053] Cluster 'jammy-helm-mvp-3166' created successfully! 
+[36mINFO[0m[0053] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write jammy-helm-mvp-3166)
+kubectl cluster-info
+[36mINFO[0m[0000] Importing image(s) into cluster 'jammy-helm-mvp-3166' 
+[36mINFO[0m[0012] Saving 8 image(s) from runtime...            
+[36mINFO[0m[0038] Importing images into nodes...               
+[36mINFO[0m[0038] Importing images from tarball '/k3d/images/k3d-jammy-helm-mvp-3166-images-20261205115721.tar' into node 'k3d-jammy-helm-mvp-3166-server-0'... 
+[36mINFO[0m[0038] Importing images from tarball '/k3d/images/k3d-jammy-helm-mvp-3166-images-20261205115721.tar' into node 'k3d-jammy-helm-mvp-3166-agent-0'... 
+[31mERRO[0m[0045] failed to import images in node 'k3d-jammy-helm-mvp-3166-server-0': Exec process in node 'k3d-jammy-helm-mvp-3166-server-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0045] failed to import images in node 'k3d-jammy-helm-mvp-3166-agent-0': Exec process in node 'k3d-jammy-helm-mvp-3166-agent-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[36mINFO[0m[0045] Removing the tarball(s) from image volume... 
+[36mINFO[0m[0047] Removing k3d-tools node...                   
+[36mINFO[0m[0047] Successfully imported image(s)               
+[36mINFO[0m[0047] Successfully imported 8 image(s) into 1 cluster(s) 
+node/k3d-jammy-helm-mvp-3166-agent-0 labeled
+namespace/jammy created
+secret/jammy-smoke created
+NAME: jammy-platform
+LAST DEPLOYED: Sat Dec  5 11:58:02 2026
+NAMESPACE: jammy
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Check rollout in jammy with:
+  kubectl -n jammy get deployments,pods,services
+The admin endpoint on each pod exposes /livez, /readyz and /metrics on port 9090.
+pod/jammy-platform-archiver-5d6495996c-v89wx condition met
+pod/jammy-platform-dispatcher-8747c64b5-rjdqc condition met
+pod/jammy-platform-ingest-a1-85c88858d7-s9px6 condition met
+pod/jammy-platform-instruction-api-67fc74588f-kblll condition met
+pod/jammy-platform-plantsim-7fc797f89b-tzf5n condition met
+pod/jammy-platform-portal-publisher-67bd546ccf-zm4cl condition met
+pod/jammy-platform-processor-66c7594b75-jmrcl condition met
+NAME                                               READY   STATUS    RESTARTS   AGE   IP          NODE                              NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-5d6495996c-v89wx           1/1     Running   0          40s   10.42.1.6   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+jammy-platform-dispatcher-8747c64b5-rjdqc          1/1     Running   0          40s   10.42.1.4   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+jammy-platform-ingest-a1-85c88858d7-s9px6          1/1     Running   0          40s   10.42.1.5   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+jammy-platform-instruction-api-67fc74588f-kblll    1/1     Running   0          40s   10.42.1.7   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+jammy-platform-plantsim-7fc797f89b-tzf5n           1/1     Running   0          39s   10.42.1.9   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+jammy-platform-portal-publisher-67bd546ccf-zm4cl   1/1     Running   0          40s   10.42.1.8   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+jammy-platform-processor-66c7594b75-jmrcl          1/1     Running   0          40s   10.42.1.3   k3d-jammy-helm-mvp-3166-agent-0   <none>           <none>
+[36mINFO[0m[0001] Deleting cluster 'jammy-helm-mvp-3166'       
+[36mINFO[0m[0020] Deleting 1 attached volumes...               
+[36mINFO[0m[0020] Removing cluster details from default kubeconfig... 
+[36mINFO[0m[0020] Removing standalone kubeconfig file (if there is one)... 
+[36mINFO[0m[0020] Successfully deleted cluster jammy-helm-mvp-3166! 
+ Container jammy-helm-mvp-3166-elasticmq-1  Stopping
+ Container jammy-helm-mvp-3166-pg-primary-1  Stopping
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Stopping
+ Container jammy-helm-mvp-3166-seaweedfs-1  Stopping
+ Container jammy-helm-mvp-3166-elasticmq-1  Stopped
+ Container jammy-helm-mvp-3166-elasticmq-1  Removing
+ Container jammy-helm-mvp-3166-elasticmq-1  Removed
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Stopped
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Removing
+ Container jammy-helm-mvp-3166-seaweedfs-1  Stopped
+ Container jammy-helm-mvp-3166-seaweedfs-1  Removing
+ Container jammy-helm-mvp-3166-dynamodb-local-1  Removed
+ Container jammy-helm-mvp-3166-pg-primary-1  Stopped
+ Container jammy-helm-mvp-3166-pg-primary-1  Removing
+ Container jammy-helm-mvp-3166-seaweedfs-1  Removed
+ Container jammy-helm-mvp-3166-pg-primary-1  Removed
+ Network jammy-helm-mvp-3166_default  Removing
+ Volume jammy-helm-mvp-3166_pg-primary  Removing
+ Volume jammy-helm-mvp-3166_seaweedfs  Removing
+ Volume jammy-helm-mvp-3166_seaweedfs  Removed
+ Volume jammy-helm-mvp-3166_pg-primary  Removed
+ Network jammy-helm-mvp-3166_default  Removed
+ Network jammy-helm-split-3166_default  Creating
+ Network jammy-helm-split-3166_default  Created
+ Volume "jammy-helm-split-3166_pg-primary"  Creating
+ Volume "jammy-helm-split-3166_pg-primary"  Created
+ Volume "jammy-helm-split-3166_nats"  Creating
+ Volume "jammy-helm-split-3166_nats"  Created
+ Volume "jammy-helm-split-3166_seaweedfs"  Creating
+ Volume "jammy-helm-split-3166_seaweedfs"  Created
+ Volume "jammy-helm-split-3166_pg-standby"  Creating
+ Volume "jammy-helm-split-3166_pg-standby"  Created
+ Container jammy-helm-split-3166-nats-1  Creating
+ Container jammy-helm-split-3166-seaweedfs-1  Creating
+ Container jammy-helm-split-3166-dynamodb-local-1  Creating
+ Container jammy-helm-split-3166-pg-primary-1  Creating
+ Container jammy-helm-split-3166-elasticmq-1  Creating
+ Container jammy-helm-split-3166-elasticmq-1  Created
+ Container jammy-helm-split-3166-dynamodb-local-1  Created
+ Container jammy-helm-split-3166-nats-1  Created
+ Container jammy-helm-split-3166-seaweedfs-1  Created
+ Container jammy-helm-split-3166-pg-primary-1  Created
+ Container jammy-helm-split-3166-pg-standby-1  Creating
+ Container jammy-helm-split-3166-pg-standby-1  Created
+ Container jammy-helm-split-3166-seaweedfs-1  Starting
+ Container jammy-helm-split-3166-elasticmq-1  Starting
+ Container jammy-helm-split-3166-pg-primary-1  Starting
+ Container jammy-helm-split-3166-nats-1  Starting
+ Container jammy-helm-split-3166-dynamodb-local-1  Starting
+ Container jammy-helm-split-3166-seaweedfs-1  Started
+ Container jammy-helm-split-3166-dynamodb-local-1  Started
+ Container jammy-helm-split-3166-nats-1  Started
+ Container jammy-helm-split-3166-elasticmq-1  Started
+ Container jammy-helm-split-3166-pg-primary-1  Started
+ Container jammy-helm-split-3166-pg-primary-1  Waiting
+ Container jammy-helm-split-3166-pg-primary-1  Healthy
+ Container jammy-helm-split-3166-pg-standby-1  Starting
+ Container jammy-helm-split-3166-pg-standby-1  Started
+ Container jammy-helm-split-3166-pg-standby-1  Waiting
+ Container jammy-helm-split-3166-pg-primary-1  Waiting
+ Container jammy-helm-split-3166-elasticmq-1  Waiting
+ Container jammy-helm-split-3166-nats-1  Waiting
+ Container jammy-helm-split-3166-seaweedfs-1  Waiting
+ Container jammy-helm-split-3166-dynamodb-local-1  Waiting
+ Container jammy-helm-split-3166-seaweedfs-1  Healthy
+ Container jammy-helm-split-3166-elasticmq-1  Healthy
+ Container jammy-helm-split-3166-nats-1  Healthy
+ Container jammy-helm-split-3166-pg-primary-1  Healthy
+ Container jammy-helm-split-3166-dynamodb-local-1  Healthy
+ Container jammy-helm-split-3166-pg-standby-1  Healthy
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0001] Re-using existing network 'jammy-helm-split-3166_default' (4ac4511be40882e718543839cb4d0250ebd4a844097e87d24557561b5d815ef1) 
+[36mINFO[0m[0001] Created image volume k3d-jammy-helm-split-3166-images 
+[36mINFO[0m[0002] Starting new tools node...                   
+[36mINFO[0m[0003] Creating node 'k3d-jammy-helm-split-3166-server-0' 
+[36mINFO[0m[0006] Creating node 'k3d-jammy-helm-split-3166-agent-0' 
+[36mINFO[0m[0006] Starting node 'k3d-jammy-helm-split-3166-tools' 
+[36mINFO[0m[0010] Creating node 'k3d-jammy-helm-split-3166-agent-1' 
+[36mINFO[0m[0013] Creating node 'k3d-jammy-helm-split-3166-agent-2' 
+[36mINFO[0m[0014] Creating node 'k3d-jammy-helm-split-3166-agent-3' 
+[36mINFO[0m[0015] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0016] Starting new tools node...                   
+[36mINFO[0m[0017] Starting node 'k3d-jammy-helm-split-3166-tools' 
+[36mINFO[0m[0020] Starting cluster 'jammy-helm-split-3166'     
+[36mINFO[0m[0020] Starting servers...                          
+[36mINFO[0m[0024] Starting node 'k3d-jammy-helm-split-3166-server-0' 
+[36mINFO[0m[0040] Starting agents...                           
+[36mINFO[0m[0041] Starting node 'k3d-jammy-helm-split-3166-agent-2' 
+[36mINFO[0m[0041] Starting node 'k3d-jammy-helm-split-3166-agent-1' 
+[36mINFO[0m[0042] Starting node 'k3d-jammy-helm-split-3166-agent-3' 
+[36mINFO[0m[0042] Starting node 'k3d-jammy-helm-split-3166-agent-0' 
+[36mINFO[0m[0079] All helpers already running.                 
+[36mINFO[0m[0080] Injecting records for hostAliases (incl. host.k3d.internal) and for 12 network members into CoreDNS configmap... 
+[36mINFO[0m[0083] Cluster 'jammy-helm-split-3166' created successfully! 
+[36mINFO[0m[0083] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write jammy-helm-split-3166)
+kubectl cluster-info
+[36mINFO[0m[0000] Importing image(s) into cluster 'jammy-helm-split-3166' 
+[36mINFO[0m[0016] Saving 8 image(s) from runtime...            
+[36mINFO[0m[0069] Importing images into nodes...               
+[36mINFO[0m[0069] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-3166-images-20261205120248.tar' into node 'k3d-jammy-helm-split-3166-agent-2'... 
+[36mINFO[0m[0069] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-3166-images-20261205120248.tar' into node 'k3d-jammy-helm-split-3166-agent-3'... 
+[36mINFO[0m[0069] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-3166-images-20261205120248.tar' into node 'k3d-jammy-helm-split-3166-agent-0'... 
+[36mINFO[0m[0069] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-3166-images-20261205120248.tar' into node 'k3d-jammy-helm-split-3166-server-0'... 
+[36mINFO[0m[0069] Importing images from tarball '/k3d/images/k3d-jammy-helm-split-3166-images-20261205120248.tar' into node 'k3d-jammy-helm-split-3166-agent-1'... 
+[31mERRO[0m[0072] failed to import images in node 'k3d-jammy-helm-split-3166-agent-2': Exec process in node 'k3d-jammy-helm-split-3166-agent-2' failed with exit code '1': Logs from failed access process:
+W1205 03:03:44.607424     495 logging.go:55] [core] [Channel #1 SubChannel #2] grpc: addrConn.createTransport failed to connect to {Addr: "/run/k3s/containerd/containerd.sock", ServerName: "localhost", Attributes: {"<%!p(networktype.keyType=grpc.internal.transport.networktype)>": "unix" }, }. Err: connection error: desc = "transport: Error while dialing: dial unix /run/k3s/containerd/containerd.sock: connect: connection refused"
+[33mWARN[0m[0002] Failed to check deprecations                  [33merror[0m="connection error: desc = \"transport: Error while dialing: dial unix /run/k3s/containerd/containerd.sock: connect: connection refused\""
+ctr: connection error: desc = "transport: Error while dialing: dial unix /run/k3s/containerd/containerd.sock: connect: connection refused" 
+[31mERRO[0m[0130] failed to import images in node 'k3d-jammy-helm-split-3166-agent-1': Exec process in node 'k3d-jammy-helm-split-3166-agent-1' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0134] failed to import images in node 'k3d-jammy-helm-split-3166-agent-0': Exec process in node 'k3d-jammy-helm-split-3166-agent-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0137] failed to import images in node 'k3d-jammy-helm-split-3166-agent-3': Exec process in node 'k3d-jammy-helm-split-3166-agent-3' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[31mERRO[0m[0155] failed to import images in node 'k3d-jammy-helm-split-3166-server-0': Exec process in node 'k3d-jammy-helm-split-3166-server-0' failed with exit code '1': Logs from failed access process:
+ctr: content digest sha256:eff99ceae3e1ceddad5055f0a1b30f84a97d66cddb59351d6f0b93a6f968af55: not found 
+[36mINFO[0m[0155] Removing the tarball(s) from image volume... 
+[36mINFO[0m[0156] Removing k3d-tools node...                   
+[36mINFO[0m[0159] Successfully imported image(s)               
+[36mINFO[0m[0159] Successfully imported 8 image(s) into 1 cluster(s) 
+node/k3d-jammy-helm-split-3166-agent-0 labeled
+node/k3d-jammy-helm-split-3166-agent-0 tainted
+node/k3d-jammy-helm-split-3166-agent-1 labeled
+node/k3d-jammy-helm-split-3166-agent-1 tainted
+node/k3d-jammy-helm-split-3166-agent-2 labeled
+node/k3d-jammy-helm-split-3166-agent-3 labeled
+namespace/jammy created
+error: failed to create secret Post "https://127.0.0.1:6443/api/v1/namespaces/jammy/secrets?fieldManager=kubectl-create&fieldValidation=Strict": net/http: TLS handshake timeout
+No resources found in jammy namespace.
+[36mINFO[0m[0006] Deleting cluster 'jammy-helm-split-3166'     
+[36mINFO[0m[0038] Deleting 1 attached volumes...               
+[36mINFO[0m[0038] Removing cluster details from default kubeconfig... 
+[36mINFO[0m[0038] Removing standalone kubeconfig file (if there is one)... 
+[36mINFO[0m[0038] Successfully deleted cluster jammy-helm-split-3166! 
+ Container jammy-helm-split-3166-dynamodb-local-1  Stopping
+ Container jammy-helm-split-3166-pg-standby-1  Stopping
+ Container jammy-helm-split-3166-seaweedfs-1  Stopping
+ Container jammy-helm-split-3166-nats-1  Stopping
+ Container jammy-helm-split-3166-elasticmq-1  Stopping
+ Container jammy-helm-split-3166-nats-1  Stopped
+ Container jammy-helm-split-3166-nats-1  Removing
+ Container jammy-helm-split-3166-nats-1  Removed
+ Container jammy-helm-split-3166-pg-standby-1  Stopped
+ Container jammy-helm-split-3166-pg-standby-1  Removing
+ Container jammy-helm-split-3166-pg-standby-1  Removed
+ Container jammy-helm-split-3166-pg-primary-1  Stopping
+ Container jammy-helm-split-3166-elasticmq-1  Stopped
+ Container jammy-helm-split-3166-elasticmq-1  Removing
+ Container jammy-helm-split-3166-dynamodb-local-1  Stopped
+ Container jammy-helm-split-3166-dynamodb-local-1  Removing
+ Container jammy-helm-split-3166-elasticmq-1  Removed
+ Container jammy-helm-split-3166-seaweedfs-1  Stopped
+ Container jammy-helm-split-3166-seaweedfs-1  Removing
+ Container jammy-helm-split-3166-dynamodb-local-1  Removed
+ Container jammy-helm-split-3166-seaweedfs-1  Removed
+ Container jammy-helm-split-3166-pg-primary-1  Stopped
+ Container jammy-helm-split-3166-pg-primary-1  Removing
+ Container jammy-helm-split-3166-pg-primary-1  Removed
+ Volume jammy-helm-split-3166_seaweedfs  Removing
+ Volume jammy-helm-split-3166_pg-standby  Removing
+ Volume jammy-helm-split-3166_nats  Removing
+ Volume jammy-helm-split-3166_pg-primary  Removing
+ Network jammy-helm-split-3166_default  Removing
+ Volume jammy-helm-split-3166_pg-standby  Removed
+ Volume jammy-helm-split-3166_nats  Removed
+ Volume jammy-helm-split-3166_seaweedfs  Removed
+ Network jammy-helm-split-3166_default  Removed
+ Volume jammy-helm-split-3166_pg-primary  Removed

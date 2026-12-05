@@ -1,0 +1,11 @@
+PREFLIGHT 1/31 at 2026-12-05T00:50:36Z
+k3d-ha-dr-rollback-93697-tools 
+k3d-ha-dr-rollback-93697-agent-0 
+k3d-ha-dr-rollback-93697-server-0 
+k3d-t9-tools 
+k3d-t9-agent-0 
+k3d-t9-server-2 
+k3d-t9-server-1 
+k3d-t9-server-0 0.0.0.0:54233->6443/tcp
+reverent_cerf 127.0.0.1:55259->4222/tcp
+ALL_REQUIRED_PORTS_FREE at 2026-12-05T00:50:43Z
