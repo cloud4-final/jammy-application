@@ -520,6 +520,7 @@ def test_sqs_drain_after_site_switch(
     )
     queue_url = sqs.get_queue_url(QueueName="jammy-instructions")["QueueUrl"]
     ids = [f"e2e-sqs-{run_tag}-{i}" for i in range(5)]
+    bodies = {instruction_id: _instruction_body(instruction_id) for instruction_id in ids}
 
     def _fenced() -> bool:
         with db_conn.cursor() as cur:
@@ -538,7 +539,7 @@ def test_sqs_drain_after_site_switch(
     try:
         poll_until(_fenced, timeout_s=30.0, desc="site fenced after lease moved to e2e-site-b")
         for instruction_id in [*ids, ids[0]]:  # one duplicate
-            sqs.send_message(QueueUrl=queue_url, MessageBody=_instruction_body(instruction_id).decode())
+            sqs.send_message(QueueUrl=queue_url, MessageBody=bodies[instruction_id].decode())
         time.sleep(10.0)
         assert _rows() == []
     finally:

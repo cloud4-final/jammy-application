@@ -1,6 +1,6 @@
 # JAMMY local stack
 
-Run commands from the repository root with Docker Compose v2 and curl. Service names and host ports are listed in [SERVICES.md](SERVICES.md). Published ports bind to localhost. PostgreSQL, JetStream and SeaweedFS retain data in Compose volumes. ElasticMQ and DynamoDB Local start with empty state after a restart and the Make targets recreate their resources.
+Run commands from the repository root with Docker Compose v2 and curl. Service names and host ports are listed in [SERVICES.md](SERVICES.md). Published ports bind to localhost. PostgreSQL, JetStream and SeaweedFS retain data in Compose volumes. ElasticMQ starts with empty state after a restart and the Make targets recreate its resources; DynamoDB Local retains state in its named volume.
 
 ```sh
 make up-mvp
