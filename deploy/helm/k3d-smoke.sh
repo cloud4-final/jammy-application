@@ -27,7 +27,7 @@ run_arm() (
     kubeconfig=$(mktemp)
     new_cluster=false
     k() {
-        docker exec -i "k3d-$project-server-0" k3s kubectl "$@"
+        docker exec -i "k3d-$project-server-0" kubectl "$@"
     }
     # Invoked by the EXIT trap below.
     # shellcheck disable=SC2329
