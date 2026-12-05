@@ -40,3 +40,11 @@
 - tunnel: 이 executor의 tunnel은 남아 있지 않음. coordinator 지시로 pid 85585를 `kill 85585`로 닫음.
 - 바뀐 운영 상태: release revision 12(내용은 11과 같음)
 - 원복: 하지 않음 (R 실행하지 않음)
+
+## Compare fix
+
+- Cause: `compare.sh` saw transient UDP listeners in Linux's ephemeral-port range; the existing baseline captured them on five hosts, including `jammy-b2`.
+- Code change: `ops/baseline/hosts-state-remote.sh` now excludes UDP ports 32768-60999 except 41641, 51820, and 51821, matching `task-01.md` §3.2 (commit `8dc7a4c`).
+- Baseline normalization: reused the existing `hosts-state.json` without recollection and removed 24 matching entries. The original lines are listed in `/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/task-01-logs/baseline-udp-renormalize.txt`. Five affected arrays had the final retained JSON comma removed to keep the file valid.
+- Compare run 1: `compare.sh: no differences`, exit 0.
+- Compare run 2, started more than 3 minutes after run 1: `compare.sh: no differences`, exit 0.
