@@ -84,3 +84,41 @@ FAIL
 command exit=1: go test -race -count=1 ./...
 $ git status --short
 ?? ops/evidence/2026-12-05/task-07/raw/c-step-4.log
+$ toolchain versions for isolated reruns
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+28.3.0
+$ go test -race -count=1 -run ^TestLeaseEpochPersistedAndStaleRejected$ ./apps/instruction-api/internal/api
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	32.196s
+isolated instruction-api test exit=0
+$ go test -race -count=1 ./apps/processor-go/
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	63.972s
+isolated processor-go test exit=0
+$ toolchain versions for remaining checks
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+v4.3.2+g8346aaa
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+28.3.0
+$ golangci-lint run ./...
+0 issues.
+$ gofmt -l libs apps tools
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: .venv
+Installed 60 packages in 306ms
+.....................................................                    [100%]
+53 passed in 105.99s (0:01:45)
+$ uv run ruff check apps/operator-dashboard tests/e2e
+Installed 1 package in 3ms
+All checks passed!
+$ python3 -c "import shutil; shutil.rmtree(\".venv\")" (remove test environment created during Step 4)
+ M ops/evidence/2026-12-05/task-07/raw/c-step-4.log
