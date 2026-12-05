@@ -1,0 +1,20 @@
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	1.734s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	2.126s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	3.123s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	2.552s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	65.103s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	2.837s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	31.426s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	85.119s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	153.930s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	4.101s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	44.817s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	7.174s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	62.017s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	44.752s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+exit=0
