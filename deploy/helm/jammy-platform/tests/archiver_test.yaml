@@ -178,6 +178,119 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: GOMEMLIMIT, value: 900MiB}
+  - it: archive_store_aws_renders_aws_s3_settings_for_archiver_instances
+    set:
+      global.archive.store: aws
+      global.s3.region: garage
+      global.s3.forcePathStyle: true
+      global.s3.caConfigMap: garage-ca
+      archiver.instances:
+        - name: a1
+          stream: raw-a1
+        - name: a2
+          stream: raw-a2
+    templates:
+      - deployment-archiver.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_ENDPOINT}
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: AWS_CA_BUNDLE}
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_FORCE_PATH_STYLE, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_REGION, value: ap-northeast-2}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_BUCKET, value: jammy-local}
+      - notContains:
+          path: spec.template.spec.volumes
+          content: {name: s3-ca}
+          any: true
+  - it: archive_store_aws_renders_aws_s3_settings_for_single_archiver
+    set:
+      global.archive.store: aws
+      global.s3.forcePathStyle: true
+    templates:
+      - deployment-app.yaml
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: archiver
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_ENDPOINT}
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_FORCE_PATH_STYLE, value: "false"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_REGION, value: ap-northeast-2}
+  - it: archive_store_aws_keeps_portal_publisher_on_global_s3
+    set:
+      global.archive.store: aws
+      global.s3.forcePathStyle: true
+    templates:
+      - deployment-app.yaml
+    documentSelector:
+      path: metadata.labels["app.kubernetes.io/component"]
+      value: portal-publisher
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_ENDPOINT, value: "http://seaweedfs:8333"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_FORCE_PATH_STYLE, value: "true"}
+  - it: archive_store_garage_keeps_global_s3_settings
+    set:
+      global.archive.store: garage
+      global.s3.region: garage
+      global.s3.forcePathStyle: true
+      global.s3.caConfigMap: garage-ca
+      archiver.instances:
+        - name: a1
+          stream: raw-a1
+        - name: a2
+          stream: raw-a2
+    templates:
+      - deployment-archiver.yaml
+    asserts:
+      - hasDocuments:
+          count: 2
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_ENDPOINT, value: "http://seaweedfs:8333"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_FORCE_PATH_STYLE, value: "true"}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: S3_REGION, value: garage}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: AWS_CA_BUNDLE, value: /var/run/jammy/s3-ca/ca.crt}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: s3-ca}
+          any: true
+  - it: archive_store_rejects_unknown_value
+    set:
+      global.archive.store: minio
+    templates:
+      - deployment-archiver.yaml
+    asserts:
+      - failedTemplate:
+          errorPattern: "global/archive/store"
   - it: archiver_instances_set_gomemlimit
     set:
       archiver.instances:
