@@ -7,3 +7,4 @@
 - `make helm-test` was not run because §6.0 scopes it to Part H and later; Part D precedes chart wiring.
 - Raw log: `ops/evidence/2026-12-05/task-07/raw/d-step-4.log`.
 - Code commit: `253605670c0507f94fa0490aa22ab34ea7705469` (`fix(dispatcher): send LEASE_TABLE on every lease DynamoDB call`).
+- Lead ruling: 52 dashboard tests is correct on a branch without Part C; the checker's only finding was that count.
