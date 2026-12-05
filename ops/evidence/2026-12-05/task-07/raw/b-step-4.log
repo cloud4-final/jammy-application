@@ -125,3 +125,83 @@ ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.539s
 ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	3.770s
 ok  	github.com/cloud4-final/jammy-application/tools/plantsim	2.628s
 FAIL
+
+$ go test -race -count=1 ./apps/archiver-go/... (single retry per coordinator)
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	40.407s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	3.465s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	3.342s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	9.447s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	1.527s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	12.451s
+isolated archiver test exit=0
+
+$ go version
+go version go1.27.4 darwin/arm64
+$ golangci-lint version
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+$ golangci-lint run ./...
+0 issues.
+
+$ gofmt -l libs apps tools
+
+$ uv run pytest apps/operator-dashboard
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: /Users/yang/.cache/jammy-tools/t07-part-b-step4-venv
+   Building jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-b/libs/py
+      Built jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-b/libs/py
+Installed 56 packages in 112ms
+============================= test session starts ==============================
+platform darwin -- Python 3.14.10, pytest-9.1.1, pluggy-1.7.0
+rootdir: /Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collected 0 items / 4 errors
+
+==================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_app.py ______________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard/tests/test_app.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_app.py:9: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+_____________________ ERROR collecting tests/test_auth.py ______________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard/tests/test_auth.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_auth.py:3: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+____________________ ERROR collecting tests/test_queries.py ____________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard/tests/test_queries.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_queries.py:11: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+____________________ ERROR collecting tests/test_submit.py _____________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-b/apps/operator-dashboard/tests/test_submit.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_submit.py:8: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+=========================== short test summary info ============================
+ERROR apps/operator-dashboard/tests/test_app.py
+ERROR apps/operator-dashboard/tests/test_auth.py
+ERROR apps/operator-dashboard/tests/test_queries.py
+ERROR apps/operator-dashboard/tests/test_submit.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 4 errors during collection !!!!!!!!!!!!!!!!!!!!
+============================== 4 errors in 3.68s ===============================
