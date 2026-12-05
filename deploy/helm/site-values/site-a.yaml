@@ -113,6 +113,7 @@ archiver:
 
 portal-publisher:
   replicas: 2
+  spread: true
   nodeSelector:
     jammy.io/role: app
   env:
@@ -121,6 +122,7 @@ portal-publisher:
 plantsim:
   enabled: true
   replicas: 2
+  spread: true
   nodeSelector:
     jammy.io/role: app
 
