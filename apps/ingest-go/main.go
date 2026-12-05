@@ -28,15 +28,16 @@ import (
 
 type settings struct {
 	config.Common
-	intake          server.Config
-	stream          string
-	maxAge          time.Duration
-	maxBytes        int64
-	quarantineAge   time.Duration
-	quarantineBytes int64
-	replicas        int
-	quarantineReps  int
-	fence           *leasefence.Fence
+	intake            server.Config
+	stream            string
+	maxAge            time.Duration
+	maxBytes          int64
+	quarantineAge     time.Duration
+	quarantineBytes   int64
+	replicas          int
+	quarantineReps    int
+	publishRetryTotal time.Duration
+	fence             *leasefence.Fence
 }
 
 func load() (settings, error) {
@@ -71,6 +72,7 @@ func load() (settings, error) {
 		{"GATE_MAX_FUTURE", "5m", &cfg.intake.Gate.MaxFuture},
 		{"JS_MAX_AGE", "45m", &cfg.maxAge},
 		{"QUARANTINE_MAX_AGE", "168h", &cfg.quarantineAge},
+		{"PUBLISH_RETRY_TOTAL", "3s", &cfg.publishRetryTotal},
 	} {
 		value, err := config.Lookup(setting.name, setting.fallback)
 		if err != nil {
@@ -83,6 +85,9 @@ func load() (settings, error) {
 	}
 	if cfg.quarantineAge <= 0 {
 		return settings{}, errors.New("QUARANTINE_MAX_AGE must be positive")
+	}
+	if cfg.publishRetryTotal <= 0 {
+		return settings{}, errors.New("PUBLISH_RETRY_TOTAL must be positive")
 	}
 	value, err := config.Lookup("INGEST_MAX_INFLIGHT", "64")
 	if err != nil {
@@ -160,7 +165,7 @@ func (cfg settings) backend(ctx context.Context, meter metric.Meter) (server.Bac
 		return nil, nil, err
 	}
 	sink, err := sinkjs.New(js, nc.IsConnected, cfg.stream, cfg.maxAge, cfg.maxBytes,
-		cfg.quarantineAge, cfg.quarantineBytes, cfg.replicas, cfg.quarantineReps, meter)
+		cfg.quarantineAge, cfg.quarantineBytes, cfg.replicas, cfg.quarantineReps, cfg.publishRetryTotal, meter)
 	if err != nil {
 		nc.Close()
 		return nil, nil, err
