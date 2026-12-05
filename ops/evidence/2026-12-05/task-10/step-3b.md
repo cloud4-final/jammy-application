@@ -38,3 +38,7 @@ Conditional limit: on a hard kill (SIGKILL) of the NATS node that leads raw-a1 a
 - Containers: 0. Volumes: 0. Image rm exit: 0. Loadgen source removed: yes.
 - Result: PASS
 - Live changes: none
+
+## Step commit
+
+- `3c13ecc95300a186dc9f63acffef9df27e979ba0` — `docs(evidence): record task 10 step 3b ruling checks`
