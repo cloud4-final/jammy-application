@@ -16,3 +16,21 @@ Code commit: `5fff7958b71cde5aecbab246a30c35ee299ea972` (`fix(archiver): retry S
 - Verify: `gofmt -l apps/archiver-go` produced no output.
 - `git diff --check` produced no output.
 - No Docker startup flake occurred. No live step was performed.
+
+## Amendment: 400 RequestTimeout and ExpiredToken
+
+Base: `9c48d07` (the prior ruling-fix evidence commit).
+Code commit: `ed1d0fa57994ddbcd684b357e4f93fb416bc68b6` (`fix(archiver): retry S3 400 RequestTimeout and ExpiredToken`).
+
+### Red
+
+- `go test -count=1 -run 'Test(PermanentFlushErrorClassification|RetryReason)$' ./apps/archiver-go/internal/sourcejs/` exited 1. All four new 400 classification rows were incorrectly permanent, and `RetryReason` returned `unknown` instead of `io` or `auth`.
+
+### Green
+
+- Focused tests: `go test -count=1 -run 'Test(PermanentFlushErrorClassification|RetryReason)$' ./apps/archiver-go/internal/sourcejs/` passed (`ok`, 0.536s).
+- Verify: `go test -race -count=1 ./apps/archiver-go/...` passed; all six packages reported `ok`.
+- Verify: `golangci-lint run ./apps/archiver-go/...` reported `0 issues.`
+- Verify: `gofmt -l apps/archiver-go` produced no output.
+- `git diff --check` produced no output.
+- No Docker startup flake occurred. No live step was performed.
