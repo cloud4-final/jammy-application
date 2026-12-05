@@ -6,10 +6,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish"
+	"github.com/cloud4-final/jammy-application/libs/go/k8slease"
 	"github.com/cloud4-final/jammy-application/libs/go/s3x"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"go.opentelemetry.io/otel/metric/noop"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 var smokeError = regexp.MustCompile(`^([A-Z0-9_]+\ is\ required|invalid\ [A-Z0-9_]+(:.*)?)$`)
@@ -19,6 +28,7 @@ func isolate(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
 		"SITE_ID", "INSTANCE_ID", "S3_BUCKET", "S3_PREFIX", "PORTAL_PREFIX", "PORTAL_INTERVAL_SECONDS",
+		"LEADER_ELECTION", "LEADER_ELECTION_LEASE", "POD_NAMESPACE",
 	} {
 		for _, key := range []string{name, name + "_FILE"} {
 			t.Setenv(key, "")
@@ -81,5 +91,119 @@ func TestS3ClientUsesAWSCABundle(t *testing.T) {
 	t.Setenv("AWS_CA_BUNDLE", missing)
 	if _, err := s3x.New(context.Background()); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("err=%v, want an error naming %s", err, missing)
+	}
+}
+
+// oneRow returns one tenant summary row for every query.
+type oneRow struct{}
+
+func (oneRow) Query(context.Context, string, ...any) (pgx.Rows, error) { return &fakeRows{}, nil }
+
+type fakeRows struct{ done bool }
+
+func (*fakeRows) Close()                                       {}
+func (*fakeRows) Err() error                                   { return nil }
+func (*fakeRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (*fakeRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (*fakeRows) Values() ([]any, error)                       { return nil, nil }
+func (*fakeRows) RawValues() [][]byte                          { return nil }
+func (*fakeRows) Conn() *pgx.Conn                              { return nil }
+func (r *fakeRows) Next() bool {
+	if r.done {
+		return false
+	}
+	r.done = true
+	return true
+}
+func (*fakeRows) Scan(dest ...any) error {
+	*dest[0].(*string) = "tenant-1"
+	*dest[1].(*string) = "asset-1"
+	*dest[2].(*int64) = 1
+	*dest[3].(*float64) = 1
+	*dest[4].(*float64) = 1
+	*dest[5].(*float64) = 1
+	return nil
+}
+
+// latestWrites counts latest.json writes per replica.
+type latestWrites struct {
+	mu sync.Mutex
+	by map[string]int
+}
+
+func (w *latestWrites) count(id string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.by[id]
+}
+
+type recordingStore struct {
+	writes *latestWrites
+	id     string
+}
+
+func (s recordingStore) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
+	if strings.HasSuffix(aws.ToString(in.Key), "/latest.json") {
+		s.writes.mu.Lock()
+		s.writes.by[s.id]++
+		s.writes.mu.Unlock()
+	}
+	return &s3.PutObjectOutput{}, nil
+}
+
+func (recordingStore) HeadBucket(context.Context, *s3.HeadBucketInput, ...func(*s3.Options)) (*s3.HeadBucketOutput, error) {
+	return &s3.HeadBucketOutput{}, nil
+}
+
+func waitUntil(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestOnlyLeaderPublishes(t *testing.T) {
+	client := fake.NewClientset()
+	timing := k8slease.Timing{LeaseDuration: time.Second, RenewDeadline: 500 * time.Millisecond, RetryPeriod: 100 * time.Millisecond}
+	counter, err := noop.NewMeterProvider().Meter("test").Int64Counter("jammy_portal_publish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := &latestWrites{by: map[string]int{}}
+	start := func(ctx context.Context, id string) *k8slease.Elector {
+		election := k8slease.Config{Mode: k8slease.ModeKubernetes, Namespace: "jammy",
+			LeaseName: "jammy-platform-portal-publisher", Identity: id}
+		publisher := publish.New(oneRow{}, recordingStore{writes: writes, id: id}, "bucket", "", "portal", counter)
+		elector, err := newElector(client, election, timing, publisher, 60, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { elector.Run(ctx); close(done) }()
+		t.Cleanup(func() { <-done })
+		return elector
+	}
+
+	ctx1, stop1 := context.WithCancel(context.Background())
+	defer stop1()
+	first := start(ctx1, "portal-publisher-1")
+	waitUntil(t, "the first replica to publish latest.json", func() bool { return writes.count("portal-publisher-1") > 0 })
+	ctx2, stop2 := context.WithCancel(context.Background())
+	defer stop2()
+	second := start(ctx2, "portal-publisher-2")
+	time.Sleep(2 * time.Second) // two lease durations
+	if second.IsLeader() || writes.count("portal-publisher-2") != 0 {
+		t.Fatalf("follower leads=%v and wrote latest.json %d times", second.IsLeader(), writes.count("portal-publisher-2"))
+	}
+
+	stop1()
+	waitUntil(t, "the second replica to publish after the leader stopped",
+		func() bool { return writes.count("portal-publisher-2") > 0 })
+	if first.IsLeader() {
+		t.Fatal("stopped replica still leads")
 	}
 }
