@@ -1,0 +1,127 @@
+Step 4 toolchain setup and version check:
+$ export PATH=$HOME/.cache/jammy-tools/go/bin:$HOME/.cache/jammy-tools/bp-data-go-otel-lint/bin:$HOME/.cache/jammy-tools/bin:$PATH
+$ mkdir -p $HOME/.cache/jammy-tools/t07bin
+$ ln -sf native toolchain entries into t07bin
+$ go version
+go version go1.27.4 darwin/arm64
+$ golangci-lint version
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+$ helm version --short
+v4.3.2+g8346aaa
+$ helm plugin list
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+$ uv --version
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+$ kubeconform -v
+v0.6.7
+$ docker info --format {{.ServerVersion}}
+28.3.0
+
+$ go test -race -count=1 -v ./apps/migrate/
+=== RUN   TestMigrationURLUsesFileOverride
+--- PASS: TestMigrationURLUsesFileOverride (0.00s)
+=== RUN   TestMigrationURLRejectsMissingOrUnreadableSettings
+--- PASS: TestMigrationURLRejectsMissingOrUnreadableSettings (0.00s)
+=== RUN   TestMigrationURLUsesPgx5Driver
+--- PASS: TestMigrationURLUsesPgx5Driver (0.00s)
+PASS
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	1.427s
+
+$ golangci-lint run ./apps/migrate/...
+0 issues.
+
+$ docker build -q -f apps/migrate/Dockerfile -t jammy-migrate:t07 .
+sha256:8414e0573c9d7b1b096bce38b4057d9ded0ede39f4410e2945faaffc71239230
+
+$ docker network create t07-migrate
+d2d676994e49bb8fcb070e9aa0a18ed338b054884f1bceddcc2e20b3287eb639
+$ docker run -d --rm --name t07-migrate-pg --network t07-migrate -e POSTGRES_PASSWORD=test postgres:17.12-trixie
+55e93d5030d996a6711ca0f43b59e46bfd0642c8a482d640bdd8521f1fbe6b40
+$ until docker exec t07-migrate-pg pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+127.0.0.1:5432 - no response
+127.0.0.1:5432 - accepting connections
+$ docker run --rm --network t07-migrate --entrypoint /migrate-from-env -e DATABASE_URL=postgres://postgres:test@db-down:5432,t07-migrate-pg:5432/postgres?sslmode=disable\&target_session_attrs=read-write\&connect_timeout=3 jammy-migrate:t07 -path /migrations up
+1/u init (42.163958ms)
+2/u direct_db_xid_cursor (51.661708ms)
+3/u site_lease_state (57.010833ms)
+4/u curtailment_ranking (61.307416ms)
+5/u control_events (67.239417ms)
+6/u processed_batches_prune_index (69.659792ms)
+7/u evt_relay_cursor (74.836333ms)
+exit=0
+$ docker rm -f t07-migrate-pg; docker network rm t07-migrate
+t07-migrate
+
+$ go test -race -count=1 ./...
+{"ts":"2026-12-05T12:12:41.208975+09:00","level":"WARN","msg":"JetStream archive ack failed","service":"archiver","instance":"YANGui-MacBookPro.local","site":"test","trace_id":"","span_id":"","stream":"raw-test","stream_seq":6,"error":"nats: message was already acknowledged"}
+{"ts":"2026-12-05T12:12:41.211168+09:00","level":"WARN","msg":"JetStream archive ack failed","service":"archiver","instance":"YANGui-MacBookPro.local","site":"test","trace_id":"","span_id":"","stream":"raw-test","stream_seq":8,"error":"nats: message was already acknowledged"}
+--- FAIL: TestArchiveEndToEnd (128.47s)
+    --- FAIL: TestArchiveEndToEnd/TestS3RowsEqualUniquePublished (4.67s)
+        main_test.go:314: rows=10000 unique=10000
+    --- FAIL: TestArchiveEndToEnd/TestSealWrittenAfterWatermark (1.48s)
+        main_test.go:328: operation error S3: GetObject, https response error StatusCode: 404, RequestID: 18EE3CEB7E38EB448A20FC86, HostID: , NoSuchKey: The specified key does not exist.
+    --- FAIL: TestArchiveEndToEnd/TestLateEventGoesToRawLate (0.67s)
+        main_test.go:341: late event altered the original seal or was not archived
+    --- FAIL: TestArchiveEndToEnd/TestKill9MidFlushNoLossNoExtraKeys (30.12s)
+        main_test.go:355: process did not write Parquet before SIGKILL
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/archiver-go	132.052s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	1.703s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	3.856s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.589s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	4.181s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	12.186s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	52.417s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	4.053s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	22.194s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	71.152s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	143.150s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	2.751s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	32.323s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	4.050s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	47.375s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	33.283s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.571s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	1.755s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	2.545s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.554s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.331s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	295.482s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.889s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	18.520s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	45.899s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	1.655s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	2.161s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	6.668s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	2.248s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	2.337s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	32.524s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	73.672s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	3.318s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	2.831s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	42.330s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	72.224s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.504s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	2.909s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	11.554s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	1.539s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	1.522s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	1.759s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	1.969s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	1.701s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	1.495s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	1.539s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	3.703s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	2.131s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.539s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	3.770s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	2.628s
+FAIL
