@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -88,12 +89,13 @@ func (c *onceConsumer) Fetch(_ int, _ ...jetstream.FetchOpt) (jetstream.MessageB
 	return fixtureBatch{messages}, nil
 }
 
-func runAlwaysFailing(t *testing.T, delivered uint64) (*recordingMessage, int, error) {
+func runAlwaysFailing(t *testing.T, delivered uint64) (*recordingMessage, int, []string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	message := &recordingMessage{body: []byte("abc"), headers: nats.Header{"Nats-Msg-Id": {"batch-1"}}, seq: 7, delivered: delivered}
 	flushes := 0
+	var reasons []string
 	consumer := &onceConsumer{message: message}
 	consumer.onFetch = func(requests int) {
 		if requests > 1 {
@@ -106,16 +108,16 @@ func runAlwaysFailing(t *testing.T, delivered uint64) (*recordingMessage, int, e
 		}
 		flushes++
 		return errors.New("s3 unavailable")
-	}, func(int) {}, nil)
+	}, func(int) {}, nil, func(_ context.Context, reason string) { reasons = append(reasons, reason) })
 	if consumer.requests < 2 {
 		t.Fatalf("Run did not fetch again after settling the batch")
 	}
-	return message, flushes, err
+	return message, flushes, reasons, err
 }
 
 func TestRunNaksAfterFlushAttempts(t *testing.T) {
 	started := time.Now()
-	message, flushes, err := runAlwaysFailing(t, 2)
+	message, flushes, reasons, err := runAlwaysFailing(t, 2)
 	if err != nil {
 		t.Fatalf("Run returned %v, want nil", err)
 	}
@@ -127,6 +129,9 @@ func TestRunNaksAfterFlushAttempts(t *testing.T) {
 	}
 	if message.naks != 1 || message.nakDelay < 8*time.Second || message.nakDelay > 12*time.Second {
 		t.Fatalf("naks=%d delay=%s, want one NAK of 10s +/-20%%", message.naks, message.nakDelay)
+	}
+	if !slices.Equal(reasons, []string{"unknown"}) {
+		t.Fatalf("retry reasons=%v, want [unknown]", reasons)
 	}
 	if message.terms != 0 || message.acked != 0 {
 		t.Fatalf("terms=%d acked=%d, want none", message.terms, message.acked)

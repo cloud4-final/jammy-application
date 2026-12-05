@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -75,7 +77,7 @@ func TestRunFlushesAtByteOrTimeThreshold(t *testing.T) {
 				flushed = true
 				cancel()
 				return nil
-			}, func(int) {}, nil)
+			}, func(int) {}, nil, nil)
 			if err != nil || !flushed {
 				t.Fatalf("flush=%v error=%v", flushed, err)
 			}
@@ -106,7 +108,7 @@ func TestRunRetriesFailedFlushBeforeFetching(t *testing.T) {
 		}
 		cancel()
 		return nil
-	}, func(int) {}, nil)
+	}, func(int) {}, nil, nil)
 	if err != nil || ctx.Err() != context.Canceled {
 		t.Fatalf("unexpected retry result: %v, %v", err, ctx.Err())
 	}
@@ -218,7 +220,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 			case <-time.After(time.Second):
 				return errors.New("flush context remained active after shutdown budget")
 			}
-		}, func(int) {}, nil)
+		}, func(int) {}, nil, nil)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("flush returned %v, want shutdown deadline error", err)
 		}
@@ -239,7 +241,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 				return errors.New("transient s3 error")
 			}
 			return nil
-		}, func(int) {}, nil)
+		}, func(int) {}, nil, nil)
 		if err != nil {
 			t.Fatalf("expected shutdown retry to succeed, got %v", err)
 		}
@@ -257,7 +259,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		err := Run(ctx, consumer, 64, time.Hour, time.Second, 200*time.Millisecond, func(_ context.Context, _ []jetstream.Msg) error {
 			attempts++
 			return wantErr
-		}, func(int) {}, nil)
+		}, func(int) {}, nil, nil)
 		if !errors.Is(err, wantErr) || attempts != 1 {
 			t.Fatalf("got err=%v attempts=%d, want %v with 1 attempt", err, attempts, wantErr)
 		}
@@ -272,7 +274,7 @@ func TestRunRetriesFailedFlushDuringShutdownWithinBudget(t *testing.T) {
 		err := Run(ctx, consumer, 64, time.Hour, time.Second, 0, func(_ context.Context, _ []jetstream.Msg) error {
 			attempts++
 			return wantErr
-		}, func(int) {}, nil)
+		}, func(int) {}, nil, nil)
 		if !errors.Is(err, wantErr) || attempts != 1 {
 			t.Fatalf("got err=%v attempts=%d, want %v with 1 attempt", err, attempts, wantErr)
 		}
@@ -325,7 +327,7 @@ func TestUploadFailureNeverTerminates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	consumer := &redeliveringConsumer{message: message, cancel: cancel}
-	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, archiver.Flush, func(int) {}, nil)
+	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, archiver.Flush, func(int) {}, nil, nil)
 	if err != nil {
 		t.Fatalf("Run returned %v, want nil", err)
 	}
@@ -383,10 +385,13 @@ func TestPermanentFlushErrorClassification(t *testing.T) {
 		err       error
 		permanent bool
 	}{
-		{"403 access denied", s3ResponseError(http.StatusForbidden, "AccessDenied"), true},
-		{"404 no such bucket", s3ResponseError(http.StatusNotFound, "NoSuchBucket"), true},
+		{"401 unauthorized", s3ResponseError(http.StatusUnauthorized, "Unauthorized"), false},
+		{"403 access denied", s3ResponseError(http.StatusForbidden, "AccessDenied"), false},
+		{"404 no such bucket", s3ResponseError(http.StatusNotFound, "NoSuchBucket"), false},
+		{"404 no such upload", s3ResponseError(http.StatusNotFound, "NoSuchUpload"), true},
 		{"400 bad request", s3ResponseError(http.StatusBadRequest, "InvalidArgument"), true},
-		{"wrapped 403", fmt.Errorf("upload archive k: %w", s3ResponseError(http.StatusForbidden, "AccessDenied")), true},
+		{"wrapped 400", fmt.Errorf("upload archive k: %w", s3ResponseError(http.StatusBadRequest, "InvalidArgument")), true},
+		{"wrapped 403", fmt.Errorf("upload archive k: %w", s3ResponseError(http.StatusForbidden, "AccessDenied")), false},
 		{"invalid parquet", fmt.Errorf("validate staged archive k: %w: rows", pq.ErrInvalidParquet), true},
 		{"parquet encode", fmt.Errorf("stage archive: %w: mixed Parquet schema versions", pq.ErrEncodeParquet), true},
 		{"408 request timeout", s3ResponseError(http.StatusRequestTimeout, "RequestTimeout"), false},
@@ -406,13 +411,40 @@ func TestPermanentFlushErrorClassification(t *testing.T) {
 	}
 }
 
+func TestRetryReason(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"401", s3ResponseError(http.StatusUnauthorized, "Unauthorized"), "auth"},
+		{"wrapped 403", fmt.Errorf("upload: %w", s3ResponseError(http.StatusForbidden, "AccessDenied")), "auth"},
+		{"404 no such bucket", s3ResponseError(http.StatusNotFound, "NoSuchBucket"), "bucket"},
+		{"429", s3ResponseError(http.StatusTooManyRequests, "TooManyRequests"), "throttle"},
+		{"400 throttling code", s3ResponseError(http.StatusBadRequest, "ThrottlingException"), "throttle"},
+		{"503 slow down", s3ResponseError(http.StatusServiceUnavailable, "SlowDown"), "throttle"},
+		{"500", s3ResponseError(http.StatusInternalServerError, "InternalError"), "server"},
+		{"408", s3ResponseError(http.StatusRequestTimeout, "RequestTimeout"), "io"},
+		{"wrapped path error", fmt.Errorf("stage: %w", &fs.PathError{Op: "write", Path: "/stage/a", Err: syscall.ENOSPC}), "io"},
+		{"network timeout", &net.OpError{Op: "dial", Net: "tcp", Err: timeoutError{}}, "io"},
+		{"wrapped context deadline", fmt.Errorf("upload: %w", context.DeadlineExceeded), "io"},
+		{"unknown", errors.New("boom"), "unknown"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := RetryReason(test.err); got != test.want {
+				t.Errorf("RetryReason() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestPermanentUploadErrorTerminates(t *testing.T) {
 	hour := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
 	message := batchMessage(t, "batch-1", "batch-1", 11, hour)
 	store := newMemoryObjects()
 	store.fail = func(key string) error {
 		if strings.HasSuffix(key, ".parquet") {
-			return s3ResponseError(http.StatusForbidden, "AccessDenied")
+			return s3ResponseError(http.StatusBadRequest, "InvalidArgument")
 		}
 		return nil
 	}
@@ -429,7 +461,7 @@ func TestPermanentUploadErrorTerminates(t *testing.T) {
 	err := Run(ctx, consumer, 1, time.Hour, time.Second, 0, func(work context.Context, messages []jetstream.Msg) error {
 		flushes++
 		return archiver.Flush(work, messages)
-	}, func(int) {}, func(context.Context) { deadLetters++ })
+	}, func(int) {}, func(context.Context) { deadLetters++ }, nil)
 	if err != nil {
 		t.Fatalf("Run returned %v, want nil", err)
 	}

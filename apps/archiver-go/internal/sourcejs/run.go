@@ -34,8 +34,10 @@ var retryWait = RetryWait
 // A permanent failure (see permanentFlushError) terminates the batch at once
 // and reports it through deadLetter. A transient failure is retried
 // flushAttempts times, then NAKed with backoff and redelivered without limit.
+// After a batch is NAKed, retried is called once per message with its retry reason.
 func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, interval, ackWait, drainTimeout time.Duration,
-	flush func(context.Context, []jetstream.Msg) error, unacked func(int), deadLetter func(context.Context)) error {
+	flush func(context.Context, []jetstream.Msg) error, unacked func(int), deadLetter func(context.Context),
+	retried func(context.Context, string)) error {
 	var pending []jetstream.Msg
 	positions := make(map[uint64]int)
 	var size int64
@@ -86,7 +88,7 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 				}
 				if attempt >= flushAttempts {
 					finish()
-					settle(ctx, pending)
+					settle(ctx, pending, err, retried)
 					reset()
 					return nil
 				}
@@ -154,7 +156,8 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 
 // settle hands a batch whose transient failure outlasted every in-process
 // attempt back to JetStream with a delayed NAK. It never terminates.
-func settle(ctx context.Context, messages []jetstream.Msg) {
+func settle(ctx context.Context, messages []jetstream.Msg, cause error, retried func(context.Context, string)) {
+	reason := RetryReason(cause)
 	for _, message := range messages {
 		var delivered uint64 = 1
 		var stream string
@@ -164,6 +167,9 @@ func settle(ctx context.Context, messages []jetstream.Msg) {
 		}
 		if err := message.NakWithDelay(archiveNakDelay(delivered)); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
 			slog.WarnContext(ctx, "JetStream archive nak failed", "stream", stream, "stream_seq", sequence, "error", err)
+		}
+		if retried != nil {
+			retried(ctx, reason)
 		}
 	}
 }
