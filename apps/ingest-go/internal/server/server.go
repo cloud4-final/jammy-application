@@ -275,8 +275,13 @@ func tooLarge(w http.ResponseWriter, detail string) int {
 	return problem(w, http.StatusRequestEntityTooLarge, "payload_too_large", "Payload Too Large", detail, "")
 }
 
+// unavailableDetail tells the client that a batch answered with 503 may still
+// be stored: a JetStream ack can time out after the stream stored the message.
+// A retry with the same batch_id is then answered as a replay.
+const unavailableDetail = "The batch was not stored or its storage was not confirmed; retry with the same batch_id"
+
 func unavailable(w http.ResponseWriter) int {
-	return problem(w, http.StatusServiceUnavailable, "unavailable", "Unavailable", "Storage cannot accept the batch", "2")
+	return problem(w, http.StatusServiceUnavailable, "unavailable", "Unavailable", unavailableDetail, "2")
 }
 
 func problem(w http.ResponseWriter, status int, code, title, detail, retry string) int {

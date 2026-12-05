@@ -36,7 +36,9 @@ type Auth struct {
 }
 
 // Signed carries validated headers until the body is available for verification.
+// KeyID is the validated key ID header value.
 type Signed struct {
+	KeyID     string
 	secret    []byte
 	timestamp int64
 	signature string
@@ -108,7 +110,7 @@ func (a *Auth) ValidateHeaders(h http.Header) (Signed, string) {
 	if skew > a.maxSkew {
 		return Signed{}, "stale_timestamp"
 	}
-	return Signed{secret: secret, timestamp: ts, signature: signature}, ""
+	return Signed{KeyID: keyID, secret: secret, timestamp: ts, signature: signature}, ""
 }
 
 // Verify compares the signature against the method, raw path and body in constant time.
