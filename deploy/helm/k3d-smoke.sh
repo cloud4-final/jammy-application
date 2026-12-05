@@ -71,6 +71,7 @@ run_arm() (
         --k3s-arg '--disable=traefik,servicelb@server:*' --timeout 180s
     k3d kubeconfig get "$project" > "$kubeconfig"
     k3d image import --cluster "$project" "${images[@]}"
+    extra_secret_args=()
     if [[ $arm == mvp ]]; then
         k label node "k3d-$project-agent-0" role=main
         lease=(--set-string dispatcher.env.LEASE_MODE=disabled)
@@ -81,6 +82,10 @@ run_arm() (
         done
         k label node "k3d-$project-agent-2" role=ingest jammy.io/ingest-instance=a1
         k label node "k3d-$project-agent-3" role=ingest jammy.io/ingest-instance=a2
+        extra_secret_args=(
+            --from-literal="NATS_URL_A1=nats://$(container_ip nats):4222"
+            --from-literal="NATS_URL_A2=nats://$(container_ip nats):4222"
+        )
         lease=(
             --set-string dispatcher.env.LEASE_MODE=dynamodb
             --set-string dispatcher.env.LEASE_TABLE=jammy-site-lease
@@ -95,7 +100,8 @@ run_arm() (
         --from-literal="DATABASE_URL=postgres://jammy:jammy@$(container_ip pg-primary):5432/jammy?sslmode=disable" \
         --from-literal='HMAC_KEYS={"key-a":"fixture-secret"}' \
         --from-literal=AWS_ACCESS_KEY_ID=jammy \
-        --from-literal=AWS_SECRET_ACCESS_KEY=jammy
+        --from-literal=AWS_SECRET_ACCESS_KEY=jammy \
+        "${extra_secret_args[@]}"
     helm install jammy-platform "$chart" --kubeconfig "$kubeconfig" --namespace jammy \
         -f "$chart/values-$arm.yaml" -f deploy/helm/smoke-values.yaml --wait=watcher --timeout 5m \
         --set-string "global.image.tag=$tag" \
