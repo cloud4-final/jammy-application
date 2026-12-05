@@ -1,0 +1,339 @@
+ Network jammy-local_default  Creating
+ Network jammy-local_default  Created
+ Container jammy-local-dynamodb-local-1  Creating
+ Container jammy-local-seaweedfs-1  Creating
+ Container jammy-local-pg-primary-1  Creating
+ Container jammy-local-nats-1  Creating
+ Container jammy-local-elasticmq-1  Creating
+ Container jammy-local-nats-1  Created
+ Container jammy-local-dynamodb-local-1  Created
+ Container jammy-local-elasticmq-1  Created
+ Container jammy-local-seaweedfs-1  Created
+ Container jammy-local-pg-primary-1  Created
+ Container jammy-local-pg-standby-1  Creating
+ Container jammy-local-pg-standby-1  Created
+ Container jammy-local-nats-1  Starting
+ Container jammy-local-seaweedfs-1  Starting
+ Container jammy-local-pg-primary-1  Starting
+ Container jammy-local-dynamodb-local-1  Starting
+ Container jammy-local-elasticmq-1  Starting
+ Container jammy-local-seaweedfs-1  Started
+ Container jammy-local-elasticmq-1  Started
+ Container jammy-local-pg-primary-1  Started
+ Container jammy-local-pg-primary-1  Waiting
+ Container jammy-local-nats-1  Started
+ Container jammy-local-dynamodb-local-1  Started
+ Container jammy-local-pg-primary-1  Healthy
+ Container jammy-local-pg-standby-1  Starting
+ Container jammy-local-pg-standby-1  Started
+ Container jammy-local-nats-1  Waiting
+ Container jammy-local-pg-standby-1  Waiting
+ Container jammy-local-pg-primary-1  Waiting
+ Container jammy-local-elasticmq-1  Waiting
+ Container jammy-local-dynamodb-local-1  Waiting
+ Container jammy-local-seaweedfs-1  Waiting
+ Container jammy-local-dynamodb-local-1  Healthy
+ Container jammy-local-pg-primary-1  Healthy
+ Container jammy-local-elasticmq-1  Healthy
+ Container jammy-local-seaweedfs-1  Healthy
+ Container jammy-local-nats-1  Healthy
+ Container jammy-local-pg-standby-1  Healthy
+#1 [internal] load local bake definitions
+#1 reading from stdin 476B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile:
+#2 transferring dockerfile: 1.67kB 0.0s done
+#2 DONE 0.4s
+
+#3 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#3 DONE 1.4s
+
+#4 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#4 DONE 2.0s
+
+#5 [internal] load .dockerignore
+#5 transferring context:
+#5 transferring context: 255B 0.0s done
+#5 DONE 1.9s
+
+#6 [internal] load build context
+#6 transferring context: 41.86kB 0.0s done
+#6 DONE 0.0s
+
+#7 [build 1/6] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#7 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#7 DONE 0.0s
+
+#8 [stage-1 1/4] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#8 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#8 DONE 0.0s
+
+#9 [build 6/6] RUN version=v4.20.1     && module=github.com/golang-migrate/migrate/v4     && go mod download "${module}@${version}"     && cp -R --no-preserve=mode "$(go env GOMODCACHE)/${module}@${version}" /src/upstream     && (cd /src/upstream         && sed -i '/database\/stub/d' internal/cli/commands.go         && go build -trimpath -tags postgres             -ldflags="-X main.Version=${version}" -o /out/migrate ./cmd/migrate)     && go build -trimpath -o /out/migrate-from-env ./apps/migrate
+#9 CACHED
+
+#10 [stage-1 2/4] COPY --from=build /out/migrate /migrate
+#10 CACHED
+
+#11 [stage-1 3/4] COPY --from=build /out/migrate-from-env /migrate-from-env
+#11 CACHED
+
+#12 [build 2/6] WORKDIR /src
+#12 CACHED
+
+#13 [build 3/6] COPY go.mod go.sum ./
+#13 CACHED
+
+#14 [build 4/6] COPY libs/go/config/ libs/go/config/
+#14 CACHED
+
+#15 [build 5/6] COPY apps/migrate/main.go apps/migrate/main.go
+#15 CACHED
+
+#16 [stage-1 4/4] COPY contracts/db/migrations/ /migrations/
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers 0.0s done
+#17 exporting manifest sha256:f9caecd90c7ee4e07d9e1b1ad66d37719a37f8adee7faaf98f7b09853b970c54 done
+#17 exporting config sha256:046ef5a00c81b1e1dfe471e4b1247835aa945f83c4922a55ff5d9e0971fa6aa4 done
+#17 exporting attestation manifest sha256:dabb396d975cecde95a61add4689efbf52322555a6bc75dc0c83905b2e874874 0.0s done
+#17 exporting manifest list sha256:62c9a4d42802cc28bcfcce9f94c4eb771a62602c22dd1bd8da75b2837e52f6df done
+#17 naming to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-0078dd3 done
+#17 unpacking to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-0078dd3 0.0s done
+#17 DONE 0.3s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ migrate  Built
+ Container jammy-local-migrate-1  Creating
+ Container jammy-local-migrate-1  Created
+ Container jammy-local-migrate-1  Starting
+ Container jammy-local-migrate-1  Started
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+ Container jammy-local-ingest-a1-1  Creating
+ Container jammy-local-archiver-1  Creating
+ Container jammy-local-instruction-api-1  Creating
+ Container jammy-local-portal-publisher-1  Creating
+ Container jammy-local-dispatcher-1-1  Creating
+ Container jammy-local-processor-1  Creating
+ Container jammy-local-ingest-a2-1  Creating
+ Container jammy-local-plantsim-1  Creating
+ Container jammy-local-dispatcher-2-1  Creating
+ Container jammy-local-dispatcher-2-1  Created
+ Container jammy-local-ingest-a2-1  Created
+ Container jammy-local-processor-1  Created
+ Container jammy-local-portal-publisher-1  Created
+ Container jammy-local-dispatcher-1-1  Created
+ Container jammy-local-instruction-api-1  Created
+ Container jammy-local-archiver-1  Created
+ Container jammy-local-ingest-a1-1  Created
+ Container jammy-local-plantsim-1  Created
+ Container jammy-local-dispatcher-2-1  Starting
+ Container jammy-local-processor-1  Starting
+ Container jammy-local-portal-publisher-1  Starting
+ Container jammy-local-archiver-1  Starting
+ Container jammy-local-instruction-api-1  Starting
+ Container jammy-local-ingest-a1-1  Starting
+ Container jammy-local-dispatcher-1-1  Starting
+ Container jammy-local-plantsim-1  Starting
+ Container jammy-local-ingest-a2-1  Starting
+ Container jammy-local-dispatcher-2-1  Started
+ Container jammy-local-ingest-a2-1  Started
+ Container jammy-local-archiver-1  Started
+ Container jammy-local-dispatcher-1-1  Started
+ Container jammy-local-portal-publisher-1  Started
+ Container jammy-local-ingest-a1-1  Started
+ Container jammy-local-plantsim-1  Started
+ Container jammy-local-instruction-api-1  Started
+ Container jammy-local-processor-1  Started
+Services unready after 90s: dispatcher-1, dispatcher-2, portal-publisher
+make: *** [up-split] Error 1
+
+$ make up-split APPS=1; echo exit=$?
+exit=2
+NAME                             IMAGE                                                                   COMMAND                  SERVICE            CREATED              STATUS                   PORTS
+jammy-local-archiver-1           ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-0078dd3        "/archiver"              archiver           About a minute ago   Up About a minute        127.0.0.1:19097->9090/tcp
+jammy-local-dispatcher-1-1       ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3         "/dispatcher"            dispatcher-1       About a minute ago   Up About a minute        127.0.0.1:19094->9090/tcp
+jammy-local-dispatcher-2-1       ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3         "/dispatcher"            dispatcher-2       About a minute ago   Up About a minute        127.0.0.1:19095->9090/tcp
+jammy-local-dynamodb-local-1     amazon/dynamodb-local:3.3.2                                             "java -jar DynamoDBL…"   dynamodb-local     2 minutes ago        Up 2 minutes             127.0.0.1:8000->8000/tcp
+jammy-local-elasticmq-1          softwaremill/elasticmq-native:1.7.1                                     "/sbin/tini -- /opt/…"   elasticmq          2 minutes ago        Up 2 minutes             127.0.0.1:9324->9324/tcp
+jammy-local-ingest-a1-1          ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3          "/ingest"                ingest-a1          About a minute ago   Up About a minute        127.0.0.1:18081->8080/tcp, 127.0.0.1:19091->9090/tcp
+jammy-local-ingest-a2-1          ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3          "/ingest"                ingest-a2          About a minute ago   Up About a minute        127.0.0.1:18082->8080/tcp, 127.0.0.1:19092->9090/tcp
+jammy-local-instruction-api-1    ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-0078dd3    "/instruction-api"       instruction-api    About a minute ago   Up About a minute        127.0.0.1:18080->8080/tcp, 127.0.0.1:19093->9090/tcp
+jammy-local-nats-1               nats:2.15.3                                                             "/nats-server -c /et…"   nats               2 minutes ago        Up 2 minutes             127.0.0.1:4222->4222/tcp, 127.0.0.1:8222->8222/tcp
+jammy-local-pg-primary-1         postgres:17.12-trixie                                                   "docker-entrypoint.s…"   pg-primary         2 minutes ago        Up 2 minutes (healthy)   127.0.0.1:5432->5432/tcp
+jammy-local-pg-standby-1         postgres:17.12-trixie                                                   "/usr/local/bin/stan…"   pg-standby         2 minutes ago        Up 2 minutes (healthy)   127.0.0.1:5433->5432/tcp
+jammy-local-plantsim-1           ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-0078dd3           "/plantsim"              plantsim           About a minute ago   Up About a minute        127.0.0.1:18090->8080/tcp, 127.0.0.1:19099->9090/tcp
+jammy-local-portal-publisher-1   ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-0078dd3   "/portal-publisher"      portal-publisher   About a minute ago   Up About a minute        127.0.0.1:19098->9090/tcp
+jammy-local-processor-1          ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-0078dd3       "/processor"             processor          About a minute ago   Up About a minute        127.0.0.1:19096->9090/tcp
+jammy-local-seaweedfs-1          chrislusf/seaweedfs:4.54                                                "/entrypoint.sh mini…"   seaweedfs          2 minutes ago        Up 2 minutes             127.0.0.1:8333->8333/tcp
+
+$ docker compose --project-directory deploy/compose --profile split logs dispatcher-1 dispatcher-2
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:36.139459055Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:37.530681958Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:40.138984793Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:41.151542585Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:42.191378502Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:43.198362628Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:44.223782336Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:45.233609587Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:46.239361587Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:47.249338588Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:48.259653463Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:49.319143047Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:50.325175131Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:51.358522006Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:52.41691734Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:53.446527841Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:54.449422341Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:55.469226092Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:56.476417301Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:57.488687134Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:58.66542376Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:13:59.797680302Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:00.806044011Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:01.828190803Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:02.84642847Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:03.937010346Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:04.945387138Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:05.955309388Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:06.972010291Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:07.979977917Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:09.067566001Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:10.216773959Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:11.372653043Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:12.404069335Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:13.445256253Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:14.458009253Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:15.511351504Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:16.536833004Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:17.559626421Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:18.609052005Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:19.625893297Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:20.636817006Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:21.78127534Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:22.784286882Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:23.794014424Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:24.823097466Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:25.822391092Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:26.848565301Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:27.851338885Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:28.857308968Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:29.86318751Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:30.870004344Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:31.928668511Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:32.931341262Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:34.079549804Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:35.958664597Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:37.633146541Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:38.665924584Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:40.738360043Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:42.095701127Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:43.163283586Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:44.191265711Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:45.269148587Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:46.290755212Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:47.344557671Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:48.496946047Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:49.655097172Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:50.730014256Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:51.737870673Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:52.925263007Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:54.030023924Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:56.24168855Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:57.256426843Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:58.28547451Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:14:59.376411802Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:00.438189261Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:01.613884178Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:02.663683887Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:03.767306179Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:06.043905388Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:08.055091208Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:10.116987334Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:11.16253571Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-2-1  | {"ts":"2026-12-05T01:15:13.339300586Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-2","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:37.374857916Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:39.125639126Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:40.62605446Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:41.563405377Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:42.581539961Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:43.609694919Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:44.681531753Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:45.685560754Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:46.698204546Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:47.701037421Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:48.725423089Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:49.758902006Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:50.767539714Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:51.795602632Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:52.799853215Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:53.809637091Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:54.877749425Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:55.8804253Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:56.903704801Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:57.922342176Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:13:59.138754468Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:00.172644469Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:01.176366969Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:02.216742803Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:03.23403372Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:04.288628804Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:05.297171346Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:06.327057805Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:07.359645Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:08.414576209Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:09.491673792Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:10.921047335Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:11.826384835Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:12.841935086Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:13.860711253Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:14.899594587Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:15.917271171Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:16.928905004Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:17.980504921Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:19.00673263Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:20.004918297Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:21.034378381Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:22.06631209Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:23.096589591Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:24.112278591Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:25.115308425Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:26.132920342Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:27.179044843Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:28.18326376Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:29.215152302Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:30.219935594Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:31.236257594Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:32.285991012Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:33.289385054Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:35.507099263Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:36.638491472Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:39.886564918Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:40.982778335Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:42.969389044Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:44.054218878Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:45.176521337Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:46.244369212Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:47.282210504Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:48.330358338Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:49.430109297Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:50.618640964Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:51.628810132Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:52.675065132Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:53.865963174Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:55.089444925Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:57.182619259Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:58.192758843Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:14:59.217912968Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:00.395710469Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:02.550426553Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:03.642110012Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:04.885528846Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:07.033452Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:09.070766167Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+dispatcher-1-1  | {"ts":"2026-12-05T01:15:12.256207752Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"dispatcher-1","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
