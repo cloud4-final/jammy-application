@@ -4,6 +4,16 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_all:
+        description: Build every non-legacy service image, not only the changed ones
+        type: boolean
+        default: false
+      include_legacy:
+        description: Also build the legacy ingest-py, processor-py, archiver-py and evt-relay images
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -26,10 +36,14 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       paths: ${{ steps.filter.outputs.changes }}
-      services: ${{ steps.services.outputs.services }}
+      # Services whose images this run builds and scans (not every discovered service).
+      services: ${{ steps.plan.outputs.build }}
+      retag: ${{ steps.plan.outputs.retag }}
+      release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # The image plan diffs against older main commits.
           persist-credentials: false
       - name: Discover service Dockerfiles
         id: services
@@ -109,10 +123,104 @@ jobs:
             delivery-scripts:
               - 'deploy/compose/aws/**'
               - 'scripts/**'
+      - name: Plan image builds
+        id: plan
+        env:
+          SERVICES: ${{ steps.services.outputs.services }}
+          CHANGES: ${{ steps.filter.outputs.changes }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+          BUILD_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.build_all }}
+          INCLUDE_LEGACY: ${{ github.event_name == 'workflow_dispatch' && inputs.include_legacy }}
+          IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+        run: |
+          legacy='["ingest-py","processor-py","archiver-py","evt-relay"]'
+          # Same paths as the shared filter above: a change here rebuilds every non-legacy image.
+          shared_paths=(
+            libs contracts Makefile 'buf*.yaml' 'go.*' pyproject.toml uv.lock
+            scripts/image-tag.sh scripts/tests/test_image_tag.sh docs/backend/VERSIONS.md
+            .dockerignore .github/workflows/backend.yml
+          )
+          release=false
+          if [[ $REPOSITORY == cloud4-final/jammy-application && $REF == refs/heads/main &&
+                ( $EVENT_NAME == push || $EVENT_NAME == workflow_dispatch ) ]]; then
+            release=true
+          fi
+
+          # Prints "<tag> <commit>" for the newest first-parent ancestor of HEAD
+          # whose VERSION-SHA7 image tag exists in GHCR, or nothing.
+          find_source() {
+            local service=$1 tags commit tag
+            if ! tags=$(skopeo list-tags "docker://$IMAGE_PREFIX/$service" | jq -r '.Tags[]'); then
+              echo "::warning::Cannot list the tags of $IMAGE_PREFIX/$service" >&2
+              return 0
+            fi
+            while IFS= read -r commit; do
+              tag=$(grep -E "^[0-9]+\.[0-9]+\.[0-9]+-${commit:0:7}$" <<< "$tags" | head -n 1 || true)
+              if [[ -n $tag ]]; then
+                printf '%s %s\n' "$tag" "$commit"
+                return 0
+              fi
+            done < <(git rev-list --first-parent --max-count=100 HEAD^ 2>/dev/null || true)
+          }
+
+          build='[]'
+          retag='[]'
+          while IFS=$'\t' read -r service dockerfile; do
+            is_legacy=$(jq -r --arg s "$service" 'index($s) != null' <<< "$legacy")
+            if [[ $is_legacy == true ]]; then
+              if [[ ${INCLUDE_LEGACY:-false} == true ]]; then
+                action=build
+              elif [[ $release == true ]]; then
+                action=retag
+              else
+                action=skip
+              fi
+            elif [[ ${BUILD_ALL:-false} == true ]]; then
+              action=build
+            elif [[ $release == true ]]; then
+              action=retag
+            elif jq -e --arg s "$service" 'index("shared") != null or index($s) != null' \
+                <<< "${CHANGES:-[]}" >/dev/null; then
+              action=build
+            else
+              action=skip
+            fi
+
+            source=
+            if [[ $action == retag ]]; then
+              source=$(find_source "$service")
+              if [[ -z $source ]]; then
+                if [[ $is_legacy == true ]]; then
+                  echo "::error::No earlier image of legacy service $service. Run this workflow on main with include_legacy=true." >&2
+                  exit 1
+                fi
+                action=build
+              elif [[ $is_legacy == false ]] &&
+                  ! git diff --quiet "${source#* }" HEAD -- "$(dirname "$dockerfile")" "${shared_paths[@]}"; then
+                action=build
+              fi
+            fi
+
+            case $action in
+              build)
+                build=$(jq -c --arg service "$service" --arg dockerfile "$dockerfile" \
+                  '. + [{service: $service, dockerfile: $dockerfile}]' <<< "$build")
+                ;;
+              retag)
+                retag=$(jq -c --arg service "$service" --arg source "${source%% *}" \
+                  '. + [{service: $service, source: $source}]' <<< "$retag")
+                ;;
+            esac
+          done < <(jq -r '.[] | [.service, .dockerfile] | @tsv' <<< "$SERVICES")
+
+          printf 'release=%s\nbuild=%s\nretag=%s\n' "$release" "$build" "$retag" >> "$GITHUB_OUTPUT"
+          printf 'release: %s\nbuild: %s\nretag: %s\n' "$release" "$build" "$retag"
 
   contracts:
     name: Check contracts, workflows, and image tags
-    if: needs.changes.outputs.backend == 'true'
+    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
     needs: changes
     runs-on: ubuntu-24.04
     steps:
@@ -140,7 +248,8 @@ jobs:
 
   py:
     name: Python / ${{ matrix.scope || matrix.package }}
-    needs: [changes, contracts]
+    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    needs: changes
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -156,7 +265,7 @@ jobs:
       PACKAGE: ${{ matrix.package }}
       PACKAGE_DIR: ${{ matrix.dir }}
       SCOPE: ${{ matrix.scope || matrix.package }}
-      SHOULD_TEST: ${{ github.event_name == 'push' ||
+      SHOULD_TEST: ${{ github.event_name != 'pull_request' ||
         contains(fromJSON(needs.changes.outputs.paths), 'shared') ||
         contains(fromJSON(needs.changes.outputs.paths), matrix.scope || matrix.package) }}
     steps:
@@ -202,7 +311,8 @@ jobs:
 
   go:
     name: Lint and test Go
-    needs: py
+    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -211,6 +321,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
+          # A cache key of its own: the go.sum-only key is saved by contracts or helm
+          # without the golangci-lint build and the -race build cache.
+          cache-dependency-path: |
+            go.sum
+            .github/workflows/backend.yml
       - name: Check Go packages
         id: check
         run: |
@@ -230,7 +345,8 @@ jobs:
 
   helm:
     name: Test Helm chart
-    needs: go
+    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    needs: changes
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -285,8 +401,10 @@ jobs:
 
   images:
     name: Build and scan / ${{ matrix.service }}
-    if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.services != '[]'
-    needs: [changes, helm]
+    if: ${{ !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.services != '[]' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [changes, contracts, py, go, helm]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -295,11 +413,10 @@ jobs:
     env:
       SERVICE: ${{ matrix.service }}
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}
-      SELECTED: ${{ github.event_name == 'push' ||
-        contains(fromJSON(needs.changes.outputs.paths), 'shared') ||
-        contains(fromJSON(needs.changes.outputs.paths), matrix.service) }}
-      RELEASE_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        github.repository == 'cloud4-final/jammy-application' }}
+      # Python images run RUN steps in their arm64 stage and need QEMU. Go images
+      # cross-compile on the build platform and copy the binary into distroless.
+      PYTHON_IMAGE: ${{ contains(fromJSON('["operator-dashboard","ingest-py","processor-py","archiver-py"]'), matrix.service) }}
+      RELEASE_BUILD: ${{ needs.changes.outputs.release == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -307,7 +424,6 @@ jobs:
           persist-credentials: false
       - name: Check service Dockerfile presence
         id: check
-        if: env.SELECTED == 'true'
         run: |
           if [[ -f "${{ matrix.dockerfile }}" ]]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -323,7 +439,7 @@ jobs:
           printf 'primary=%s\n' "${tags%%$'\n'*}" >> "$GITHUB_OUTPUT"
           printf 'SOURCE_DATE_EPOCH=%s\n' "$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        if: steps.check.outputs.run == 'true'
+        if: steps.check.outputs.run == 'true' && env.PYTHON_IMAGE == 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.check.outputs.run == 'true'
       - name: Build both platforms locally
@@ -339,8 +455,10 @@ jobs:
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
             IMAGE_VERSION=${{ steps.input.outputs.primary }}
             IMAGE_REVISION=${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,scope=${{ matrix.service }},mode=max
+          # Exporting the Go build stage (golang base layers) to the GHA cache took
+          # about 5 minutes per Go image; a cold Go build takes under a minute.
+          cache-from: ${{ env.PYTHON_IMAGE == 'true' && format('type=gha,scope={0}', matrix.service) || '' }}
+          cache-to: ${{ env.PYTHON_IMAGE == 'true' && format('type=gha,scope={0},mode=max', matrix.service) || '' }}
           provenance: ${{ env.RELEASE_BUILD == 'true' && 'mode=min' || 'false' }}
           labels: |
             org.opencontainers.image.source=https://github.com/cloud4-final/jammy-application
@@ -475,9 +593,7 @@ jobs:
 
   publish:
     name: Publish and sign / ${{ matrix.service }}
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      github.repository == 'cloud4-final/jammy-application' &&
-      needs.changes.outputs.services != '[]'
+    if: needs.changes.outputs.release == 'true' && needs.changes.outputs.services != '[]'
     needs: [changes, images]
     runs-on: ubuntu-24.04
     permissions:
@@ -526,3 +642,47 @@ jobs:
           if [[ -n $release ]]; then
             docker buildx imagetools create --tag "$IMAGE:$release" "$IMAGE@$digest"
           fi
+
+  retag:
+    name: Retag unchanged images
+    if: ${{ !cancelled() && needs.changes.result == 'success' &&
+      needs.changes.outputs.release == 'true' && needs.changes.outputs.retag != '[]' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [changes, contracts, py, go, helm, images, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # Add this commit's tags to existing GHCR images.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/login-action@371161bbe7024a29a25c5e19bfcbc0804fe9ad2c # v4.5.2
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point this commit's tags at the earlier main images
+        env:
+          RETAG: ${{ needs.changes.outputs.retag }}
+          IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+        run: |
+          tag_text=$(scripts/image-tag.sh)
+          mapfile -t tags <<< "$tag_text"
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
+          }
+          while IFS=$'\t' read -r service source; do
+            image="$IMAGE_PREFIX/$service"
+            want=$(digest_of "$image:$source")
+            for tag in "${tags[@]}"; do
+              docker buildx imagetools create --tag "$image:$tag" "$image@$want"
+              got=$(digest_of "$image:$tag")
+              if [[ $got != "$want" ]]; then
+                echo "::error::$image:$tag is $got, expected $want from $source" >&2
+                exit 1
+              fi
+              printf '%s:%s -> %s (%s)\n' "$image" "$tag" "$source" "$want"
+            done
+          done < <(jq -r '.[] | [.service, .source] | @tsv' <<< "$RETAG")
