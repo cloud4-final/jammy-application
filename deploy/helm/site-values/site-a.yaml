@@ -62,9 +62,15 @@ dispatcher:
 ingest:
   impl: go
   jetstream:
+    replicas: 3
     maxAge: 6h
+    maxBytes: 5GiB
+    quarantine:
+      replicas: 3
+      maxAge: 168h
+      maxBytes: 1GiB
   env:
-    JS_MAX_BYTES: 5GiB
+    NATS_DONT_RANDOMIZE: "true"
   instances:
     - name: a1
       stream: raw-a1
