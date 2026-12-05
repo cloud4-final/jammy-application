@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ha-dr-dummy
+description: Rehearsal release for ops/rollback/site-a-app.sh
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
