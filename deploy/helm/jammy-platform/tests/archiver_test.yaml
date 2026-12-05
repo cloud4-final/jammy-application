@@ -178,6 +178,19 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content: {name: GOMEMLIMIT, value: 900MiB}
+  - it: archiver_instances_set_gomemlimit
+    set:
+      archiver.instances:
+        - name: a1
+          stream: raw-a1
+        - name: a2
+          stream: raw-a2
+    templates:
+      - deployment-archiver.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: GOMEMLIMIT, value: 900MiB}
   - it: archive_store_aws_renders_aws_s3_settings_for_archiver_instances
     set:
       global.archive.store: aws
@@ -291,16 +304,3 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "global/archive/store"
-  - it: archiver_instances_set_gomemlimit
-    set:
-      archiver.instances:
-        - name: a1
-          stream: raw-a1
-        - name: a2
-          stream: raw-a2
-    templates:
-      - deployment-archiver.yaml
-    asserts:
-      - contains:
-          path: spec.template.spec.containers[0].env
-          content: {name: GOMEMLIMIT, value: 900MiB}
