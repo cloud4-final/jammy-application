@@ -17,6 +17,8 @@ import (
 // Connect enables indefinite background reconnect, including after initial
 // connection failure. Readiness checks should verify the required streams.
 // NATS_DONT_RANDOMIZE=true keeps the NATS_URL server order instead of shuffling it.
+// Reconnect waits 250 ms plus up to 250 ms jitter per server, so a JetStream
+// server stop costs well under a second and clients do not reconnect in lockstep.
 func Connect() (*nats.Conn, error) {
 	endpoint, err := config.Lookup("NATS_URL", "")
 	if err != nil {
@@ -39,8 +41,8 @@ func Connect() (*nats.Conn, error) {
 	opts := []nats.Option{
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
-		nats.ReconnectWait(time.Second),
-		nats.ReconnectJitter(0, 0),
+		nats.ReconnectWait(250*time.Millisecond),
+		nats.ReconnectJitter(250*time.Millisecond, 250*time.Millisecond),
 	}
 	if dontRandomize {
 		opts = append(opts, nats.DontRandomize())
