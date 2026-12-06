@@ -68,6 +68,12 @@ services:
     volumes:
       - pg-b-data:/var/lib/postgresql/data
       - ./pg-standby.sh:/drill/pg-standby.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U jammy -d jammy"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
     depends_on:
       pg-a:
         condition: service_healthy
@@ -165,7 +171,7 @@ services:
       - ${RUN:-/tmp/jammy-drill}/hmac-keys.json:/run/hmac/keys.json:ro
     depends_on:
       pg-b:
-        condition: service_started
+        condition: service_healthy
 
   dispatcher-a:
     <<: *app

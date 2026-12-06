@@ -390,13 +390,24 @@ if json.load(open(sys.argv[1], encoding="utf-8")).get("epoch") != 1:
 PY
   compose up -d --wait api-a dispatcher-a plantsim-a ingest-a1 ingest-a2 api-b plantsim-b
   wait_for_fence_a
-  local probe_id post_a post_b get_b
+  local probe_id post_a post_b get_b ready deadline
   probe_id="drill-$RUN_ID-up-probe"
   post_a=$(run_client post --endpoint "$A_API" --id "$probe_id")
   post_b=$(run_client post --endpoint "$B_API" --id "drill-$RUN_ID-up-b-probe")
-  get_b=$(run_client get --endpoint "$B_API" --id "$probe_id")
   verify_status "${post_a%% *}" 202 "A probe POST"
   verify_status "${post_b%% *}" 503 "B standby POST"
+
+  deadline=$((SECONDS + 60))
+  while ((SECONDS < deadline)); do
+    ready=$(compose exec -T pg-b psql -U jammy -d jammy -XAtc \
+      "SELECT pg_is_in_recovery() AND EXISTS(SELECT 1 FROM jammy.instructions WHERE instruction_id='$probe_id')" \
+      2>/dev/null || true)
+    [[ "$ready" == t ]] && break
+    sleep 1
+  done
+  [[ "$ready" == t ]] || { fail 4 "pg-b did not enter recovery and show the A probe within 60s"; return 4; }
+
+  get_b=$(run_client get --endpoint "$B_API" --id "$probe_id")
   verify_status "$get_b" 200 "B replicated GET"
 
   printf 'missing\n' > "$RUN/s3-mode"
