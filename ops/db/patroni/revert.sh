@@ -30,6 +30,24 @@ if [ -n "$ctl" ]; then
   leader=$(printf '%s' "$json" | leader_of)
   [ -n "$leader" ] || die "no Patroni leader; manual decision needed (rollback-failure rule)" 4
   if [ "$leader" != db_main ]; then
+    db_main_role=$(printf '%s' "$json" | member_field db_main Role)
+    if [ "$db_main_role" != "Sync Standby" ]; then
+      pctl "$ctl" "edit-config --force -s synchronous_mode=false" \
+        || die "cannot disable synchronous_mode before switchover to db_main" 4
+      log "SYNC_MODE_OFF_FOR_SWITCHOVER"
+      sync_mode_off=false
+      for _ in $(seq 1 30); do
+        conf=$(pctl "$ctl" "show-config") \
+          || die "cannot read Patroni configuration while waiting for synchronous_mode=false" 4
+        if printf '%s\n' "$conf" | grep -Eq '^[[:space:]]*synchronous_mode:[[:space:]]*false[[:space:]]*$'; then
+          sync_mode_off=true
+          break
+        fi
+        sleep 1
+      done
+      [ "$sync_mode_off" = true ] \
+        || die "timed out after 30 seconds waiting for synchronous_mode=false before switchover to db_main" 4
+    fi
     log "switchover $leader -> db_main"
     pctl "$ctl" "switchover --candidate db_main --force" || die "switchover to db_main failed" 4
     for _ in $(seq 1 60); do

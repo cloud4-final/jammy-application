@@ -531,5 +531,159 @@ class IsolatedClusterCleanupGuardTest(unittest.TestCase):
         self.assertEqual(trace, "")
 
 
+class PatroniRevertSyncModeTest(unittest.TestCase):
+    @staticmethod
+    def write_executable(path, contents):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(contents)
+        os.chmod(path, 0o755)
+
+    @staticmethod
+    def cluster_rows(db_main_role):
+        db_a1_role = "Replica" if db_main_role == "Sync Standby" else "Sync Standby"
+        return [
+            {
+                "Member": "db_a1",
+                "Role": db_a1_role,
+                "State": "streaming",
+                "TL": 3,
+            },
+            {
+                "Member": "db_a2",
+                "Role": "Leader",
+                "State": "running",
+                "TL": 3,
+            },
+            {
+                "Member": "db_main",
+                "Role": db_main_role,
+                "State": "streaming",
+                "TL": 3,
+            },
+        ]
+
+    def run_revert(self, db_main_role, edit_config_fails=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            os.makedirs(bin_dir)
+            initial_json = os.path.join(tmp, "initial.json")
+            after_json = os.path.join(tmp, "after.json")
+            trace = os.path.join(tmp, "patronictl.trace")
+            with open(initial_json, "w", encoding="utf-8") as f:
+                json.dump(self.cluster_rows(db_main_role), f)
+            with open(after_json, "w", encoding="utf-8") as f:
+                json.dump(
+                    [
+                        {
+                            "Member": "db_a1",
+                            "Role": "Sync Standby",
+                            "State": "streaming",
+                            "TL": 3,
+                        },
+                        {
+                            "Member": "db_a2",
+                            "Role": "Replica",
+                            "State": "streaming",
+                            "TL": 3,
+                        },
+                        {
+                            "Member": "db_main",
+                            "Role": "Leader",
+                            "State": "running",
+                            "TL": 3,
+                        },
+                    ],
+                    f,
+                )
+            self.write_executable(
+                os.path.join(bin_dir, "patronictl"),
+                "#!/bin/sh\n"
+                'case "$1" in\n'
+                '  list) printf "list\\n" >> "$TRACE"; '
+                'if grep -qx switchover "$TRACE"; then cat "$AFTER_JSON"; '
+                'else cat "$INITIAL_JSON"; fi ;;\n'
+                '  edit-config) printf "edit-config\\n" >> "$TRACE"; '
+                '[ "$2" = "--force" ] && [ "$3" = "-s" ] && '
+                '[ "$4" = "synchronous_mode=false" ] || exit 92; '
+                '[ "$EDIT_CONFIG_FAILS" = 0 ] || exit 1 ;;\n'
+                '  show-config) printf "show-config\\n" >> "$TRACE"; '
+                'printf "synchronous_mode: false\\n" ;;\n'
+                '  switchover) printf "switchover\\n" >> "$TRACE"; '
+                '[ "$2" = "--candidate" ] && [ "$3" = "db_main" ] && '
+                '[ "$4" = "--force" ] || exit 93 ;;\n'
+                '  *) printf "unexpected patronictl call: %s\\n" "$*" >&2; exit 94 ;;\n'
+                "esac\n",
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "ssh"),
+                "#!/bin/sh\n"
+                "while [ $# -gt 0 ]; do\n"
+                '  if [ "$1" = "-o" ]; then shift 2; else host=$1; shift; break; fi\n'
+                "done\n"
+                "remote=${1:-}\n"
+                'case "$remote" in\n'
+                '  *"systemctl is-active --quiet jammy-hadr-patroni-5433.service"*) '
+                '[ "$host" = db-main ] && exit 1 || exit 0 ;;\n'
+                '  *patronictl*" list -f json"*) '
+                'exec "$PATRONICTL_STUB" list -f json ;;\n'
+                '  *patronictl*" edit-config --force -s synchronous_mode=false"*) '
+                'exec "$PATRONICTL_STUB" edit-config --force -s synchronous_mode=false ;;\n'
+                '  *patronictl*" show-config"*) exec "$PATRONICTL_STUB" show-config ;;\n'
+                '  *patronictl*" switchover --candidate db_main --force"*) '
+                'exec "$PATRONICTL_STUB" switchover --candidate db_main --force ;;\n'
+                '  *"show synchronous_standby_names"*) printf "ANY 1 (db_a1, db_a2)\\n" ;;\n'
+                "  *pg_stat_replication*) "
+                'printf "db_a1:streaming:quorum,db_a2:streaming:quorum,db_b2:streaming:async\\n" ;;\n'
+                '  *"sudo bash -s -- "*) printf "NODE_OK\\n" ;;\n'
+                '  *) printf "unexpected ssh command host=%s remote=%s\\n" "$host" "$remote" >&2; exit 91 ;;\n'
+                "esac\n",
+            )
+            env = dict(os.environ)
+            env.update(
+                {
+                    "PATH": bin_dir + os.pathsep + env.get("PATH", ""),
+                    "PATRONICTL_STUB": os.path.join(bin_dir, "patronictl"),
+                    "TRACE": trace,
+                    "INITIAL_JSON": initial_json,
+                    "AFTER_JSON": after_json,
+                    "EDIT_CONFIG_FAILS": "1" if edit_config_fails else "0",
+                }
+            )
+            revert_script = os.path.join(HERE, "revert.sh")
+            result = subprocess.run(
+                ["/bin/bash", revert_script, "--port", "5433"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if os.path.exists(trace):
+                with open(trace, encoding="utf-8") as f:
+                    trace_text = f.read()
+            else:
+                trace_text = ""
+            return result, trace_text.splitlines()
+
+    def test_sync_standby_db_main_skips_edit_config_before_switchover(self):
+        result, calls = self.run_revert("Sync Standby")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("switchover", calls)
+        self.assertNotIn("edit-config", calls)
+        self.assertNotIn("show-config", calls)
+
+    def test_replica_db_main_disables_sync_mode_before_switchover(self):
+        result, calls = self.run_revert("Replica")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("edit-config", calls)
+        self.assertLess(calls.index("edit-config"), calls.index("switchover"))
+        self.assertLess(calls.index("show-config"), calls.index("switchover"))
+
+    def test_edit_config_failure_exits_four_without_switchover(self):
+        result, calls = self.run_revert("Replica", edit_config_fails=True)
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn("edit-config", calls)
+        self.assertNotIn("switchover", calls)
+
+
 if __name__ == "__main__":
     unittest.main()
