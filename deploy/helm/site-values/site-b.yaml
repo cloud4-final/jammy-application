@@ -28,6 +28,7 @@ instruction-api:
 operator-dashboard:
   enabled: true
   replicas: 1
+  priorityClassName: jammy-data
   nodeSelector:
     jammy.io/role: app
   tolerations: []
@@ -40,7 +41,10 @@ dispatcher:
   tolerations: []
   env:
     ALLOCATION_MODE: ranking
+    # Real AWS: keep DYNAMODB_ENDPOINT empty. The drill overrides it.
+    AWS_REGION: ap-northeast-2
     DB_POOL_MAX: "4"
+    DYNAMODB_ENDPOINT: ""
     LEASE_AUTO_ACQUIRE: "false"
     LEASE_HOLDER: B
     LEASE_MODE: dynamodb
@@ -50,6 +54,7 @@ dispatcher:
 plantsim:
   enabled: true
   replicas: 1
+  priorityClassName: jammy-data
   nodeSelector:
     jammy.io/role: app
   tolerations: []
@@ -62,6 +67,7 @@ archiver:
   enabled: false
 portal-publisher:
   enabled: false
+  priorityClassName: jammy-data
 evt-relay:
   enabled: false
 migrate:

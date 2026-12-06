@@ -133,6 +133,7 @@
         "enabled": {"type": "boolean"},
         "replicas": {"type": "integer", "minimum": 0},
         "spread": {"type": "boolean"},
+        "priorityClassName": {"type": "string", "enum": ["", "jammy-control", "jammy-data"]},
         "resources": {"type": "object"},
         "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
         "tolerations": {"type": "array", "items": {"type": "object"}},

@@ -1,0 +1,55 @@
+suite: site-b disaster recovery
+templates:
+  - deployment-app.yaml
+  - deployment-ingest.yaml
+  - deployment-archiver.yaml
+tests:
+  - it: site-b standby sets priority on dashboard and plantsim and lease env on dispatcher
+    template: deployment-app.yaml
+    values: [../../site-values/site-b.yaml]
+    set: {global.image.tag: 0.1.0-1234567}
+    asserts:
+      - equal: {path: spec.template.spec.priorityClassName, value: jammy-data}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: operator-dashboard}
+      - equal: {path: spec.template.spec.priorityClassName, value: jammy-data}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: plantsim}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: AWS_REGION, value: ap-northeast-2}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: dispatcher}
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: DYNAMODB_ENDPOINT, value: ""}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: dispatcher}
+  - it: site-b active replicas equal site A
+    template: deployment-app.yaml
+    values: [../../site-values/site-b.yaml, ../../site-values/site-b-active.yaml]
+    set: {global.image.tag: 0.1.0-1234567}
+    asserts:
+      - hasDocuments: {count: 6}
+      - equal: {path: spec.replicas, value: 2}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: instruction-api}
+      - equal: {path: spec.replicas, value: 2}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: operator-dashboard}
+      - equal: {path: spec.replicas, value: 1}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: dispatcher}
+      - equal: {path: spec.replicas, value: 2}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: plantsim}
+      - equal: {path: spec.replicas, value: 2}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: portal-publisher}
+      - equal: {path: spec.replicas, value: 4}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: processor}
+      - equal: {path: spec.template.spec.priorityClassName, value: jammy-data}
+        documentSelector: {path: 'metadata.labels["app.kubernetes.io/component"]', value: portal-publisher}
+  - it: every site-b active workload has a jammy PriorityClass
+    values: [../../site-values/site-b.yaml, ../../site-values/site-b-active.yaml]
+    set: {global.image.tag: 0.1.0-1234567}
+    asserts:
+      - matchRegex: {path: spec.template.spec.priorityClassName, pattern: "^jammy-(control|data)$"}
+  - it: site-b active ingest and archiver run one pod per instance
+    templates: [deployment-ingest.yaml, deployment-archiver.yaml]
+    values: [../../site-values/site-b.yaml, ../../site-values/site-b-active.yaml]
+    set: {global.image.tag: 0.1.0-1234567}
+    asserts:
+      - hasDocuments: {count: 2}
+      - equal: {path: spec.replicas, value: 1}
