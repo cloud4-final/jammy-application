@@ -180,3 +180,15 @@ migrate:
   nodeSelector: {}
   tolerations: []
   env: {}
+
+portalWeb:
+  enabled: false
+  image: ""
+  imagePullPolicy: IfNotPresent
+  nodeSelector: {}
+  secretName: jammy-platform-portal-web
+  reports:
+    bucket: jammy-reports
+    prefix: ""
+  service:
+    type: ClusterIP

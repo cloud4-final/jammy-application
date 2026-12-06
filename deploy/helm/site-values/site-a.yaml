@@ -42,6 +42,7 @@ operator-dashboard:
   enabled: true
   replicas: 2
   spread: true
+  service: {type: NodePort, nodePort: 30081}
   nodeSelector:
     role: ingest
   tolerations: []

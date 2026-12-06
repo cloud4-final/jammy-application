@@ -1,0 +1,89 @@
+# Tenant portal
+
+The portal reads the Site A publisher's minute aggregates from Garage
+`jammy-meter` at `${S3_PREFIX}portal/<tenant>/latest.json` or
+`${S3_PREFIX}portal/<tenant>/1m/<YYYYMMDDHHMM>.json`. The `minute` query
+parameter selects a UTC minute. Basic authentication selects the tenant from
+the account mapping. The portal also checks the tenant ID inside the object.
+
+## Site A deployment
+
+From the repository root, set `SITE_A_S3_ENDPOINT` and `SITE_A_S3_PREFIX`
+to the live `S3_ENDPOINT` and `S3_PREFIX` of
+`jammy-platform-portal-publisher` in namespace `jammy`. Render the portal
+Deployment and Service with the Site A overlay.
+
+```sh
+helm template jammy-platform deploy/helm/jammy-platform --namespace jammy \
+  -f deploy/helm/jammy-platform/tests/site-values.yaml \
+  -f deploy/helm/site-values/site-a.yaml \
+  -f deploy/helm/site-values/site-a-portal.yaml \
+  --set-string global.s3.endpoint="${SITE_A_S3_ENDPOINT:?}" \
+  --set-string global.s3.prefix="${SITE_A_S3_PREFIX:?}" \
+  --set-string portalWeb.image=localhost/jammy-portal-web:t14 \
+  --show-only templates/portal-web.yaml > portal-rendered.yaml
+```
+
+Use the Site A context to run a server-side dry run on
+`portal-rendered.yaml` before applying it. For the live trial, the
+`linux/amd64` Go binary was built locally, packaged in a scratch image as
+UID 65532, and imported into the container runtime on `app-main`.
+`apps/portal-web/Dockerfile` provides the repository build. The live
+trial image OCI index digest is
+`sha256:dbb585d3115e9630ea00de6eebfa4512aebb85fe61b7744916642ffcbaa5af03`.
+The overlay selects `app-main` and uses `IfNotPresent`. For a new build,
+import a new tag on that node and render with that tag.
+
+The Deployment uses Secret `jammy/jammy-platform-portal-web`.
+
+| Key | Source |
+| --- | --- |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Garage key `task14-portal-reader` with read access to `jammy-meter` and `jammy-reports` |
+| `PORTAL_USERS` | JSON mapping a Basic auth username to `tenant_id` and `password`. The deployed `tenant-test` account maps to tenant `tenant-test`. |
+
+## Tailnet access
+
+On a tailnet client with SSH access to `jammy-main`, open both forwards.
+
+```sh
+ssh -NT -p 22 -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:18081:127.0.0.1:18081 \
+  -L 127.0.0.1:18082:127.0.0.1:18082 jammy-main
+```
+
+If you already have the older SSH tunnel open, close it before running this
+command so the local ports are available. Both pages now open with a sign-in
+form.
+
+Use [the tenant portal](http://127.0.0.1:18082/) with `tenant-test` from
+the portal Secret. Use [the operator dashboard](http://127.0.0.1:18081/)
+with `operator` from `jammy/jammy-platform-secrets` key `DASHBOARD_USERS`.
+Each application has its own 30-minute session.
+
+On `jammy-main`, the `jammy-t14-ssh-login.service` user unit runs the
+[SSH sign-in proxy](../ssh-login) on loopback under `yang`. It maps ports
+`18081` and `18082` to the existing dashboard and portal NodePorts
+`30081` and `30082`, using the existing Basic authentication upstream. The user manager has linger
+enabled so it runs after SSH sessions close.
+
+## Optional B1 publication
+
+B1 matches sealed meter data with same-period JetStream control history.
+Its database results feed monthly reports in the team design. The Site A
+trial writes to PostgreSQL and `jammy-reports` is empty. The overlay leaves
+the reports prefix empty while MWGL-25 and the publisher contract are pending.
+
+The portal can consume the following proposed envelope from
+`jammy-reports/<prefix>/<tenant>/latest.json` once a publisher is agreed.
+
+```json
+{
+  "tenant_id": "tenant-test",
+  "report": {}
+}
+```
+
+The portal checks that `tenant_id` matches the authenticated tenant and
+returns the non-null `report` value from `/reports/latest`. The object has a
+1 MiB size limit. The example shows the envelope only. The report fields and
+publication rules still need agreement with the B1 team.
