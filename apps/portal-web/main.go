@@ -179,7 +179,7 @@ func run() error {
 			}
 			return nil, err
 		}
-		defer obj.Body.Close()
+		defer func() { _ = obj.Body.Close() }()
 		const maxBytes = 1 << 20
 		data, err := io.ReadAll(io.LimitReader(obj.Body, maxBytes+1))
 		if len(data) > maxBytes {

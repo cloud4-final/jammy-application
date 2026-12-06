@@ -102,7 +102,7 @@ func TestUpstreamRedirectIsNotAValidLogin(t *testing.T) {
 			http.Redirect(w, r, "/public", http.StatusFound)
 			return
 		}
-		io.WriteString(w, "public")
+		_, _ = io.WriteString(w, "public")
 	}))
 	defer upstream.Close()
 	target, _ := url.Parse(upstream.URL)

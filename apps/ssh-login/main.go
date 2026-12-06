@@ -82,7 +82,7 @@ func newLogin(title, cookie string, target *url.URL) *login {
 			r.Header.Del("WWW-Authenticate")
 			r.Header.Set("Cache-Control", "private, no-store")
 			if r.StatusCode == http.StatusUnauthorized && r.Request.Method == http.MethodGet && r.Request.URL.Path == "/" {
-				r.Body.Close()
+				_ = r.Body.Close()
 				r.Body = http.NoBody
 				r.ContentLength = 0
 				r.Header.Set("Content-Length", "0")
@@ -180,7 +180,7 @@ func (a *login) signIn(w http.ResponseWriter, r *http.Request) {
 		a.form(w, http.StatusBadGateway, "서비스에 연결할 수 없습니다.")
 		return
 	}
-	result.Body.Close()
+	_ = result.Body.Close()
 	switch result.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
