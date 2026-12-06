@@ -451,8 +451,8 @@ PY
   printf 'host free (proxy for Docker disk)=%s GiB; docker system df saved to docker-system-df.txt\n' \
     "$available_gib" > "$RUN/disk-space-check.txt"
   fallback_reason=
-  if awk -v rate="$rate" 'BEGIN { exit !(rate < 40) }'; then
-    fallback_reason="achieved_MB_s=$rate below 40"
+  if awk -v rate="$rate" 'BEGIN { exit !(rate < 36) }'; then
+    fallback_reason="achieved_MB_s=$rate below 36"
   fi
   if [[ "$available_bytes" -lt "$threshold_bytes" ]]; then
     fallback_reason="${fallback_reason:+$fallback_reason; }host free (proxy for Docker disk) below 20 GB"
