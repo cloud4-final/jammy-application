@@ -1,0 +1,334 @@
+name: jammy-drill
+
+x-app: &app
+  read_only: true
+  tmpfs:
+    - /tmp
+  stop_grace_period: 30s
+
+x-env: &env
+  OTEL_EXPORTER_OTLP_ENDPOINT: ""
+  AWS_ACCESS_KEY_ID: jammy
+  AWS_SECRET_ACCESS_KEY: jammy
+  AWS_REGION: ap-northeast-2
+
+x-build: &build
+  context: ../../..
+  args:
+    TARGETOS: linux
+    TARGETARCH: arm64
+
+x-pg-command: &pg-command
+  - postgres
+  - -c
+  - wal_level=replica
+  - -c
+  - wal_log_hints=on
+  - -c
+  - wal_keep_size=1GB
+  - -c
+  - max_wal_senders=10
+  - -c
+  - listen_addresses=*
+  - -c
+  - max_connections=200
+
+services:
+  pg-a:
+    image: postgres:17.12-trixie
+    ports:
+      - 127.0.0.1:5433:5432
+    environment:
+      POSTGRES_USER: jammy
+      POSTGRES_PASSWORD: jammy
+      POSTGRES_DB: jammy
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command: *pg-command
+    volumes:
+      - pg-a-data:/var/lib/postgresql/data
+      - ./pg-init.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U jammy -d jammy]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  pg-b:
+    image: postgres:17.12-trixie
+    ports:
+      - 127.0.0.1:5434:5432
+    environment:
+      POSTGRES_USER: jammy
+      POSTGRES_PASSWORD: jammy
+      POSTGRES_DB: jammy
+      PGDATA: /var/lib/postgresql/data/pgdata
+      PGPASSWORD: jammy
+    entrypoint: [/bin/bash, /drill/pg-standby.sh]
+    command: *pg-command
+    volumes:
+      - pg-b-data:/var/lib/postgresql/data
+      - ./pg-standby.sh:/drill/pg-standby.sh:ro
+    depends_on:
+      pg-a:
+        condition: service_healthy
+
+  nats-a:
+    image: nats:2.15.3
+    command: [-c, /etc/nats/nats-a.conf]
+    ports:
+      - 127.0.0.1:14222:4222
+      - 127.0.0.1:18222:8222
+    volumes:
+      - nats-a-data:/data
+      - ./nats-a.conf:/etc/nats/nats-a.conf:ro
+
+  nats-b:
+    image: nats:2.15.3
+    command: [-c, /etc/nats/nats-b.conf]
+    ports:
+      - 127.0.0.1:14223:4222
+      - 127.0.0.1:18223:8222
+    volumes:
+      - nats-b-data:/data
+      - ./nats-b.conf:/etc/nats/nats-b.conf:ro
+
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    command: [-jar, DynamoDBLocal.jar, -sharedDb]
+    ports:
+      - 127.0.0.1:18000:8000
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.7.1
+    ports:
+      - 127.0.0.1:19324:9324
+    volumes:
+      - ../../../deploy/compose/aws/elasticmq.conf:/opt/elasticmq.conf:ro
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.54
+    command: [mini, -dir=/data]
+    ports:
+      - 127.0.0.1:18333:8333
+    volumes:
+      - seaweedfs-data:/data
+
+  migrate:
+    image: ghcr.io/cloud4-final/jammy-application/migrate:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/migrate/Dockerfile
+    command: [-path, /migrations, up]
+    environment:
+      DATABASE_URL: postgres://jammy:jammy@pg-a:5432/jammy?sslmode=disable
+    depends_on:
+      pg-a:
+        condition: service_healthy
+
+  api-a:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/instruction-api:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/instruction-api/Dockerfile
+    ports:
+      - 127.0.0.1:18080:8080
+    environment:
+      <<: *env
+      SITE_ID: jammy-a
+      WRITE_FENCE: "true"
+      DATABASE_URL: postgres://jammy:jammy@pg-a:5432/jammy?sslmode=disable&connect_timeout=3
+      HMAC_KEYS_FILE: /run/hmac/keys.json
+      LEASE_TTL_SECONDS: 15
+      LEASE_FENCE_SECONDS: 10
+    volumes:
+      - ${RUN:-/tmp/jammy-drill}/hmac-keys.json:/run/hmac/keys.json:ro
+    depends_on:
+      pg-a:
+        condition: service_healthy
+
+  api-b:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/instruction-api:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/instruction-api/Dockerfile
+    ports:
+      - 127.0.0.1:28080:8080
+    environment:
+      <<: *env
+      SITE_ID: jammy-b
+      WRITE_FENCE: "true"
+      DATABASE_URL: postgres://jammy:jammy@pg-b:5432/jammy?sslmode=disable&connect_timeout=3
+      HMAC_KEYS_FILE: /run/hmac/keys.json
+      LEASE_TTL_SECONDS: 15
+      LEASE_FENCE_SECONDS: 10
+    volumes:
+      - ${RUN:-/tmp/jammy-drill}/hmac-keys.json:/run/hmac/keys.json:ro
+    depends_on:
+      pg-b:
+        condition: service_started
+
+  dispatcher-a:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/dispatcher:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/dispatcher/Dockerfile
+    environment:
+      <<: *env
+      SITE_ID: jammy-a
+      DATABASE_URL: postgres://jammy:jammy@pg-a:5432/jammy?sslmode=disable&connect_timeout=3
+      NATS_URL: nats://nats-a:4222
+      WRITE_FENCE: "true"
+      LEASE_MODE: dynamodb
+      LEASE_TABLE: jammy-lease
+      LEASE_KEY_NAME: lease_id
+      LEASE_KEY_VALUE: db-primary
+      LEASE_HOLDER: A
+      LEASE_AUTO_ACQUIRE: "false"
+      LEASE_TTL_SECONDS: 15
+      LEASE_FENCE_SECONDS: 10
+      LEASE_RENEW_SECONDS: 5
+      DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      SQS_QUEUE_URL: http://elasticmq:9324/000000000000/jammy-instructions
+      SQS_ENDPOINT: http://elasticmq:9324
+      ALLOCATION_MODE: ranking
+      PLANT_GATEWAY_URL: http://plantsim-a:8080
+    depends_on:
+      pg-a:
+        condition: service_healthy
+      nats-a:
+        condition: service_started
+      dynamodb-local:
+        condition: service_started
+
+  dispatcher-b:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/dispatcher:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/dispatcher/Dockerfile
+    profiles: [active]
+    environment:
+      <<: *env
+      SITE_ID: jammy-b
+      DATABASE_URL: postgres://jammy:jammy@pg-b:5432/jammy?sslmode=disable&connect_timeout=3
+      NATS_URL: nats://nats-b:4222
+      WRITE_FENCE: "true"
+      LEASE_MODE: dynamodb
+      LEASE_TABLE: jammy-lease
+      LEASE_KEY_NAME: lease_id
+      LEASE_KEY_VALUE: db-primary
+      LEASE_HOLDER: B
+      LEASE_AUTO_ACQUIRE: "false"
+      LEASE_TTL_SECONDS: 15
+      LEASE_FENCE_SECONDS: 10
+      LEASE_RENEW_SECONDS: 5
+      DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      SQS_QUEUE_URL: http://elasticmq:9324/000000000000/jammy-instructions
+      SQS_ENDPOINT: http://elasticmq:9324
+      ALLOCATION_MODE: ranking
+      PLANT_GATEWAY_URL: http://plantsim-b:8080
+    depends_on:
+      pg-b:
+        condition: service_started
+      nats-b:
+        condition: service_started
+      dynamodb-local:
+        condition: service_started
+
+  plantsim-a:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/plantsim:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: tools/plantsim/Dockerfile
+
+  plantsim-b:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/plantsim:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: tools/plantsim/Dockerfile
+
+  ingest-a1:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/ingest-go:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/ingest-go/Dockerfile
+    environment:
+      <<: *env
+      SITE_ID: jammy-a
+      PIPELINE_MODE: jetstream
+      NATS_URL: nats://nats-a:4222
+      INGEST_STREAM: raw-a1
+      JS_MAX_BYTES: 1GiB
+      DATABASE_URL: postgres://jammy:jammy@pg-a:5432/jammy?sslmode=disable&connect_timeout=3
+      WEB_CONCURRENCY: 2
+    depends_on:
+      pg-a:
+        condition: service_healthy
+      nats-a:
+        condition: service_started
+
+  ingest-a2:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/ingest-go:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/ingest-go/Dockerfile
+    environment:
+      <<: *env
+      SITE_ID: jammy-a
+      PIPELINE_MODE: jetstream
+      NATS_URL: nats://nats-a:4222
+      INGEST_STREAM: raw-a2
+      JS_MAX_BYTES: 1GiB
+      DATABASE_URL: postgres://jammy:jammy@pg-a:5432/jammy?sslmode=disable&connect_timeout=3
+      WEB_CONCURRENCY: 2
+    depends_on:
+      pg-a:
+        condition: service_healthy
+      nats-a:
+        condition: service_started
+
+  operator-dashboard:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/operator-dashboard:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/operator-dashboard/Dockerfile
+    profiles: [build]
+
+  portal-publisher:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/portal-publisher:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/portal-publisher/Dockerfile
+    profiles: [build]
+
+  processor:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/processor-go:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/processor-go/Dockerfile
+    profiles: [build]
+
+  archiver:
+    <<: *app
+    image: ghcr.io/cloud4-final/jammy-application/archiver-go:${DR_IMAGE_TAG:-local}
+    build:
+      <<: *build
+      dockerfile: apps/archiver-go/Dockerfile
+    profiles: [build]
+
+volumes:
+  pg-a-data:
+  pg-b-data:
+  nats-a-data:
+  nats-b-data:
+  seaweedfs-data:
