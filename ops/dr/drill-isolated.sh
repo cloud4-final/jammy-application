@@ -856,8 +856,13 @@ if not_running:
     raise SystemExit("kube-system pods are not Running or completed Jobs: " + ", ".join(not_running))
 PY
 
-  dr_dispatcher_b 0
-  dr_standby_b
+  (
+    export KUBECONFIG_B="$RUN/kubeconfig" DR_EXTRA_VALUES="$RUN/values-k3d.yaml"
+    # shellcheck source=ops/dr/env/k3d.sh
+    source "$REPO_ROOT/ops/dr/env/k3d.sh"
+    dr_dispatcher_b 0
+    dr_standby_b
+  )
   wait_for_fake_airflow
   {
     printf 'preempted=%s\n' "$preempted"
