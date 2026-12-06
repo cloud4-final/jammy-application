@@ -118,6 +118,7 @@ services:
     build:
       <<: *build
       dockerfile: apps/migrate/Dockerfile
+    entrypoint: ["/migrate-from-env"]
     command: [-path, /migrations, up]
     environment:
       DATABASE_URL: postgres://jammy:jammy@pg-a:5432/jammy?sslmode=disable
