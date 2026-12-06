@@ -95,8 +95,69 @@ for n in db-main db-a1 db-a2; do ssh $n 'free -m | sed -n 2p; df -h /var/lib/pos
 
 ## 바뀐 운영 상태
 
-The first temporary 5433/5434 cluster was destroyed after the initial order mismatch. The second isolated cluster remains running for Steps 2–4: manual streaming is healthy, the `pg_hba` block is applied to port 5433 on all three nodes, and the writer setup completed. The 5432 replication query was read-only; no 5432 configuration or site A Kubernetes state was changed.
+The original Step 1 second attempt left its isolated 5433/5434 cluster running for Steps 2–4. After the later Step 3 failure, coordinator-authorized recovery destroyed that cluster; the post-recovery rebuild status is recorded below. The 5432 replication query was read-only; no 5432 configuration or site A Kubernetes state was changed.
 
 ## 원복 여부
 
-The first attempt was fully reverted and destroyed, with no temporary DB process or listener left on `db-a2`. The second attempt was not reverted because the approved plan requires the isolated cluster to remain available for Steps 2–4.
+The first attempt was fully reverted and destroyed. The second attempt was not reverted at the time because the approved plan required the isolated cluster to remain available for Steps 2–4; it was later torn down under the Step 3 recovery ruling.
+
+## Rebuild after Step 3 recovery
+
+- Executed by / time (UTC): yang / partial recovery attempts 2026-12-06T05:27:18Z–2026-12-06T05:38:21Z; authorized config cleanup 2026-12-06T05:44:51Z; successful rebuild 2026-12-06T05:52:48Z–2026-12-06T06:00:15Z.
+- Related commits: `8d5ba38` (expected pre-takeover Patroni validation findings), `90f288a` (Patroni convergence wait and handback artifact cleanup), `6a40f05` (Step 3 failure/recovery evidence), and `db17212` (remove only temporary cluster config after destroy and refuse stale config at build).
+
+### Rulings and partial attempts
+
+The Step 3 failures that led to this rebuild are detailed in `step-3.md`: the first install stop exposed pre-takeover etcd/port findings, corrected in `8d5ba38`; the later install/revert stops exposed the one-shot cluster convergence check and `postgresql.conf.backup` handback artifact, corrected in `90f288a`. The Step 3 failure evidence was recorded in `6a40f05`.
+
+The first partial Step 1 rebuild ran the binary/build and isolated checks. The old sampler PID `1988` stopped after its last entry, `2026-12-06T05:28:28Z 10181968`; the build reached the expected quorum/async state, archive mode was `off` on all three nodes, the db-b2 simulation receiver was `streaming|10.11.11.1`, and the read-only 5432 query matched. The coordinator's sampler ruling noted a safe `MemAvailable` reading of `10168268 kB` at `05:31:49Z` and directed me to restart a robust sampler before continuing. My direct reading at `05:32:58Z` was `10181356 kB`.
+
+The second partial attempt resumed with the snapshot and HBA apply. The snapshot contained 42 lines, but apply stopped on db-main with `STALE_BACKUP /etc/postgresql/17/hadr5433/pg_hba.conf.pre-hadr`; all three checks showed `BLOCKS=0 BACKUP=yes`. The prescribed HBA revert exited 1 with `BACKUP_WITHOUT_BLOCK`, while `destroy-5433.sh` exited 0 with `DESTROY_OK` but left PostgreSQL config directories containing the old backup and `conf.d`.
+
+The later coordinator ruling `msg_7f8d918388c7` identified the omitted `pg_hba/revert.sh --port 5433` before destroy as the cause. After confirming `pg_lsclusters` showed only `17 main 5432` on db-main, db-a1, and db-a2, I removed only `/etc/postgresql/17/hadr5433` on those three nodes and `/etc/postgresql/17/hadr5434` on db-a2. Before/after listings and the no-temp-cluster checks are in `$RAW/step-1-rebuild/recovery-hba.log`. Commit `db17212` adds a `hadr5433|hadr5434` name guard for temporary config removal after `pg_dropcluster` and makes `build-5433.sh` refuse an existing temp config directory; the §6 tests cover both guards. ShellCheck, all §6 commands, Ruff, and the full Go race suite passed after this change.
+
+The sampler gap ran from the last old PID `1988` entry at `05:28:28Z` to replacement PID `3466`'s first entry at `05:34:24Z`. The coordinator's `05:31:49Z` direct reading was the minimum known value, `10168268 kB`; the direct `05:32:58Z` reading was `10181356 kB`. PID `3466` is saved in `$RAW/step-1-rebuild/mem-sampler.pid`, uses `nohup`, SSH `ConnectTimeout=8`, logs a failed SSH read as `ERR` and continues every 30 seconds. It remains active for Step 3; its 59 recorded samples had no `ERR` entries, and its sampler-only minimum was `10181968 kB`.
+
+### Successful rebuild commands
+
+```sh
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$HOME/.cache/jammy-hadr-5433-bin/hadrwriter" ./ops/db/hadrwriter
+ssh app-main 'mkdir -p ~/hadr-task08' && scp "$HOME/.cache/jammy-hadr-5433-bin/hadrwriter" app-main:hadr-task08/
+ops/db/isolated/build-5433.sh 2>&1 | tee "$RAW/step-1-rebuild/build-final.log"
+for n in db-main db-a1 db-a2; do ssh "$n" "sudo -u postgres psql -p 5433 -XAtc 'show archive_mode'"; done
+ssh db-a2 "sudo -u postgres psql -p 5434 -XAtc 'select status, sender_host from pg_stat_wal_receiver'"
+ssh db-main "sudo -u postgres psql -p 5432 -XAtc \"select string_agg(application_name||':'||sync_state, ',' order by application_name) from pg_stat_replication\""
+ops/db/snapshot.sh --port 5433 > "$RAW/step-1-rebuild/snap-base.txt"
+ops/db/pg_hba/apply.sh --port 5433 2>&1 | tee "$RAW/step-1-rebuild/hba-apply-final.log"
+ops/db/isolated/dsn-5433.sh | ssh app-main '~/hadr-task08/hadrwriter -mode probe' | tee "$RAW/step-1-rebuild/probe-final.jsonl"
+ops/db/isolated/dsn-5433.sh | ssh app-main '~/hadr-task08/hadrwriter -mode setup' | tee "$RAW/step-1-rebuild/setup-final.log"
+for n in db-main db-a1 db-a2; do ssh "$n" 'free -m | sed -n 2p; df -h /var/lib/postgresql | tail -1; sudo du -sh /var/lib/postgresql/17/hadr543*'; done > "$RAW/step-1-rebuild/resources.txt"
+```
+
+The plan's recursive cleanup for the generated local binary directory was replaced with `unlink` of the generated binary followed by `rmdir` after verifying the upload, because the terminal runner rejected the recursive command. The build logger prefixes its expected `BUILD_OK` line with a UTC timestamp; the corrected gate compared the value after that prefix. One probe invocation initially used `ssh -n`, which correctly failed with `no DSN on stdin` before calling the writer; the plan pipeline without `-n` then returned three successful probes. The probe reports hosts with `:5433`, so the final check compared the full host and port.
+
+## Rebuild results
+
+| 확인 | 기대 | 실제 | 원본 |
+|---|---|---|---|
+| Temp config cleanup and build guard | No pre-existing 5433/5434 config dirs; destruction removes only guarded temp cluster dirs | Confirmed no `hadr5433`/`hadr5434` clusters before removing four exact stale config directories; `db17212` guards pass | `$RAW/step-1-rebuild/recovery-hba.log`; commit `db17212`; §6 test transcript |
+| App-main writer binary | ELF 64-bit x86-64 | Built and transferred as an ELF 64-bit x86-64 executable | `$RAW/step-1-rebuild/binary.log` |
+| Temporary cluster build | `BUILD_OK replication=db_a1:streaming:quorum,db_a2:streaming:quorum,db_b2:streaming:async` | Matched; build script exited 0 | `$RAW/step-1-rebuild/build-final.log` |
+| Archive mode | `off` on db-main, db-a1, db-a2 | `off` on all three | `$RAW/step-1-rebuild/isolated-checks-final.log` |
+| db-b2 simulation receiver | `streaming|10.11.11.1` | Matched | `$RAW/step-1-rebuild/isolated-checks-final.log` |
+| Live 5432 replication unchanged | `db_a1:quorum,db_a2:quorum,db_b2:async` | Matched using the read-only `order by application_name` query | `$RAW/step-1-rebuild/isolated-checks-final.log` |
+| Baseline snapshot | Isolated 5433 snapshot before HBA apply | 42 lines; prior partial snapshot preserved as `snap-base-attempt1.txt` | `$RAW/step-1-rebuild/snapshot-final.log`; `snap-base.txt` |
+| HBA apply on 5433 | `APPLIED` x3; `BLOCKS=1 BACKUP=yes` x3 | Three nodes matched both expected checks | `$RAW/step-1-rebuild/hba-apply-final.log` |
+| Writer probe | Three `ok:true`, `user=jammy_writer`, `in_recovery=false,true,true` | Matched on `10.11.11.1:5433`, `10.11.21.1:5433`, and `10.11.31.1:5433` | `$RAW/step-1-rebuild/probe-final.jsonl` |
+| Writer setup | `setup ok` | Matched | `$RAW/step-1-rebuild/setup-final.log` |
+| Resource measurements | Memory, filesystem, and temp data-directory sizes from all three DB nodes | `/var/lib/postgresql` had 45 GB available on each; hadr5433 sizes were 111/95/79 MB and db-a2 hadr5434 was 63 MB | `$RAW/step-1-rebuild/resources.txt` |
+| jammy-a2 memory guard | Minimum at least `307200 kB`; sampler active until Step 3 | Lowest known value `10168268 kB` including the coordinator reading during the gap; replacement sampler PID `3466` remains active, with no `ERR` samples | `$RAW/step-1-rebuild/mem-jammy-a2.log`; sampler-gap readings above |
+| Raw log secret scan | `grep -RIiE 'password=|secret|HMAC' "$RAW/step-1-rebuild/"` returns zero lines | Zero matching lines before saving this evidence | `$RAW/step-1-rebuild/` |
+
+## Changed operating state
+
+The isolated 5433/5434 clusters are rebuilt and left running with the 5433 HBA block applied and writer setup complete for Steps 2–4. Both standbys answered the probe in recovery; the production 5432 replication check remained read-only and matched the expected member/state string. No port 5432 configuration or site A Kubernetes state was changed.
+
+## Revert status
+
+The two partial rebuild attempts were destroyed under their recovery commands, though the old temp PostgreSQL config directories remained until the coordinator-authorized exact-path cleanup documented above. The successful rebuild is intentionally not reverted so the isolated cluster remains available for Step 2.
