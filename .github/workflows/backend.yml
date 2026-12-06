@@ -54,6 +54,7 @@ jobs:
               operator-dashboard:apps/operator-dashboard/Dockerfile \
               dispatcher:apps/dispatcher/Dockerfile \
               portal-publisher:apps/portal-publisher/Dockerfile \
+              portal-web:apps/portal-web/Dockerfile \
               ingest-go:apps/ingest-go/Dockerfile \
               ingest-py:apps/ingest-py/Dockerfile \
               processor-go:apps/processor-go/Dockerfile \
@@ -111,6 +112,7 @@ jobs:
             operator-dashboard: 'apps/operator-dashboard/**'
             dispatcher: 'apps/dispatcher/**'
             portal-publisher: 'apps/portal-publisher/**'
+            portal-web: 'apps/portal-web/**'
             ingest-go: 'apps/ingest-go/**'
             ingest-py: 'apps/ingest-py/**'
             processor-go: 'apps/processor-go/**'
@@ -507,6 +509,19 @@ jobs:
               ;;
             migrate)
               timeout 30s docker run --name jammy-smoke --network none "$image" -version
+              exit 0
+              ;;
+            portal-web)
+              printf '{"ci":{"tenant_id":"ci","password":"ci"}}\n' > "$RUNNER_TEMP/portal-users.json"
+              docker run --detach --name jammy-smoke \
+                --mount "type=bind,src=$RUNNER_TEMP/portal-users.json,dst=/etc/jammy/portal-users.json,readonly" \
+                --env PORTAL_USERS_FILE=/etc/jammy/portal-users.json \
+                --env S3_BUCKET=ci --env S3_ENDPOINT=http://127.0.0.1:9000 \
+                --env AWS_ACCESS_KEY_ID=ci --env AWS_SECRET_ACCESS_KEY=ci \
+                --publish 127.0.0.1::8080 "$image"
+              address=$(docker port jammy-smoke 8080/tcp)
+              curl --fail --silent --show-error --max-time 2 --retry 15 \
+                --retry-connrefused --retry-delay 1 "http://$address/healthz"
               exit 0
               ;;
             instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|ingest-py|processor-go|processor-py|archiver-go|archiver-py|evt-relay)
