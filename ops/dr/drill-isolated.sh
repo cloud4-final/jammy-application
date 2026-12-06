@@ -786,7 +786,7 @@ PY
   s3_warning='WARN s3-secret-missing: archiver and portal-publisher scaled to 0; archiving is delayed while JetStream buffers (raw maxAge 6h) and portal publish is paused'
   grep -Fq "$s3_warning" "$RUN/s3.txt" || { fail 4 "allow-no-s3 warning is missing"; return 4; }
   kubectl --kubeconfig "$RUN/kubeconfig" -n jammy get deploy \
-    -l 'app.kubernetes.io/component in (archiver,portal-publisher)' \
+    -l 'app.kubernetes.io/component in (archiver-a1,archiver-a2,portal-publisher)' \
     -o custom-columns=N:.metadata.name,R:.spec.replicas,A:.status.availableReplicas --no-headers \
     > "$RUN/s3-zero-replicas.txt"
   awk 'NF { rows++; if ($2 != 0) bad=1 } END { if (rows == 0 || bad) exit 1 }' "$RUN/s3-zero-replicas.txt" \
