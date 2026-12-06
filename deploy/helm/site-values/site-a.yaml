@@ -58,7 +58,7 @@ dispatcher:
     ALLOCATION_MODE: ranking
     DB_POOL_MAX: "4"
     LEASE_MODE: disabled
-    PLANT_GATEWAY_URL: http://jammy-platform-plantsim:8080
+    PLANT_GATEWAY_URL: http://192.168.10.30:8080
 
 ingest:
   impl: go
