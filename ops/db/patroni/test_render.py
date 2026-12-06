@@ -404,5 +404,132 @@ class PatroniHandbackArtifactTest(unittest.TestCase):
         self.assertTrue(backup_remains)
 
 
+class IsolatedClusterCleanupGuardTest(unittest.TestCase):
+    @staticmethod
+    def write_executable(path, contents):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(contents)
+        os.chmod(path, 0o755)
+
+    def run_build_with_existing_config(self, existing_host, existing_cluster):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            home_dir = os.path.join(tmp, "home")
+            os.makedirs(bin_dir)
+            os.makedirs(home_dir)
+            self.write_executable(
+                os.path.join(bin_dir, "ssh"),
+                "#!/bin/sh\n"
+                "host=$7\nremote=$8\n"
+                'case "$host:$remote" in\n'
+                '  "$EXISTING_HOST":*"$EXISTING_CLUSTER"*) printf "EXISTS\\n" ;;\n'
+                '  *) printf "ABSENT\\n" ;;\n'
+                "esac\n",
+            )
+            self.write_executable(os.path.join(bin_dir, "sleep"), "#!/bin/sh\nexit 0\n")
+            env = dict(os.environ)
+            env.update(
+                {
+                    "PATH": bin_dir + os.pathsep + env.get("PATH", ""),
+                    "HOME": home_dir,
+                    "EXISTING_HOST": existing_host,
+                    "EXISTING_CLUSTER": existing_cluster,
+                }
+            )
+            build_script = os.path.join(HERE, "..", "isolated", "build-5433.sh")
+            result = subprocess.run(
+                ["/bin/bash", build_script],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            secrets_dir = os.path.join(home_dir, ".cache", "jammy-hadr-5433")
+            return result, os.path.exists(secrets_dir)
+
+    def test_build_refuses_existing_temporary_config_before_creating_secrets(self):
+        for host, cluster in (("db-a1", "hadr5433"), ("db-a2", "hadr5434")):
+            with self.subTest(host=host, cluster=cluster):
+                result, secrets_created = self.run_build_with_existing_config(
+                    host, cluster
+                )
+                self.assertEqual(result.returncode, 3, result.stderr)
+                self.assertIn("TEMP_CONFIG_DIR_EXISTS", result.stderr)
+                self.assertIn(f"/etc/postgresql/17/{cluster}", result.stderr)
+                self.assertFalse(secrets_created)
+
+    def run_node_destroy(self, cluster, port):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            trace = os.path.join(tmp, "trace")
+            os.makedirs(bin_dir)
+            self.write_executable(
+                os.path.join(bin_dir, "id"),
+                "#!/bin/sh\n[ \"$1\" = -u ] || exit 92\nprintf '0\\n'\n",
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "pg_lsclusters"),
+                "#!/bin/sh\n"
+                'printf "Ver Cluster Port Status Owner Data directory Log file\\n"\n'
+                'printf "17 %s %s down postgres /var/lib/postgresql/17/%s /var/log/postgresql/postgresql-17-%s.log\\n" "$TEST_CLUSTER" "$TEST_PORT" "$TEST_CLUSTER" "$TEST_CLUSTER"\n',
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "pg_dropcluster"),
+                '#!/bin/sh\nprintf \'pg_dropcluster %s\\n\' "$*" >> "$TRACE"\nexit 0\n',
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "rm"),
+                '#!/bin/sh\nprintf \'rm %s\\n\' "$*" >> "$TRACE"\nexit 0\n',
+            )
+            common_script = os.path.join(HERE, "..", "common.sh")
+            node_script = os.path.join(HERE, "..", "isolated", "node5433.sh")
+            with open(common_script, encoding="utf-8") as f:
+                common_text = f.read()
+            with open(node_script, encoding="utf-8") as f:
+                node_text = f.read()
+            env = dict(os.environ)
+            env.update(
+                {
+                    "PATH": bin_dir + os.pathsep + env.get("PATH", ""),
+                    "TEST_CLUSTER": cluster,
+                    "TEST_PORT": str(port),
+                    "TRACE": trace,
+                }
+            )
+            result = subprocess.run(
+                ["/bin/bash", "-s", "--", "destroy", cluster, str(port)],
+                input=common_text + "\n" + node_text,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if os.path.exists(trace):
+                with open(trace, encoding="utf-8") as f:
+                    trace_text = f.read()
+            else:
+                trace_text = ""
+            return result, trace_text
+
+    def test_destroy_removes_only_temporary_config_after_cluster_drop(self):
+        for cluster, port in (("hadr5433", 5433), ("hadr5434", 5434)):
+            with self.subTest(cluster=cluster):
+                result, trace = self.run_node_destroy(cluster, port)
+                conf_path = f"/etc/postgresql/17/{cluster}"
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"pg_dropcluster 17 {cluster} --stop", trace)
+                self.assertIn(f"rm -rf {conf_path}", trace)
+                self.assertLess(
+                    trace.index("pg_dropcluster"), trace.index(f"rm -rf {conf_path}")
+                )
+                self.assertNotIn("/etc/postgresql/17/main", trace)
+
+    def test_destroy_name_guard_rejects_main_before_any_drop_or_remove(self):
+        result, trace = self.run_node_destroy("main", 5432)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("refusing cluster main port 5432", result.stderr)
+        self.assertEqual(trace, "")
+
+
 if __name__ == "__main__":
     unittest.main()

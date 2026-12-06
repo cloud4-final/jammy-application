@@ -9,6 +9,19 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../common.sh"
 SECRETS_DIR=$HOME/.cache/jammy-hadr-5433
 [ ! -e "$SECRETS_DIR" ] || die "$SECRETS_DIR exists: run destroy-5433.sh first" 3
+check_temp_conf_dir() {
+  local n=$1 cluster=$2 path state
+  path=/etc/postgresql/17/$cluster
+  state=$(on "$n" "if [ -e '$path' ]; then printf EXISTS; else printf ABSENT; fi") \
+    || die "could not inspect temporary config directory $path on $n" 3
+  case "$state" in
+    ABSENT) ;;
+    EXISTS) die "TEMP_CONFIG_DIR_EXISTS $path on $n; run destroy-5433.sh first" 3 ;;
+    *) die "unexpected config directory state '$state' for $path on $n" 3 ;;
+  esac
+}
+for n in $DB_NODES; do check_temp_conf_dir "$n" hadr5433; done
+check_temp_conf_dir db-a2 hadr5434
 umask 077
 mkdir -p "$SECRETS_DIR"
 REPL_PW=$(openssl rand -hex 24)

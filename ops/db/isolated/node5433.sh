@@ -86,6 +86,10 @@ case "$SUB" in
     ;;
   destroy)
     if pg_lsclusters -h | awk '{print $2}' | grep -qx "$CL"; then pg_dropcluster 17 "$CL" --stop; fi
+    case "$CL" in
+      hadr5433|hadr5434) rm -rf "$CONF" ;;
+      *) echo "refusing to remove config for non-temporary cluster $CL" >&2; exit 2 ;;
+    esac
     rm -f "$PASS" /var/lib/postgresql/.writerpw-hadr5433
     echo "DESTROYED $(hostname) $CL"
     ;;
