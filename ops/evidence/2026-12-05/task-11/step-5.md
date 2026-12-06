@@ -39,7 +39,7 @@ Current Step 5 run: `/Users/yang/orca/projects/Final-Project/docs/measurements/r
 
 ## Fresh run result and corrected revert
 
-The fresh run's `preempt` attempt completed the standby install, fake-Airflow rollout, all three S3 paths, active Jammy deployment readiness, the local priority-class check, fake-Airflow preemption, Preempted-event check, and kube-system check. Its tail then failed at `wait_for_fake_airflow`: the global environment had sourced `ops/dr/env/compose.sh`, so the revert used Compose stub functions instead of changing the k3d release. Lead diagnosis confirmed Helm was still at active revision 3 with the k3d dispatcher at 1; this was an environment-selection bug, not host capacity.
+Attempt 4 (`20261206-181355`) completed the standby install, fake-Airflow rollout, all three S3 paths, active Jammy deployment readiness, the local priority-class check, fake-Airflow preemption, Preempted-event check, and kube-system check. Its tail then failed at `wait_for_fake_airflow`: the global environment had sourced `ops/dr/env/compose.sh`, so the revert used Compose stub functions instead of changing the k3d release. Lead diagnosis confirmed Helm was still at active revision 3 with the k3d dispatcher at 1; this was an environment-selection bug, not host capacity.
 
 Fix commit `c6bdb2e` (`fix(ops): revert k3d preemption drill to standby`) runs the revert functions in a subshell sourcing `ops/dr/env/k3d.sh` with `KUBECONFIG_B=$RUN/kubeconfig` and `DR_EXTRA_VALUES=$RUN/values-k3d.yaml`. `bash -n`, `shellcheck -x ops/dr/drill-isolated.sh ops/dr/env/k3d.sh`, and `git diff --check` passed; the fix was pushed to `ha-dr/t11-dr`.
 
@@ -47,8 +47,13 @@ Per lead direction, I did not reset or rerun the checks that had already passed.
 
 The resulting `$RUN/preempt.txt` records `preempted=7` and `fake_airflow_replicas=14`. The seven Preempted events all belong to `airflow-fake`; the preemption snapshot had fake-Airflow at 9/14. All 10 active Jammy deployments were available at their target replicas, the local k3d priority snapshot listed 17 Jammy pods with an explicit `jammy-control` or `jammy-data` class and no `<none>` entries, and kube-system had three Running pods plus one Succeeded pod owned by a completed Job. The latter is the approved no-eviction interpretation recorded above.
 
-| Local k3d check | Expected | Actual |
+The original `preempt` command exited before writing the final artifacts. After the corrected revert, `preempt.txt` was written by hand from the preserved event list and fake-Airflow manifest, and `live-b-readonly.txt` was produced by hand by running the five plan-specified SSH commands once each.
+
+| Local k3d and S3 check | Expected | Actual |
 |---|---|---|
+| Missing S3 Secret | Exit 12 before takeover; lease and standby replicas unchanged | The `s3.txt` log contains `ERROR s3-secret-missing`; holder remained A at epoch 1, pg-b remained in recovery, and `standby-refusal.diff` is empty. |
+| `--allow-no-s3` | Successful promotion with warning; archiver and portal-publisher replicas 0 | `s3.txt` contains the warning and `PROMOTED epoch=2`. `s3-zero-replicas.txt` shows portal-publisher at 0. The old selector `component in (archiver,portal-publisher)` missed the per-instance archiver labels, so `helm-rev2-s3-replicas.txt`, summarized from Helm revision 2's manifest, is the evidence that archiver-a1 and archiver-a2 were also at 0. A separate one-line `fix(ops)` commit corrects the selector to include `archiver-a1`, `archiver-a2`, and `portal-publisher`. |
+| Secret created, plain promotion | Exit 0; archiver-a1/a2 at 1 and portal-publisher at 2 | `s3.txt` contains the second `PROMOTED epoch=2`; `active-deployments.txt` records archiver-a1/a2 at 1 and portal-publisher at 2. |
 | Active Jammy deployments | Every deployment ready at target replicas | 10/10 deployment targets available before revert. |
 | Jammy pod priority classes | Zero pods with `<none>` | 17 pods listed; all had `jammy-control` or `jammy-data`. |
 | Fake-Airflow preemption | `available < replicas` | 9/14 available during the pressure snapshot. |
@@ -58,7 +63,7 @@ The resulting `$RUN/preempt.txt` records `preempted=7` and `fake_airflow_replica
 
 ## Live Site B read-only result
 
-The five plan-specified `ssh -n cp-b2` read-only commands ran once each; their unmodified output is in `live-b-readonly.txt`. No live state was changed and no IP address is copied into this evidence.
+The five plan-specified `ssh -n cp-b2` read-only commands ran once each by hand; their unmodified output is in `live-b-readonly.txt`. No live state was changed and no IP address is copied into this evidence.
 
 | Check | Expected | Actual |
 |---|---|---|
@@ -68,6 +73,6 @@ The five plan-specified `ssh -n cp-b2` read-only commands ran once each; their u
 | app-b1 allocatable memory minus requests | Sum into B capacity judgement | 14311916Ki − 2560Mi = 11416.48Mi free. |
 | app-b2 allocatable memory minus requests | Sum into B capacity judgement | 8131760Ki − 384Mi = 7557.17Mi free. |
 | Total free request capacity | At least 2600m CPU and 3200Mi memory means A replicas fit | 8400m CPU and 18973Mi memory after rounding down; **fits**. |
-| Live B Jammy deployments | Read-only snapshot | Three listed deployments, each 1/1 ready. The same pod snapshot showed three Jammy pods with `PC=<none>` and priority 0; this is recorded as an observation only, distinct from the local k3d no-missing-class assertion. |
+| Live B Jammy deployments and S3 Secret | Read-only snapshot | Three listed deployments, each 1/1 ready. The same pod snapshot showed three Jammy pods with `PC=<none>` and priority 0; Task 11 site-b values have not yet been applied live (Task 12). `jammy-meter-s3` was not listed in the live B Secret output, so a real promotion still needs that Secret or the approved `--allow-no-s3` path. |
 
-Raw artifacts for the corrected run are under `/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/drill/20261206-181355/`, including `step-5-console.log`, `step-5-revert-tail-manual.log`, `active-deployments.txt`, `priority-pods.txt`, `fake-airflow-after.json`, `preempted-events.txt`, `kube-system-pods.json`, `preempt.txt`, and `live-b-readonly.txt`. Earlier attempt logs and reset history remain under the `20261206-153302/` directory listed above. A read-only final check showed the Compose drill services running and the `jammy-drill` k3d server present; Step 6 cleanup has not been run.
+Raw artifacts for the corrected run are under `/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/drill/20261206-181355/`, including `step-5-console.log`, `step-5-revert-tail-manual.log`, `active-deployments.txt`, `priority-pods.txt`, `fake-airflow-after.json`, `preempted-events.txt`, `kube-system-pods.json`, `preempt.txt`, `helm-rev2-s3-replicas.txt`, and `live-b-readonly.txt`. Earlier attempt logs and reset history remain under the `20261206-153302/` directory listed above. A read-only final check showed the Compose drill services running and the `jammy-drill` k3d server present; Step 6 cleanup has not been run.
