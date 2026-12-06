@@ -721,7 +721,7 @@ preempt_setup() {
     --from-literal='DASHBOARD_USERS={"drill":"drill-password"}' \
     --from-literal=DASHBOARD_HMAC_SECRET=drill-dashboard-secret \
     --from-literal=AWS_ACCESS_KEY_ID=jammy --from-literal=AWS_SECRET_ACCESS_KEY=jammy
-  "$HELM" install jammy-platform deploy/helm/jammy-platform -n jammy \
+  "$HELM" --kubeconfig "$RUN/kubeconfig" install jammy-platform deploy/helm/jammy-platform -n jammy \
     -f deploy/helm/site-values/site-b.yaml -f "$RUN/values-k3d.yaml" \
     --set-string "global.image.tag=$DR_IMAGE_TAG" --wait=watcher --timeout 5m \
     > "$RUN/helm-standby.log" 2>&1
