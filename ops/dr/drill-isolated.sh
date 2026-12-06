@@ -8,7 +8,6 @@ cd "$REPO_ROOT"
 export PATH="$HOME/.cache/jammy-tools/t07bin:$HOME/.cache/jammy-tools/go/bin:$HOME/.cache/jammy-tools/bp-data-go-otel-lint/bin:$HOME/.cache/jammy-tools/bin:$PATH"
 HELM=$HOME/.cache/jammy-tools/bin/helm
 DC=(docker compose -f ops/dr/drill/compose.yml -p jammy-drill)
-DR_IMAGE_TAG="0.1.0-$(git rev-parse --short=7 HEAD)"
 A_API=http://127.0.0.1:18080
 B_API=http://127.0.0.1:28080
 SQS=http://127.0.0.1:19324
@@ -84,6 +83,14 @@ else
   [[ -d "$RUN" ]] || { fail 5 "run directory is missing: $RUN"; exit 5; }
   RUN=$(cd -- "$RUN" && pwd)
   RUN_ID=$(basename -- "$RUN")
+fi
+
+if [[ -z "${DR_IMAGE_TAG:-}" ]]; then
+  if [[ -s "$RUN/image-tag" ]]; then
+    DR_IMAGE_TAG=$(<"$RUN/image-tag")
+  else
+    DR_IMAGE_TAG="0.1.0-$(git rev-parse --short=7 HEAD)"
+  fi
 fi
 
 export RUN RUN_ID DR_IMAGE_TAG DRILL_HMAC_SECRET DR_FENCE_TIMEOUT DR_LAG_TIMEOUT DR_STREAM_TIMEOUT
@@ -352,6 +359,7 @@ up() {
   export RUN DR_IMAGE_TAG
 
   compose --profile build --profile active build
+  printf '%s\n' "$DR_IMAGE_TAG" > "$RUN/image-tag"
   images=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^ghcr.io/cloud4-final/jammy-application/' || true)
   count=$(printf '%s\n' "$images" | grep -c ":$DR_IMAGE_TAG$" || true)
   [[ "$count" -eq 9 ]] || { fail 5 "expected 9 drill application images tagged $DR_IMAGE_TAG, found $count"; return 5; }
