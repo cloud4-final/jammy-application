@@ -1,0 +1,7 @@
+portalWeb:
+  enabled: true
+  nodeSelector:
+    kubernetes.io/hostname: app-main
+  service:
+    type: NodePort
+    nodePort: 30082

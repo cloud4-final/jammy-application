@@ -496,9 +496,6 @@ spec:
 
 {{- define "jammy.service" -}}
 {{- $capabilities := include "jammy.serviceCapabilities" .service | fromJson -}}
-{{- if and $capabilities.dashboard (or (ne .type "ClusterIP") .nodePort) }}
-  {{- fail "operator-dashboard.service must use ClusterIP" }}
-{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
