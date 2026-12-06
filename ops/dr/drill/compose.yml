@@ -150,9 +150,6 @@ services:
   api-b:
     <<: *app
     image: ghcr.io/cloud4-final/jammy-application/instruction-api:${DR_IMAGE_TAG:-local}
-    build:
-      <<: *build
-      dockerfile: apps/instruction-api/Dockerfile
     ports:
       - 127.0.0.1:28080:8080
     environment:
@@ -206,9 +203,6 @@ services:
   dispatcher-b:
     <<: *app
     image: ghcr.io/cloud4-final/jammy-application/dispatcher:${DR_IMAGE_TAG:-local}
-    build:
-      <<: *build
-      dockerfile: apps/dispatcher/Dockerfile
     profiles: [active]
     environment:
       <<: *env
@@ -248,9 +242,6 @@ services:
   plantsim-b:
     <<: *app
     image: ghcr.io/cloud4-final/jammy-application/plantsim:${DR_IMAGE_TAG:-local}
-    build:
-      <<: *build
-      dockerfile: tools/plantsim/Dockerfile
 
   ingest-a1:
     <<: *app
@@ -276,9 +267,6 @@ services:
   ingest-a2:
     <<: *app
     image: ghcr.io/cloud4-final/jammy-application/ingest-go:${DR_IMAGE_TAG:-local}
-    build:
-      <<: *build
-      dockerfile: apps/ingest-go/Dockerfile
     environment:
       <<: *env
       SITE_ID: jammy-a
