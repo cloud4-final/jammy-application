@@ -362,7 +362,7 @@ up() {
 
   docker run --rm --network "$PROJECT_NETWORK" -e LEASE_TABLE=jammy-lease \
     -v "$REPO_ROOT/deploy/compose/aws:/aws:ro" python:3.14.10-slim \
-    sh -c 'pip install -q boto3==1.43.127 && python /aws/init_aws.py' > "$RUN/aws-init.log" 2>&1
+    sh -c 'pip install -q boto3==1.43.127 && python /aws/init_aws.py init' > "$RUN/aws-init.log" 2>&1
   compose up -d --wait ingest-a1 ingest-a2
   local stream
   for stream in raw-a1 raw-a2; do
