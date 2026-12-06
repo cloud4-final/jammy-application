@@ -12,6 +12,7 @@ RUN version=v4.20.1 \
     && cp -R --no-preserve=mode "$(go env GOMODCACHE)/${module}@${version}" /src/upstream \
     && (cd /src/upstream \
         && sed -i '/database\/stub/d' internal/cli/commands.go \
+        && go get golang.org/x/text@v0.43.0 \
         && go build -trimpath -tags pgx5 \
             -ldflags="-X main.Version=${version}" -o /out/migrate ./cmd/migrate) \
     && go build -trimpath -o /out/migrate-from-env ./apps/migrate
