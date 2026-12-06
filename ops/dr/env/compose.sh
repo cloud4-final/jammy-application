@@ -18,7 +18,8 @@ dr_dc() {
 }
 
 dr_lease() {
-  uv run --no-project --python 3.14.10 --with boto3==1.43.127 \
+  AWS_ACCESS_KEY_ID=jammy AWS_SECRET_ACCESS_KEY=jammy \
+    uv run --no-project --python 3.14.10 --with boto3==1.43.127 \
     "$DR_REPO_ROOT/ops/dr/lease.py" \
     --endpoint "${DR_DDB_ENDPOINT:-}" \
     --table "$DR_LEASE_TABLE" "$@"
