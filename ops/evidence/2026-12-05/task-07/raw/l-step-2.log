@@ -1,0 +1,7 @@
+$ go test -race -count=1 ./libs/go/k8slease/
+# github.com/cloud4-final/jammy-application/libs/go/k8slease
+libs/go/k8slease/k8slease_test.go:10:2: no required module provides package k8s.io/client-go/kubernetes/fake; to add it:
+	go get k8s.io/client-go/kubernetes/fake
+FAIL	github.com/cloud4-final/jammy-application/libs/go/k8slease [setup failed]
+FAIL
+command_exit=1

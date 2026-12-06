@@ -1,0 +1,35 @@
+Task 7 Part L Step 1 raw command/output record
+
+Toolchain command:
+T07_TOOLS=$HOME/.cache/jammy-tools; mkdir -p "$T07_TOOLS/t07bin"; ln -sf "$T07_TOOLS/golangci-lint-v2.14.0" "$T07_TOOLS/t07bin/golangci-lint"; ln -sf "$T07_TOOLS/helm" "$T07_TOOLS/t07bin/helm"; ln -sf "$T07_TOOLS/uv" "$T07_TOOLS/t07bin/uv"; ln -sf "$T07_TOOLS/kubeconform" "$T07_TOOLS/t07bin/kubeconform"; export PATH=$HOME/.cache/jammy-tools/go/bin:$HOME/.cache/jammy-tools/bp-data-go-otel-lint/bin:$HOME/.cache/jammy-tools/bin:$T07_TOOLS/t07bin:$T07_TOOLS/go/bin:$PATH HELM_PLUGINS=$T07_TOOLS/plugins GOFLAGS=-buildvcs=false GOMODCACHE=$T07_TOOLS/gomodcache GOPATH=$T07_TOOLS/gopath UV_CACHE_DIR=$T07_TOOLS/uv-cache; go version; golangci-lint version; helm version --short; helm plugin list; uv --version; kubeconform -v; docker info --format '{{.ServerVersion}}'
+
+Toolchain output:
+go version go1.27.4 darwin/arm64
+golangci-lint has version 2.14.0
+v4.3.2+g8346aaa
+NAME     VERSION TYPE   APIVERSION PROVENANCE SOURCE
+unittest 1.1.2   cli/v1 legacy     unknown    unknown
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+v0.6.7
+28.3.0
+
+Patch command:
+git apply --index /tmp/t07-l-step1.diff
+Output: success; staged 139 lines in libs/go/k8slease/k8slease_test.go.
+
+git diff --cached --check
+Output: no whitespace errors.
+
+git diff --cached --stat
+Output:
+ libs/go/k8slease/k8slease_test.go | 139 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 139 insertions(+)
+
+git status --short
+Output:
+A  libs/go/k8slease/k8slease_test.go
+
+Code commit:
+cbb61d4d281237714e453c72c605cece3a21b4df test(k8slease): add leader election tests
+
+Step 1 only adds the planned test patch. No Go tests are specified for Step 1; tests are run in Step 2 after the test code commit and require the coordinator's PASS gate.

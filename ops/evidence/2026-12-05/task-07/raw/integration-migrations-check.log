@@ -1,0 +1,34 @@
+migrate up
+1/u init (28.534584ms)
+2/u direct_db_xid_cursor (37.325041ms)
+3/u site_lease_state (40.847542ms)
+4/u curtailment_ranking (46.074542ms)
+5/u control_events (51.297084ms)
+6/u processed_batches_prune_index (54.667291ms)
+7/u evt_relay_cursor (58.394458ms)
+8/u instruction_idempotency_key (62.999ms)
+migrate down -all
+8/d instruction_idempotency_key (3.820709ms)
+7/d evt_relay_cursor (7.583791ms)
+6/d processed_batches_prune_index (9.802084ms)
+5/d control_events (13.083875ms)
+4/d curtailment_ranking (16.347792ms)
+3/d site_lease_state (18.36025ms)
+2/d direct_db_xid_cursor (22.339626ms)
+1/d init (31.86375ms)
+migrate up
+1/u init (61.807792ms)
+2/u direct_db_xid_cursor (75.771792ms)
+3/u site_lease_state (81.670667ms)
+4/u curtailment_ranking (89.064875ms)
+5/u control_events (96.79775ms)
+6/u processed_batches_prune_index (119.962083ms)
+7/u evt_relay_cursor (131.116875ms)
+8/u instruction_idempotency_key (139.567542ms)
+BEGIN
+SET
+DO
+ROLLBACK
+BEGIN
+DO
+ROLLBACK

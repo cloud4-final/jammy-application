@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import subprocess
 import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import boto3
 import httpx
 import nats
 import pytest
@@ -25,6 +29,8 @@ from helpers import (
     poll_until,
     post_batch,
     read_parquet_table,
+    rfc3339_utc,
+    signed_headers,
     start_container,
 )
 
@@ -415,3 +421,138 @@ def test_jetstream_full_503(
         assert problem["type"] == "https://jammy.dev/problems/unavailable"
     finally:
         asyncio.run(_restore_stream(orig_cfg))
+
+
+def _instruction_body(instruction_id: str, valid_seconds: int = 300) -> bytes:
+    now = datetime.now(UTC)
+    payload = {
+        "instruction_id": instruction_id,
+        "target_reduction_kw": "1.000",
+        "valid_from": rfc3339_utc(now - timedelta(seconds=10)),
+        "valid_until": rfc3339_utc(now + timedelta(seconds=valid_seconds)),
+        "routing_keys": [f"{instruction_id}-rk"],
+    }
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
+def test_lease_fence_blocks_writes_without_lease(
+    stack: E2EConfig,
+    http_client: httpx.Client,
+    db_conn,
+) -> None:
+    """A fenced instruction-api (no site_lease_state row) refuses writes but serves reads."""
+    run_tag = uuid.uuid4().hex[:8]
+    source = find_service_container("instruction-api", stack)
+    inspect = json.loads(
+        subprocess.run(["docker", "inspect", source], capture_output=True, text=True, check=True).stdout
+    )[0]
+    env = {k: v for k, v in (item.split("=", 1) for item in inspect["Config"]["Env"])}
+    env.update({"SITE_ID": f"e2e-fence-{run_tag}", "INSTANCE_ID": f"e2e-fence-{run_tag}", "WRITE_FENCE": "true"})
+    network = next(iter(inspect["NetworkSettings"]["Networks"]))
+    keys = stack.compose_file.parent / ".local-hmac-keys.json"
+    name = f"e2e-fence-{run_tag}"
+
+    # Written through the normal (unfenced) instruction-api, read back through the fenced one.
+    readable = f"e2e-fence-read-{run_tag}"
+    body = _instruction_body(readable)
+    headers = signed_headers(stack, "POST", "/v1/instructions", body)
+    headers["Content-Type"] = "application/json"
+    resp = http_client.post(f"{stack.instruction_api_url}/v1/instructions", content=body, headers=headers)
+    assert resp.status_code in (201, 202), resp.text
+
+    cmd = ["docker", "run", "-d", "--name", name, "--network", network, "-p", "127.0.0.1::8080",
+           "-v", f"{keys}:{env['HMAC_KEYS_FILE']}:ro"]
+    for key, value in env.items():
+        cmd += ["-e", f"{key}={value}"]
+    subprocess.run([*cmd, inspect["Config"]["Image"]], capture_output=True, check=True)
+    try:
+        port = subprocess.run(["docker", "port", name, "8080/tcp"], capture_output=True, text=True,
+                              check=True).stdout.splitlines()[0].rsplit(":", 1)[1]
+        fenced_url = f"http://127.0.0.1:{port}"
+
+        def _get(path: str) -> httpx.Response | None:
+            try:
+                return http_client.get(f"{fenced_url}{path}", headers=signed_headers(stack, "GET", path, b""))
+            except httpx.TransportError:
+                return None
+
+        read_path = f"/v1/instructions/{readable}"
+        read = poll_until(lambda: _get(read_path), timeout_s=30.0, desc="fenced instruction-api serving")
+        assert read.status_code == 200, read.text
+
+        blocked = f"e2e-fence-write-{run_tag}"
+        body = _instruction_body(blocked)
+        headers = signed_headers(stack, "POST", "/v1/instructions", body)
+        headers["Content-Type"] = "application/json"
+        resp = http_client.post(f"{fenced_url}/v1/instructions", content=body, headers=headers)
+        assert resp.status_code == 503, resp.text
+        assert resp.json()["type"] == "https://jammy.dev/problems/unavailable"
+        with db_conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM jammy.instructions WHERE instruction_id = %s", (blocked,))
+            assert cur.fetchone()[0] == 0
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+
+
+def _set_lease_holder(dynamodb_client, stack: E2EConfig, holder: str) -> None:
+    dynamodb_client.update_item(
+        TableName=stack.lease_table,
+        Key={stack.lease_key_name: {"S": stack.lease_key_value}},
+        UpdateExpression="SET holder = :holder ADD epoch :one",
+        ExpressionAttributeValues={":holder": {"S": holder}, ":one": {"N": "1"}},
+    )
+
+
+@pytest.mark.split_only
+def test_sqs_drain_after_site_switch(
+    stack: E2EConfig,
+    db_conn,
+    dynamodb_client,
+) -> None:
+    """SQS instructions wait while another site holds the lease and drain once after it returns."""
+    run_tag = uuid.uuid4().hex[:8]
+    sqs = boto3.client(
+        "sqs",
+        endpoint_url=os.environ.get("E2E_SQS_ENDPOINT", "http://127.0.0.1:9324"),
+        region_name=stack.s3_region,
+        aws_access_key_id=stack.aws_access_key_id,
+        aws_secret_access_key=stack.aws_secret_access_key,
+    )
+    queue_url = sqs.get_queue_url(QueueName="jammy-instructions")["QueueUrl"]
+    ids = [f"e2e-sqs-{run_tag}-{i}" for i in range(5)]
+    bodies = {instruction_id: _instruction_body(instruction_id) for instruction_id in ids}
+
+    def _fenced() -> bool:
+        with db_conn.cursor() as cur:
+            cur.execute("SELECT fenced FROM jammy.site_lease_state WHERE site_id = %s", (stack.site_id,))
+            row = cur.fetchone()
+            return bool(row and row[0])
+
+    def _rows() -> list[tuple[str, str]]:
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT instruction_id, source FROM jammy.instructions WHERE instruction_id = ANY(%s)", (ids,)
+            )
+            return cur.fetchall()
+
+    _set_lease_holder(dynamodb_client, stack, "e2e-site-b")
+    try:
+        poll_until(_fenced, timeout_s=30.0, desc="site fenced after lease moved to e2e-site-b")
+        for instruction_id in [*ids, ids[0]]:  # one duplicate
+            sqs.send_message(QueueUrl=queue_url, MessageBody=bodies[instruction_id].decode())
+        time.sleep(10.0)
+        assert _rows() == []
+    finally:
+        _set_lease_holder(dynamodb_client, stack, stack.site_id)
+
+    poll_until(lambda: len(_rows()) == 5, timeout_s=60.0, desc="SQS instructions drained after lease returned")
+    assert sorted(_rows()) == [(i, "sqs") for i in sorted(ids)]
+
+    def _queue_empty() -> bool:
+        attrs = sqs.get_queue_attributes(
+            QueueUrl=queue_url,
+            AttributeNames=["ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"],
+        )["Attributes"]
+        return attrs["ApproximateNumberOfMessages"] == "0" and attrs["ApproximateNumberOfMessagesNotVisible"] == "0"
+
+    poll_until(_queue_empty, timeout_s=30.0, desc="SQS queue empty after drain")

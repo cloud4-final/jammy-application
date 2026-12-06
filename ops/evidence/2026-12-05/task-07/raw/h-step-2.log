@@ -1,0 +1,371 @@
+helm unittest "deploy/helm/jammy-platform"
+
+### Chart [ jammy-platform ] deploy/helm/jammy-platform
+
+ PASS  archiver instances	deploy/helm/jammy-platform/tests/archiver_test.yaml
+ PASS  aws site values alignment	deploy/helm/jammy-platform/tests/aws_values_test.yaml
+ PASS  control events	deploy/helm/jammy-platform/tests/control_events_test.yaml
+ PASS  operator dashboard	deploy/helm/jammy-platform/tests/dashboard_test.yaml
+ PASS  evt-relay	deploy/helm/jammy-platform/tests/evt_relay_test.yaml
+ FAIL  high availability placement and priority	deploy/helm/jammy-platform/tests/ha_test.yaml
+	- site-a values place control pods on three candidate nodes
+
+		- asserts[9] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.strategy
+			Expected to equal:
+				rollingUpdate:
+				  maxSurge: 1
+				  maxUnavailable: 0
+				type: RollingUpdate
+			Actual:
+				type: Recreate
+			Diff:
+				--- Expected
+				+++ Actual
+				@@ -1,5 +1,2 @@
+				-rollingUpdate:
+				-  maxSurge: 1
+				-  maxUnavailable: 0
+				-type: RollingUpdate
+				+type: Recreate
+
+ PASS  ingest deployments	deploy/helm/jammy-platform/tests/ingest_test.yaml
+ FAIL  leader election	deploy/helm/jammy-platform/tests/leader_election_test.yaml
+	- portal_publisher_runs_two_leased_replicas
+
+		- asserts[0] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.replicas
+			Expected to equal:
+				2
+			Actual:
+				1
+			Diff:
+				--- Expected
+				+++ Actual
+				@@ -1,2 +1,2 @@
+				-2
+				+1
+
+		- asserts[1] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			Error:
+				unknown path spec.template.spec.serviceAccountName
+
+		- asserts[2] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.automountServiceAccountToken
+			Expected to equal:
+				true
+			Actual:
+				false
+			Diff:
+				--- Expected
+				+++ Actual
+				@@ -1,2 +1,2 @@
+				-true
+				+false
+
+		- asserts[3] `contains` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.containers[0].env
+			Expected to contain:
+				- name: LEADER_ELECTION
+				  value: kubernetes
+			Actual:
+				- name: ADMIN_PORT
+				  value: "9090"
+				- name: OTEL_RESOURCE_ATTRIBUTES
+				  value: service.version=0.1.0-1234567,deployment.environment=production
+				- name: S3_BUCKET
+				  value: jammy-local
+				- name: S3_ENDPOINT
+				  value: http://seaweedfs:8333
+				- name: S3_FORCE_PATH_STYLE
+				  value: "false"
+				- name: S3_REGION
+				  value: ap-northeast-2
+				- name: DATABASE_URL
+				  valueFrom:
+				    secretKeyRef:
+				      key: DATABASE_URL
+				      name: jammy-platform-test
+				- name: AWS_ACCESS_KEY_ID
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_ACCESS_KEY_ID
+				      name: jammy-platform-test
+				      optional: true
+				- name: AWS_SECRET_ACCESS_KEY
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_SECRET_ACCESS_KEY
+				      name: jammy-platform-test
+				      optional: true
+
+		- asserts[4] `contains` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.containers[0].env
+			Expected to contain:
+				- name: LEADER_ELECTION_LEASE
+				  value: jammy-platform-portal-publisher
+			Actual:
+				- name: ADMIN_PORT
+				  value: "9090"
+				- name: OTEL_RESOURCE_ATTRIBUTES
+				  value: service.version=0.1.0-1234567,deployment.environment=production
+				- name: S3_BUCKET
+				  value: jammy-local
+				- name: S3_ENDPOINT
+				  value: http://seaweedfs:8333
+				- name: S3_FORCE_PATH_STYLE
+				  value: "false"
+				- name: S3_REGION
+				  value: ap-northeast-2
+				- name: DATABASE_URL
+				  valueFrom:
+				    secretKeyRef:
+				      key: DATABASE_URL
+				      name: jammy-platform-test
+				- name: AWS_ACCESS_KEY_ID
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_ACCESS_KEY_ID
+				      name: jammy-platform-test
+				      optional: true
+				- name: AWS_SECRET_ACCESS_KEY
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_SECRET_ACCESS_KEY
+				      name: jammy-platform-test
+				      optional: true
+
+		- asserts[5] `contains` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.containers[0].env
+			Expected to contain:
+				- name: DB_POOL_MAX
+				  value: "1"
+			Actual:
+				- name: ADMIN_PORT
+				  value: "9090"
+				- name: OTEL_RESOURCE_ATTRIBUTES
+				  value: service.version=0.1.0-1234567,deployment.environment=production
+				- name: S3_BUCKET
+				  value: jammy-local
+				- name: S3_ENDPOINT
+				  value: http://seaweedfs:8333
+				- name: S3_FORCE_PATH_STYLE
+				  value: "false"
+				- name: S3_REGION
+				  value: ap-northeast-2
+				- name: DATABASE_URL
+				  valueFrom:
+				    secretKeyRef:
+				      key: DATABASE_URL
+				      name: jammy-platform-test
+				- name: AWS_ACCESS_KEY_ID
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_ACCESS_KEY_ID
+				      name: jammy-platform-test
+				      optional: true
+				- name: AWS_SECRET_ACCESS_KEY
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_SECRET_ACCESS_KEY
+				      name: jammy-platform-test
+				      optional: true
+
+		- asserts[6] `contains` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.containers[0].env
+			Expected to contain:
+				- name: POD_NAMESPACE
+				  valueFrom:
+				    fieldRef:
+				      fieldPath: metadata.namespace
+			Actual:
+				- name: ADMIN_PORT
+				  value: "9090"
+				- name: OTEL_RESOURCE_ATTRIBUTES
+				  value: service.version=0.1.0-1234567,deployment.environment=production
+				- name: S3_BUCKET
+				  value: jammy-local
+				- name: S3_ENDPOINT
+				  value: http://seaweedfs:8333
+				- name: S3_FORCE_PATH_STYLE
+				  value: "false"
+				- name: S3_REGION
+				  value: ap-northeast-2
+				- name: DATABASE_URL
+				  valueFrom:
+				    secretKeyRef:
+				      key: DATABASE_URL
+				      name: jammy-platform-test
+				- name: AWS_ACCESS_KEY_ID
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_ACCESS_KEY_ID
+				      name: jammy-platform-test
+				      optional: true
+				- name: AWS_SECRET_ACCESS_KEY
+				  valueFrom:
+				    secretKeyRef:
+				      key: AWS_SECRET_ACCESS_KEY
+				      name: jammy-platform-test
+				      optional: true
+
+	- plantsim_gets_pod_ip_and_state_configmap
+
+		- asserts[0] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.replicas
+			Expected to equal:
+				2
+			Actual:
+				1
+			Diff:
+				--- Expected
+				+++ Actual
+				@@ -1,2 +1,2 @@
+				-2
+				+1
+
+		- asserts[2] `contains` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.containers[0].env
+			Expected to contain:
+				- name: PLANTSIM_STATE_CONFIGMAP
+				  value: jammy-platform-plantsim-state
+			Actual:
+				- name: ADMIN_PORT
+				  value: "9090"
+				- name: HTTP_PORT
+				  value: "8080"
+				- name: OTEL_RESOURCE_ATTRIBUTES
+				  value: service.version=0.1.0-1234567,deployment.environment=production
+
+		- asserts[3] `contains` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.template.spec.containers[0].env
+			Expected to contain:
+				- name: POD_IP
+				  valueFrom:
+				    fieldRef:
+				      fieldPath: status.podIP
+			Actual:
+				- name: ADMIN_PORT
+				  value: "9090"
+				- name: HTTP_PORT
+				  value: "8080"
+				- name: OTEL_RESOURCE_ATTRIBUTES
+				  value: service.version=0.1.0-1234567,deployment.environment=production
+
+	- plantsim_role_limits_lease_and_state_names
+
+		- asserts[0] `hasDocuments` fail
+			Error:
+				template "jammy-platform/templates/rbac.yaml" not exists or not selected in test suite
+
+		- asserts[1] `isKind` fail
+			Error:
+			document index 1 is out of range
+
+		- asserts[2] `contains` fail
+			Error:
+			document index 1 is out of range
+
+		- asserts[3] `contains` fail
+			Error:
+			document index 1 is out of range
+
+	- no_rbac_when_both_disabled
+
+		- asserts[0] `hasDocuments` fail
+			Error:
+				template "jammy-platform/templates/rbac.yaml" not exists or not selected in test suite
+
+ PASS  migration metadata	deploy/helm/jammy-platform/tests/migrate_test.yaml
+ PASS  mvp data path	deploy/helm/jammy-platform/tests/mvp_test.yaml
+ PASS  admin ingress policy	deploy/helm/jammy-platform/tests/networkpolicy_test.yaml
+ FAIL  portal-publisher rollout	deploy/helm/jammy-platform/tests/portal_publisher_test.yaml
+	- split_portal_publisher_rolls_one_pod_at_a_time
+
+		- asserts[0] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.strategy.type
+			Expected to equal:
+				RollingUpdate
+			Actual:
+				Recreate
+			Diff:
+				--- Expected
+				+++ Actual
+				@@ -1,2 +1,2 @@
+				-RollingUpdate
+				+Recreate
+
+		- asserts[1] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			Error:
+				unknown path spec.strategy.rollingUpdate
+
+	- mvp_portal_publisher_rolls_one_pod_at_a_time
+
+		- asserts[0] `equal` fail
+			Template:	jammy-platform/templates/deployment-app.yaml
+			DocumentIndex:	0
+			ValuesIndex:	0
+			Path:	spec.strategy.type
+			Expected to equal:
+				RollingUpdate
+			Actual:
+				Recreate
+			Diff:
+				--- Expected
+				+++ Actual
+				@@ -1,2 +1,2 @@
+				-RollingUpdate
+				+Recreate
+
+ PASS  s3 dedicated secret, ca bundle, and nats url secret	deploy/helm/jammy-platform/tests/s3_nats_secret_test.yaml
+ PASS  workload secret configuration	deploy/helm/jammy-platform/tests/secrets_test.yaml
+ PASS  internal services	deploy/helm/jammy-platform/tests/services_test.yaml
+ PASS  workload shutdown configuration	deploy/helm/jammy-platform/tests/shutdown_test.yaml
+ PASS  split control path	deploy/helm/jammy-platform/tests/split_test.yaml
+ PASS  soft node spreading	deploy/helm/jammy-platform/tests/spread_test.yaml
+
+Charts:      1 failed, 0 passed, 1 total
+Test Suites: 3 failed, 15 passed, 18 total
+Tests:       7 failed, 106 passed, 113 total
+Snapshot:    0 passed, 0 total
+Time:        998.0385ms
+
+Error: plugin "unittest" exited with error
+make: *** [helm-test] Error 1

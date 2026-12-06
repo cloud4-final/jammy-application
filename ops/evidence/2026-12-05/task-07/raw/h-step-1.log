@@ -1,0 +1,5 @@
+bcc08db test(helm): cover leased replicas and RBAC
+ deploy/helm/jammy-platform/tests/ha_test.yaml      |  4 +-
+ .../jammy-platform/tests/leader_election_test.yaml | 90 ++++++++++++++++++++++
+ .../tests/portal_publisher_test.yaml               | 11 +--
+ 3 files changed, 99 insertions(+), 6 deletions(-)

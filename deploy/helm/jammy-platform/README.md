@@ -35,7 +35,7 @@ The chart supplies the mode, stream names, probe ports, and standard Secret refe
 
 ## Shutdown
 
-Services with an HTTP port (ingest, instruction-api, operator-dashboard, plantsim) sleep 5 seconds in a `preStop` hook so endpoints drain before `SIGTERM`, and use a 35-second termination grace period. Other services keep 30 seconds. `ingest`, per-stream `archiver` instances, `portal-publisher` and `evt-relay` use the `Recreate` strategy. When `instruction-api.replicas` is greater than 1, it rolls with `maxSurge: 1` and `maxUnavailable: 0`, and prefers distinct hostnames unless `spread: true` is set.
+Services with an HTTP port (ingest, instruction-api, operator-dashboard, plantsim) sleep 5 seconds in a `preStop` hook so endpoints drain before `SIGTERM`, and use a 35-second termination grace period. Other services keep 30 seconds. `ingest`, per-stream `archiver` instances and `evt-relay` use the `Recreate` strategy. `portal-publisher` and `plantsim` share a Kubernetes Lease per service and roll with `maxSurge: 1` and `maxUnavailable: 0`. When `instruction-api.replicas` is greater than 1, it rolls with `maxSurge: 1` and `maxUnavailable: 0`, and prefers distinct hostnames unless `spread: true` is set.
 
 ## Stream replicas and memory
 

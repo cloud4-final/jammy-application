@@ -1,0 +1,30 @@
+Task 7 Part P Step 5 raw command/output record
+
+Pre-Step-5 range and status:
+$ git status --short --branch
+## YangJunMan/t07-part-p
+$ git rev-parse HEAD
+1f2e7ac3e96b08ba00398d99c35e47c8bfdd81f7
+$ git log --oneline --decorate 1eb5d02..HEAD
+1f2e7ac (HEAD -> YangJunMan/t07-part-p) docs(evidence): task-07 p step 4
+dc030df docs(evidence): task-07 p step 3
+a599761 feat(portal-publisher): publish only while holding the lease
+b86ddc3 docs(evidence): task-07 p step 2
+60629f8 docs(evidence): task-07 p step 1
+5aceb82 test(portal-publisher): add single-leader publish test
+$ git diff --stat 1eb5d02..HEAD
+ apps/portal-publisher/main.go                    |  34 +++++-
+ apps/portal-publisher/main_test.go               | 124 +++++++++++++++++++++
+ ops/evidence/2026-12-05/task-07/p-step-1.md      |   6 ++
+ ops/evidence/2026-12-05/task-07/p-step-2.md      |   6 ++
+ ops/evidence/2026-12-05/task-07/p-step-3.md      |   6 ++
+ ops/evidence/2026-12-05/task-07/p-step-4.md      |   7 ++
+ ops/evidence/2026-12-05/task-07/raw/p-step-1.log |  59 ++++++++++
+ ops/evidence/2026-12-05/task-07/raw/p-step-2.log |  17 +++
+ ops/evidence/2026-12-05/task-07/raw/p-step-3.log |  42 ++++++++
+ ops/evidence/2026-12-05/task-07/raw/p-step-4.log | 131 +++++++++++++++++++++++
+ 10 files changed, 430 insertions(+), 2 deletions(-)
+
+Post-Step-5 evidence commit status:
+$ git status --short --branch
+## YangJunMan/t07-part-p

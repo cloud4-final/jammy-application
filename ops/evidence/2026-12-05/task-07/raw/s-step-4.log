@@ -1,0 +1,257 @@
+
+===== Part S scoped tests and toolchain =====
+$ go version
+go version go1.27.4 darwin/arm64
+$ golangci-lint version
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+$ helm version --short
+v4.3.2+g8346aaa
+$ helm plugin list
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+$ uv --version
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+$ kubeconform -v
+v0.6.7
+$ docker info --format {{.ServerVersion}}
+28.3.0
+$ go test -race -count=1 -v ./tools/plantsim/
+=== RUN   TestLoadRejectsEmptyInstanceID
+--- PASS: TestLoadRejectsEmptyInstanceID (0.00s)
+=== RUN   TestLoadUsesFileSettings
+--- PASS: TestLoadUsesFileSettings (0.00s)
+=== RUN   TestStaleEpochRejected409
+--- PASS: TestStaleEpochRejected409 (0.00s)
+=== RUN   TestAckRecordsMaxEpoch
+--- PASS: TestAckRecordsMaxEpoch (0.00s)
+=== RUN   TestRepeatedCommandIDSameResult
+--- PASS: TestRepeatedCommandIDSameResult (0.00s)
+=== RUN   TestFailedCommandDoesNotAdvanceEpoch
+--- PASS: TestFailedCommandDoesNotAdvanceEpoch (0.00s)
+=== RUN   TestCanceledCommandDoesNotAdvanceEpoch
+--- PASS: TestCanceledCommandDoesNotAdvanceEpoch (0.00s)
+=== RUN   TestMetricsLabels
+--- PASS: TestMetricsLabels (0.00s)
+=== RUN   TestCommandContinuesDispatcherTrace
+--- PASS: TestCommandContinuesDispatcherTrace (0.00s)
+=== RUN   TestNewLeaderRestoresMaxEpoch
+--- PASS: TestNewLeaderRestoresMaxEpoch (0.60s)
+=== RUN   TestStateSaveFailureIsNotAcked
+2026/12/05 16:57:23 WARN plantsim state save failed error="api down"
+--- PASS: TestStateSaveFailureIsNotAcked (0.00s)
+=== RUN   TestFollowerForwardsToLeader
+--- PASS: TestFollowerForwardsToLeader (0.00s)
+=== RUN   TestLoadRequiresPodIPUnderLeaderElection
+--- PASS: TestLoadRequiresPodIPUnderLeaderElection (0.00s)
+PASS
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	2.627s
+scoped_test_exit=0
+$ golangci-lint run ./tools/plantsim/...
+0 issues.
+scoped_lint_exit=0
+step4_scoped_status=0
+
+===== Coordinator-requested full Go regression (go test -race ./...) =====
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	43.205s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	2.354s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	3.177s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.433s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	3.946s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	12.380s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	21.077s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	4.797s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	7.147s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	21.058s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	39.488s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	2.733s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	8.165s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	4.179s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	11.850s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	11.599s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.478s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	1.573s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	1.856s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.754s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.175s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	61.427s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.743s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	17.934s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	16.457s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.202s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	2.685s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	7.393s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	1.656s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	1.813s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	8.051s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	19.561s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	1.452s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	1.428s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	4.990s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	27.675s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.514s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	2.648s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	4.483s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	2.426s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	1.718s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	1.610s
+ok  	github.com/cloud4-final/jammy-application/libs/go/k8slease	4.456s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	1.705s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	4.163s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	2.937s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	3.554s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	3.369s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	3.888s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	4.002s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	4.185s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	5.713s
+
+===== Uncached full Go regression (go test -race -count=1 ./...) =====
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	47.189s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	2.457s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	3.339s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.490s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	4.233s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	13.725s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	24.994s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	4.976s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	14.791s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	25.897s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	32.812s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	3.285s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	13.159s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	3.834s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	10.922s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	10.090s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.014s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	1.634s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	1.817s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.502s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.120s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	80.704s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	2.445s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	18.574s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	20.139s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.508s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	1.513s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	5.721s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	2.148s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	2.366s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	9.118s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	31.370s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	1.966s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	2.293s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	9.558s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	39.517s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.588s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	2.601s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	6.040s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	1.505s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	1.589s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	1.606s
+ok  	github.com/cloud4-final/jammy-application/libs/go/k8slease	10.346s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	3.715s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	2.761s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	3.149s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	1.853s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	2.616s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	2.940s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.581s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	2.877s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	3.309s
+
+===== Full lint, formatting, dashboard, Ruff, and Helm checks =====
+$ go version
+go version go1.27.4 darwin/arm64
+$ golangci-lint version
+golangci-lint has version 2.14.0 built with go1.27.0 from 114493f9 on 2026-09-24T11:07:15Z
+$ helm version --short
+v4.3.2+g8346aaa
+$ helm plugin list
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+$ uv --version
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+$ kubeconform -v
+v0.6.7
+$ docker info --format {{.ServerVersion}}
+28.3.0
+$ golangci-lint run ./...
+0 issues.
+full_lint_exit=0
+$ gofmt -l libs apps tools
+gofmt_exit=0
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: .venv
+   Building operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-s/apps/operator-dashboard
+   Building jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-s/libs/py
+      Built jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-s/libs/py
+      Built operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-s/apps/operator-dashboard
+Installed 60 packages in 217ms
+....................................................                     [100%]
+52 passed in 11.44s
+dashboard_exit=0
+$ uv run ruff check apps/operator-dashboard tests/e2e
+Installed 1 package in 12ms
+All checks passed!
+ruff_exit=0
+$ make helm-test
+helm unittest "deploy/helm/jammy-platform"
+
+### Chart [ jammy-platform ] deploy/helm/jammy-platform
+
+ PASS  archiver instances	deploy/helm/jammy-platform/tests/archiver_test.yaml
+ PASS  aws site values alignment	deploy/helm/jammy-platform/tests/aws_values_test.yaml
+ PASS  control events	deploy/helm/jammy-platform/tests/control_events_test.yaml
+ PASS  operator dashboard	deploy/helm/jammy-platform/tests/dashboard_test.yaml
+ PASS  evt-relay	deploy/helm/jammy-platform/tests/evt_relay_test.yaml
+ PASS  ingest deployments	deploy/helm/jammy-platform/tests/ingest_test.yaml
+ PASS  migration metadata	deploy/helm/jammy-platform/tests/migrate_test.yaml
+ PASS  mvp data path	deploy/helm/jammy-platform/tests/mvp_test.yaml
+ PASS  admin ingress policy	deploy/helm/jammy-platform/tests/networkpolicy_test.yaml
+ PASS  portal-publisher rollout	deploy/helm/jammy-platform/tests/portal_publisher_test.yaml
+ PASS  s3 dedicated secret, ca bundle, and nats url secret	deploy/helm/jammy-platform/tests/s3_nats_secret_test.yaml
+ PASS  workload secret configuration	deploy/helm/jammy-platform/tests/secrets_test.yaml
+ PASS  internal services	deploy/helm/jammy-platform/tests/services_test.yaml
+ PASS  workload shutdown configuration	deploy/helm/jammy-platform/tests/shutdown_test.yaml
+ PASS  split control path	deploy/helm/jammy-platform/tests/split_test.yaml
+ PASS  soft node spreading	deploy/helm/jammy-platform/tests/spread_test.yaml
+
+Charts:      1 passed, 1 total
+Test Suites: 16 passed, 16 total
+Tests:       97 passed, 97 total
+Snapshot:    0 passed, 0 total
+Time:        900.011708ms
+
+Validating mvp
+==> Linting deploy/helm/jammy-platform
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 21 resources found in 1 file - Valid: 21, Invalid: 0, Errors: 0, Skipped: 0
+Validating split
+==> Linting deploy/helm/jammy-platform
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 24 resources found in 1 file - Valid: 24, Invalid: 0, Errors: 0, Skipped: 0
+helm_test_exit=0
+step4_full_status=0
+
+===== Observed process results =====
+go test -race ./...: exit 0
+go test -race -count=1 ./...: exit 0

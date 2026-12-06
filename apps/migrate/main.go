@@ -22,6 +22,14 @@ func migrationURL() (string, error) {
 	// Prepend the metadata options so they take precedence over any duplicates.
 	const tableOptions = "x-migrations-table-quoted=true&x-migrations-table=%22public%22.%22schema_migrations%22"
 	databaseURL, _, _ = strings.Cut(databaseURL, "#")
+	// The pgx5 driver accepts the multi-host DSN (target_session_attrs=read-write)
+	// that lib/pq behind the postgres scheme cannot parse.
+	for _, scheme := range []string{"postgres://", "postgresql://"} {
+		if rest, ok := strings.CutPrefix(databaseURL, scheme); ok {
+			databaseURL = "pgx5://" + rest
+			break
+		}
+	}
 	base, query, _ := strings.Cut(databaseURL, "?")
 	databaseURL = base + "?" + tableOptions
 	if query != "" {

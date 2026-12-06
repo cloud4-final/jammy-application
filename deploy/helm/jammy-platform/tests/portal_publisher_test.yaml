@@ -5,17 +5,18 @@ values:
   - ../values-split.yaml
   - site-values.yaml
 tests:
-  - it: split_portal_publisher_uses_recreate
+  - it: split_portal_publisher_rolls_one_pod_at_a_time
     documentSelector:
       path: metadata.labels["app.kubernetes.io/component"]
       value: portal-publisher
     asserts:
       - equal:
           path: spec.strategy.type
-          value: Recreate
-      - notExists:
+          value: RollingUpdate
+      - equal:
           path: spec.strategy.rollingUpdate
-  - it: mvp_portal_publisher_uses_recreate
+          value: {maxSurge: 1, maxUnavailable: 0}
+  - it: mvp_portal_publisher_rolls_one_pod_at_a_time
     values:
       - ../values-mvp.yaml
     documentSelector:
@@ -24,4 +25,4 @@ tests:
     asserts:
       - equal:
           path: spec.strategy.type
-          value: Recreate
+          value: RollingUpdate

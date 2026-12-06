@@ -135,18 +135,22 @@ archiver:
 
 portal-publisher:
   enabled: true
-  replicas: 1
+  # Two replicas share a Kubernetes Lease; only the holder publishes.
+  replicas: 2
   spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: "1", memory: 512Mi}
   nodeSelector: {}
   tolerations: []
-  env: {}
+  env:
+    # One connection per replica: 2 x 1 keeps the site-A app budget at 46.
+    DB_POOL_MAX: "1"
 
 plantsim:
   enabled: false
-  replicas: 1
+  # Two replicas share a Kubernetes Lease; the follower forwards commands.
+  replicas: 2
   spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}

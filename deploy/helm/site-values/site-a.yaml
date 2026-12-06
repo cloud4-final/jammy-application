@@ -112,15 +112,17 @@ archiver:
         jammy.io/ingest-instance: a2
 
 portal-publisher:
-  replicas: 1
+  replicas: 2
+  spread: true
   nodeSelector:
     jammy.io/role: app
   env:
-    DB_POOL_MAX: "2"
+    DB_POOL_MAX: "1"
 
 plantsim:
   enabled: true
-  replicas: 1
+  replicas: 2
+  spread: true
   nodeSelector:
     jammy.io/role: app
 

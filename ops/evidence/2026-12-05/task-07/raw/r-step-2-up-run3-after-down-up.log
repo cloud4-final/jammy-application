@@ -1,0 +1,160 @@
+ Network jammy-local_default  Creating
+ Network jammy-local_default  Created
+ Container jammy-local-dynamodb-local-data-init-1  Creating
+ Container jammy-local-seaweedfs-1  Creating
+ Container jammy-local-pg-primary-1  Creating
+ Container jammy-local-nats-1  Creating
+ Container jammy-local-elasticmq-1  Creating
+ Container jammy-local-nats-1  Created
+ Container jammy-local-elasticmq-1  Created
+ Container jammy-local-dynamodb-local-data-init-1  Created
+ Container jammy-local-dynamodb-local-1  Creating
+ Container jammy-local-seaweedfs-1  Created
+ Container jammy-local-pg-primary-1  Created
+ Container jammy-local-pg-standby-1  Creating
+ Container jammy-local-dynamodb-local-1  Created
+ Container jammy-local-pg-standby-1  Created
+ Container jammy-local-seaweedfs-1  Starting
+ Container jammy-local-dynamodb-local-data-init-1  Starting
+ Container jammy-local-pg-primary-1  Starting
+ Container jammy-local-nats-1  Starting
+ Container jammy-local-elasticmq-1  Starting
+ Container jammy-local-dynamodb-local-data-init-1  Started
+ Container jammy-local-dynamodb-local-data-init-1  Waiting
+ Container jammy-local-nats-1  Started
+ Container jammy-local-seaweedfs-1  Started
+ Container jammy-local-elasticmq-1  Started
+ Container jammy-local-pg-primary-1  Started
+ Container jammy-local-pg-primary-1  Waiting
+ Container jammy-local-dynamodb-local-data-init-1  Exited
+ Container jammy-local-dynamodb-local-1  Starting
+ Container jammy-local-dynamodb-local-1  Started
+ Container jammy-local-pg-primary-1  Healthy
+ Container jammy-local-pg-standby-1  Starting
+ Container jammy-local-pg-standby-1  Started
+ Container jammy-local-pg-standby-1  Waiting
+ Container jammy-local-nats-1  Waiting
+ Container jammy-local-dynamodb-local-data-init-1  Waiting
+ Container jammy-local-elasticmq-1  Waiting
+ Container jammy-local-seaweedfs-1  Waiting
+ Container jammy-local-pg-primary-1  Waiting
+ Container jammy-local-dynamodb-local-1  Waiting
+ Container jammy-local-seaweedfs-1  Healthy
+ Container jammy-local-dynamodb-local-data-init-1  Exited
+ Container jammy-local-pg-primary-1  Healthy
+ Container jammy-local-dynamodb-local-1  Healthy
+ Container jammy-local-elasticmq-1  Healthy
+ Container jammy-local-nats-1  Healthy
+ Container jammy-local-pg-standby-1  Healthy
+#1 [internal] load local bake definitions
+#1 reading from stdin 468B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 1.66kB done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 0.0s
+
+#4 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#4 DONE 0.0s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 255B done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 1.50kB done
+#6 DONE 0.0s
+
+#7 [build 1/6] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#7 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#7 DONE 0.0s
+
+#8 [stage-1 1/4] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#8 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#8 DONE 0.0s
+
+#9 [build 4/6] COPY libs/go/config/ libs/go/config/
+#9 CACHED
+
+#10 [build 6/6] RUN version=v4.20.1     && module=github.com/golang-migrate/migrate/v4     && go mod download "${module}@${version}"     && cp -R --no-preserve=mode "$(go env GOMODCACHE)/${module}@${version}" /src/upstream     && (cd /src/upstream         && sed -i '/database\/stub/d' internal/cli/commands.go         && go build -trimpath -tags pgx5             -ldflags="-X main.Version=${version}" -o /out/migrate ./cmd/migrate)     && go build -trimpath -o /out/migrate-from-env ./apps/migrate
+#10 CACHED
+
+#11 [build 2/6] WORKDIR /src
+#11 CACHED
+
+#12 [stage-1 3/4] COPY --from=build /out/migrate-from-env /migrate-from-env
+#12 CACHED
+
+#13 [stage-1 2/4] COPY --from=build /out/migrate /migrate
+#13 CACHED
+
+#14 [build 5/6] COPY apps/migrate/main.go apps/migrate/main.go
+#14 CACHED
+
+#15 [build 3/6] COPY go.mod go.sum ./
+#15 CACHED
+
+#16 [stage-1 4/4] COPY contracts/db/migrations/ /migrations/
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers done
+#17 exporting manifest sha256:7cfa76e6d72be1056474f448742ffd58c752a19bc99e8fcb8308a07608271793
+#17 exporting manifest sha256:7cfa76e6d72be1056474f448742ffd58c752a19bc99e8fcb8308a07608271793 done
+#17 exporting config sha256:a54fe132faa1e5727de9ae1cdfa75e62e3e292a2d3e7476f88a143fb70aca345 done
+#17 exporting attestation manifest sha256:3907b41e4def67720ddbaf5c365bdfc39a2c7e58975637089da2a9d5c6dd2391 done
+#17 exporting manifest list sha256:8bc41da7c610166bd5092e35f01cdef466bf069fd6308518d9ba46d5a66c3980 done
+#17 naming to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-d99918f done
+#17 unpacking to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-d99918f done
+#17 DONE 0.1s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ migrate  Built
+ Container jammy-local-migrate-1  Creating
+ Container jammy-local-migrate-1  Created
+ Container jammy-local-migrate-1  Starting
+ Container jammy-local-migrate-1  Started
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+ Container jammy-local-archiver-1  Creating
+ Container jammy-local-dispatcher-1-1  Creating
+ Container jammy-local-ingest-a1-1  Creating
+ Container jammy-local-plantsim-1  Creating
+ Container jammy-local-processor-1  Creating
+ Container jammy-local-portal-publisher-1  Creating
+ Container jammy-local-ingest-a2-1  Creating
+ Container jammy-local-dispatcher-2-1  Creating
+ Container jammy-local-instruction-api-1  Creating
+ Container jammy-local-processor-1  Created
+ Container jammy-local-dispatcher-1-1  Created
+ Container jammy-local-ingest-a2-1  Created
+ Container jammy-local-portal-publisher-1  Created
+ Container jammy-local-plantsim-1  Created
+ Container jammy-local-dispatcher-2-1  Created
+ Container jammy-local-ingest-a1-1  Created
+ Container jammy-local-instruction-api-1  Created
+ Container jammy-local-archiver-1  Created
+ Container jammy-local-archiver-1  Starting
+ Container jammy-local-plantsim-1  Starting
+ Container jammy-local-ingest-a2-1  Starting
+ Container jammy-local-processor-1  Starting
+ Container jammy-local-portal-publisher-1  Starting
+ Container jammy-local-dispatcher-1-1  Starting
+ Container jammy-local-dispatcher-2-1  Starting
+ Container jammy-local-instruction-api-1  Starting
+ Container jammy-local-ingest-a1-1  Starting
+ Container jammy-local-dispatcher-1-1  Started
+ Container jammy-local-dispatcher-2-1  Started
+ Container jammy-local-plantsim-1  Started
+ Container jammy-local-portal-publisher-1  Started
+ Container jammy-local-archiver-1  Started
+ Container jammy-local-ingest-a1-1  Started
+ Container jammy-local-ingest-a2-1  Started
+ Container jammy-local-processor-1  Started
+ Container jammy-local-instruction-api-1  Started
+Ready (split): archiver, dispatcher-1, dispatcher-2, ingest-a1, ingest-a2, instruction-api, plantsim, portal-publisher, processor
