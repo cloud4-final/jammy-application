@@ -29,6 +29,22 @@ The run returned lease holder B at epoch 2. The B fence row is `jammy-b|2|t|f|t`
 
 The client and load generator were stopped after the measurement; the run's `pids` file is empty. The environment is left in the state Step 3 expects: B active, `pg-a` and `nats-a` stopped, and the remaining isolated services running.
 
+## Expected vs actual
+
+The paths below are relative to the raw artifact directory listed below.
+
+| Check | Expected | Actual | Raw path |
+|---|---|---|---|
+| `switch_seconds` | `< 60` | `18.223` | `a-to-b.json` |
+| `lost_instructions` | `0` | `0` | `a-to-b.json` |
+| `split_brain_writes` | `0` | `0` | `a-to-b.json` |
+| SQS rows | `5` | `5` | `a-to-b.json`, `sqs-ids.txt` |
+| Lease holder and epoch | `B`, epoch increased from `1` to `2` | `B`, epoch `2` | `lease-init.json`, `a-to-b.env`, `lease-after-a-to-b.json` |
+| pg-b recovery state | `f` after promotion | `f` | `pg-b-recovery-after-a-to-b.txt` |
+| jammy-b fence | epoch `2`, holder, unfenced, recently renewed | `jammy-b|2|t|f|t` | `b-fence-after-a-to-b.txt` |
+| Dispatcher B renewal failures | `0` | `0` | `dispatcher-b-step-2.log` |
+| Compose image tag | `0.1.0-34a9277` from Step 1 | `0.1.0-34a9277` | `image-tag` |
+
 ## Verification
 
 - Existing shell suites: `test_promote_b.sh` passed 11 checks; `test_demote_a.sh` passed 14 checks.
