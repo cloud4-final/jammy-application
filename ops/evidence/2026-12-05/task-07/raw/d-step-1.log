@@ -1,0 +1,26 @@
+Extract Part D Step 1 diff block from task-07.md into /tmp/t07-lease-step1.diff
+wrote /tmp/t07-lease-step1.diff (120 diff lines)
+git apply --index /tmp/t07-lease-step1.diff
+git diff --cached --check
+git diff --cached --stat
+ apps/dispatcher/internal/lease/dynamo_test.go | 115 ++++++++++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+git status --short
+A  apps/dispatcher/internal/lease/dynamo_test.go
+?? ops/
+
+Preflight from this worktree:
+graphify query "How are dispatcher lease DynamoDB clients configured and how does NewTable bind table information?"
+error: graph file not found: /Users/yang/orca/workspaces/jammy-application/t07-part-d/graphify-out/graph.json
+git reset --hard 0078dd3
+HEAD is now at 0078dd3 Merge pull request #40 from cloud4-final/YangJunMan/fix-r3-nats-split
+git status --short --branch
+## YangJunMan/t07-part-d
+git show -s --format='%H %s' HEAD
+0078dd396f7c75b17e692cbf1d9a2487333fb465 Merge pull request #40 from cloud4-final/YangJunMan/fix-r3-nats-split
+
+git commit apps/dispatcher/internal/lease/dynamo_test.go -m "test(dispatcher): require the lease table name on DynamoDB calls" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+[YangJunMan/t07-part-d e4a293e] test(dispatcher): require the lease table name on DynamoDB calls
+ 1 file changed, 115 insertions(+)
+ create mode 100644 apps/dispatcher/internal/lease/dynamo_test.go
+Code commit: e4a293e80a11d784c10123816b5e8a5372cb897f

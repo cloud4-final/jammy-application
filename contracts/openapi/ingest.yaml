@@ -60,7 +60,9 @@ paths:
                 const: 1
           content: *problemContent
         '503':
-          description: unavailable. The destination could not store the batch.
+          description: >-
+            unavailable. The batch was not stored, or storage did not confirm it.
+            Retry with the same batch_id; a batch that was stored is answered as a replay.
           headers:
             Retry-After:
               schema:

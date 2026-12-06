@@ -1,0 +1,4 @@
+Fresh split stack up window: 2026-12-05T17:56:00Z to 2026-12-05T17:56:17Z.
+Post-up PostgreSQL lease row: jammy-a|true|3|false|2026-12-05 17:55:48.465671+00.
+Post-up DynamoDB lease item: holder=jammy-a epoch=1 expires_at=1796493391.
+The subsequent 0.5-second samples are in r-step-2-epoch-monitor.txt.

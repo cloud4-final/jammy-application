@@ -1,0 +1,16 @@
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	(cached)
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	125.326s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	(cached)
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go	35.636s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	(cached)
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	(cached)
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	15.910s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	51.749s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	(cached)
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	18.329s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	36.213s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.884s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	(cached)
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	8.061s
+exit=0

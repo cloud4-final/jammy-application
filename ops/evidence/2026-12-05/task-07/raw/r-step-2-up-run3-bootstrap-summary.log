@@ -1,0 +1,4 @@
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+Ready (split): archiver, dispatcher-1, dispatcher-2, ingest-a1, ingest-a2, instruction-api, plantsim, portal-publisher, processor

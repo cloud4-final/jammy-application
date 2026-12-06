@@ -1,0 +1,228 @@
+suite: high availability placement and priority
+templates:
+  - deployment-app.yaml
+  - deployment-ingest.yaml
+  - deployment-archiver.yaml
+  - pdb.yaml
+  - priorityclass.yaml
+tests:
+  - it: pdb maxUnavailable 1 for every replicated app
+    template: pdb.yaml
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+    asserts:
+      - hasDocuments:
+          count: 10
+      - isKind:
+          of: PodDisruptionBudget
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+      - notExists:
+          path: spec.minAvailable
+  - it: priorityClassName jammy-control on instruction-api and dispatcher
+    values:
+      - ../values-split.yaml
+      - site-values.yaml
+    set:
+      archiver.instances:
+        - {name: a1, stream: raw-a1}
+        - {name: a2, stream: raw-a2}
+      plantsim.enabled: true
+      operator-dashboard.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: jammy-control
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: jammy-control
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: jammy-data
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: jammy-data
+        template: deployment-ingest.yaml
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: jammy-data
+        template: deployment-archiver.yaml
+      - notExists:
+          path: spec.template.spec.priorityClassName
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: operator-dashboard
+      - notExists:
+          path: spec.template.spec.priorityClassName
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: portal-publisher
+      - notExists:
+          path: spec.template.spec.priorityClassName
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
+      - hasDocuments:
+          count: 2
+        template: priorityclass.yaml
+      - equal:
+          path: value
+          value: 1000000
+        template: priorityclass.yaml
+        documentSelector:
+          path: metadata.name
+          value: jammy-control
+      - equal:
+          path: value
+          value: 900000
+        template: priorityclass.yaml
+        documentSelector:
+          path: metadata.name
+          value: jammy-data
+      - equal:
+          path: preemptionPolicy
+          value: PreemptLowerPriority
+        template: priorityclass.yaml
+      - equal:
+          path: globalDefault
+          value: false
+        template: priorityclass.yaml
+  - it: site-a values place control pods on three candidate nodes
+    template: deployment-app.yaml
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+    asserts:
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: portal-publisher
+      - equal:
+          path: spec.replicas
+          value: 2
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - notExists:
+          path: spec.template.spec.affinity
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.strategy
+          value:
+            type: RollingUpdate
+            rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: portal-publisher
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content: {name: WRITE_FENCE, value: "true"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+  - it: site-b values fence writes and run no dispatcher
+    template: deployment-app.yaml
+    values:
+      - ../../site-values/site-b.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: spec.replicas
+          value: 0
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: LEASE_MODE, value: dynamodb}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: WRITE_FENCE, value: "true"}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.template.spec.priorityClassName
+          value: jammy-control
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api

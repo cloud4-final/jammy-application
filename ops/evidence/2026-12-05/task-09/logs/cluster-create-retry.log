@@ -1,0 +1,28 @@
+[36mINFO[0m[0000] Prep: Network                                
+[36mINFO[0m[0000] Created network 'k3d-t9'                     
+[36mINFO[0m[0000] Created image volume k3d-t9-images           
+[36mINFO[0m[0000] Starting new tools node...                   
+[36mINFO[0m[0000] Creating initializing server node            
+[36mINFO[0m[0000] Creating node 'k3d-t9-server-0'              
+[36mINFO[0m[0001] Starting node 'k3d-t9-tools'                 
+[36mINFO[0m[0002] Creating node 'k3d-t9-server-1'              
+[36mINFO[0m[0003] Creating node 'k3d-t9-server-2'              
+[36mINFO[0m[0004] Creating node 'k3d-t9-agent-0'               
+[36mINFO[0m[0004] Using the k3d-tools node to gather environment information 
+[36mINFO[0m[0005] Starting new tools node...                   
+[36mINFO[0m[0005] Starting node 'k3d-t9-tools'                 
+[36mINFO[0m[0007] Starting cluster 't9'                        
+[36mINFO[0m[0007] Starting the initializing server...          
+[36mINFO[0m[0008] Starting node 'k3d-t9-server-0'              
+[36mINFO[0m[0017] Starting servers...                          
+[36mINFO[0m[0018] Starting node 'k3d-t9-server-1'              
+[36mINFO[0m[0057] Starting node 'k3d-t9-server-2'              
+[36mINFO[0m[0097] Starting agents...                           
+[36mINFO[0m[0099] Starting node 'k3d-t9-agent-0'               
+[36mINFO[0m[0122] All helpers already running.                 
+[36mINFO[0m[0122] Injecting records for hostAliases (incl. host.k3d.internal) and for 5 network members into CoreDNS configmap... 
+[36mINFO[0m[0125] Cluster 't9' created successfully!           
+[36mINFO[0m[0125] --kubeconfig-update-default=false --> sets --kubeconfig-switch-context=false 
+[36mINFO[0m[0125] You can now use it like this:                
+export KUBECONFIG=$(k3d kubeconfig write t9)
+kubectl cluster-info

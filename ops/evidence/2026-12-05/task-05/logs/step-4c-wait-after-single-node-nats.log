@@ -1,0 +1,10 @@
+PREFLIGHT 1/31 at 2026-12-05T02:50:55Z
+stupefied_hermann 127.0.0.1:63122->4222/tcp
+unruffled_edison 127.0.0.1:63018->4222/tcp
+k3d-t9-tools 
+k3d-t9-agent-0 
+k3d-t9-server-2 
+k3d-t9-server-1 
+k3d-t9-server-0 0.0.0.0:54233->6443/tcp
+reverent_cerf 127.0.0.1:55259->4222/tcp
+ALL_REQUIRED_PORTS_FREE at 2026-12-05T02:50:57Z

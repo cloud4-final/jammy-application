@@ -75,14 +75,26 @@ tests:
       - equal:
           path: spec.selector.matchLabels["app.kubernetes.io/component"]
           value: operator-dashboard
-  - it: rejects a dashboard NodePort
+  - it: exposes a dashboard NodePort on the http port only when configured
     set:
       operator-dashboard.enabled: true
-      operator-dashboard.service: {type: NodePort, nodePort: 30080}
+      operator-dashboard.service: {type: NodePort, nodePort: 30081}
     template: service.yaml
+    documentSelector:
+      path: metadata.name
+      value: jammy-platform-operator-dashboard
     asserts:
-      - failedTemplate:
-          errorMessage: operator-dashboard.service must use ClusterIP
+      - equal:
+          path: spec.type
+          value: NodePort
+      - equal:
+          path: spec.ports[0].name
+          value: http
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 30081
+      - notExists:
+          path: spec.ports[1]
   - it: requires instruction-api when enabled
     set:
       operator-dashboard.enabled: true

@@ -27,7 +27,7 @@ run_arm() (
     kubeconfig=$(mktemp)
     new_cluster=false
     k() {
-        docker exec -i "k3d-$project-server-0" k3s kubectl "$@"
+        docker exec -i "k3d-$project-server-0" kubectl "$@"
     }
     # Invoked by the EXIT trap below.
     # shellcheck disable=SC2329
@@ -71,6 +71,8 @@ run_arm() (
         --k3s-arg '--disable=traefik,servicelb@server:*' --timeout 180s
     k3d kubeconfig get "$project" > "$kubeconfig"
     k3d image import --cluster "$project" "${images[@]}"
+    extra_secret_args=()
+    extra_helm_args=()
     if [[ $arm == mvp ]]; then
         k label node "k3d-$project-agent-0" role=main
         lease=(--set-string dispatcher.env.LEASE_MODE=disabled)
@@ -81,6 +83,15 @@ run_arm() (
         done
         k label node "k3d-$project-agent-2" role=ingest jammy.io/ingest-instance=a1
         k label node "k3d-$project-agent-3" role=ingest jammy.io/ingest-instance=a2
+        extra_secret_args=(
+            --from-literal="NATS_URL_A1=nats://$(container_ip nats):4222"
+            --from-literal="NATS_URL_A2=nats://$(container_ip nats):4222"
+        )
+        # The split smoke Compose profile runs one NATS node, so it cannot create R3 streams.
+        extra_helm_args=(
+            --set global.controlEvents.replicas=1
+            --set ingest.jetstream.replicas=1
+        )
         lease=(
             --set-string dispatcher.env.LEASE_MODE=dynamodb
             --set-string dispatcher.env.LEASE_TABLE=jammy-site-lease
@@ -95,7 +106,8 @@ run_arm() (
         --from-literal="DATABASE_URL=postgres://jammy:jammy@$(container_ip pg-primary):5432/jammy?sslmode=disable" \
         --from-literal='HMAC_KEYS={"key-a":"fixture-secret"}' \
         --from-literal=AWS_ACCESS_KEY_ID=jammy \
-        --from-literal=AWS_SECRET_ACCESS_KEY=jammy
+        --from-literal=AWS_SECRET_ACCESS_KEY=jammy \
+        ${extra_secret_args[@]+"${extra_secret_args[@]}"}
     helm install jammy-platform "$chart" --kubeconfig "$kubeconfig" --namespace jammy \
         -f "$chart/values-$arm.yaml" -f deploy/helm/smoke-values.yaml --wait=watcher --timeout 5m \
         --set-string "global.image.tag=$tag" \
@@ -108,7 +120,8 @@ run_arm() (
         --set-string dispatcher.env.PLANT_GATEWAY_URL=http://jammy-platform-plantsim:8080 \
         --set-string dispatcher.env.AWS_REGION=ap-northeast-2 \
         --set-string dispatcher.env.AWS_DEFAULT_REGION=ap-northeast-2 \
-        "${lease[@]}"
+        "${lease[@]}" \
+        ${extra_helm_args[@]+"${extra_helm_args[@]}"}
     k -n jammy wait --for=condition=Ready pods --all --timeout=120s
     k -n jammy get pods -o wide
 )

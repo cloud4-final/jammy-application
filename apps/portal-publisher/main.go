@@ -11,12 +11,14 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/dbx"
+	"github.com/cloud4-final/jammy-application/libs/go/k8slease"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"github.com/cloud4-final/jammy-application/libs/go/s3x"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"k8s.io/client-go/kubernetes"
 )
 
 const service = "portal-publisher"
@@ -27,6 +29,7 @@ type settings struct {
 	s3Prefix     string
 	portalPrefix string
 	interval     int64
+	election     k8slease.Config
 }
 
 func load() (settings, error) {
@@ -65,6 +68,9 @@ func load() (settings, error) {
 		return settings{}, errors.New("PORTAL_INTERVAL_SECONDS must be at least 20")
 	}
 	cfg.interval = int64(interval / time.Second)
+	if cfg.election, err = k8slease.LoadConfig(cfg.InstanceID); err != nil {
+		return settings{}, err
+	}
 	return cfg, nil
 }
 
@@ -124,9 +130,33 @@ func (cfg settings) run(ctx context.Context) error {
 	defer stopDraining()
 
 	// Leave 4s of the shutdown budget for probe shutdown (1s), telemetry
-	// flush (2s) and 1s of margin.
-	publish.Run(ctx, publisher, cfg.interval, max(cfg.ShutdownTimeout-4*time.Second, 0), time.Now, publish.Sleep)
+	// flush (2s) and 1s of margin. Under leader election a publication stops
+	// at once, so it never overlaps the next leader's.
+	drain := max(cfg.ShutdownTimeout-4*time.Second, 0)
+	var client kubernetes.Interface
+	if cfg.election.Mode == k8slease.ModeKubernetes {
+		drain = 0
+		if client, err = k8slease.InClusterClient(); err != nil {
+			return err
+		}
+	}
+	elector, err := newElector(client, cfg.election, k8slease.DefaultTiming, publisher, cfg.interval, drain)
+	if err != nil {
+		return err
+	}
+	elector.Run(ctx)
 	return nil
+}
+
+// newElector publishes on interval boundaries only while this replica holds
+// the Lease (always in disabled mode).
+func newElector(client kubernetes.Interface, election k8slease.Config, timing k8slease.Timing,
+	job publish.Job, interval int64, drain time.Duration) (*k8slease.Elector, error) {
+	return k8slease.New(client, election, timing, k8slease.Callbacks{
+		OnStartedLeading: func(ctx context.Context) {
+			publish.Run(ctx, job, interval, drain, time.Now, publish.Sleep)
+		},
+	})
 }
 
 func main() {

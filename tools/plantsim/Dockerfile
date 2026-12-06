@@ -5,7 +5,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY libs/go/ libs/go/
-COPY tools/plantsim/main.go tools/plantsim/main.go
+COPY tools/plantsim/main.go tools/plantsim/state.go tools/plantsim/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/plantsim ./tools/plantsim
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5

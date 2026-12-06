@@ -1,0 +1,6 @@
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	1.452s [no tests to run]
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	9.195s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.564s [no tests to run]
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	2.006s [no tests to run]
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	2.304s [no tests to run]
+exit=0

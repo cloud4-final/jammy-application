@@ -1,0 +1,52 @@
+08:06:46Z == apply k3d-t9-server-0
+08:06:46Z ok: k3d-t9-server-0 /readyz ok
+08:06:46Z ok: node k3d-t9-server-0 Ready
+08:06:47Z ok: all nodes Ready
+08:06:47Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:06:47Z k3d-t9-server-0 config: changed
+08:06:50Z k3d-t9-server-0 k3s restarted
+08:06:55Z ok: k3d-t9-server-0 /readyz ok
+08:06:55Z ok: node k3d-t9-server-0 Ready
+08:06:56Z ok: all nodes Ready
+08:06:56Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:06:56Z ok: k3d-t9-server-0 kube-controller-manager runs as apply
+08:07:26Z ok: k3d-t9-server-0 /readyz ok
+08:07:27Z ok: node k3d-t9-server-0 Ready
+08:07:27Z ok: all nodes Ready
+08:07:27Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:07:27Z == done k3d-t9-server-0
+08:07:27Z == apply k3d-t9-server-1
+08:07:27Z ok: k3d-t9-server-1 /readyz ok
+08:07:28Z ok: node k3d-t9-server-1 Ready
+08:07:28Z ok: all nodes Ready
+08:07:28Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:07:28Z k3d-t9-server-1 config: changed
+08:07:34Z k3d-t9-server-1 k3s restarted
+08:07:50Z ok: k3d-t9-server-1 /readyz ok
+08:07:50Z ok: node k3d-t9-server-1 Ready
+08:07:51Z ok: all nodes Ready
+08:07:52Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:07:52Z ok: k3d-t9-server-1 kube-controller-manager runs as apply
+08:08:22Z ok: k3d-t9-server-1 /readyz ok
+08:08:22Z ok: node k3d-t9-server-1 Ready
+08:08:22Z ok: all nodes Ready
+08:08:23Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:08:23Z == done k3d-t9-server-1
+08:08:23Z == apply k3d-t9-server-2
+08:08:23Z ok: k3d-t9-server-2 /readyz ok
+08:08:23Z ok: node k3d-t9-server-2 Ready
+08:08:23Z ok: all nodes Ready
+08:08:24Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:08:24Z k3d-t9-server-2 config: changed
+08:08:26Z k3d-t9-server-2 k3s restarted
+08:08:31Z ok: k3d-t9-server-2 /readyz ok
+08:08:31Z ok: node k3d-t9-server-2 Ready
+08:08:31Z ok: all nodes Ready
+08:08:31Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:08:31Z ok: k3d-t9-server-2 kube-controller-manager runs as apply
+08:09:02Z ok: k3d-t9-server-2 /readyz ok
+08:09:02Z ok: node k3d-t9-server-2 Ready
+08:09:02Z ok: all nodes Ready
+08:09:02Z ok: etcd endpoint health 3/3 (k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2)
+08:09:02Z == done k3d-t9-server-2
+08:09:02Z ALL OK: apply k3d-t9-server-0 k3d-t9-server-1 k3d-t9-server-2

@@ -1,0 +1,17 @@
+$ git status --porcelain=v1
+$ python3 extract Part S Step 3 diff byte-for-byte from task-07.md
+Extracted 10651 bytes verbatim to /tmp/t07-plantsim-implementation.diff
+$ git apply --index /tmp/t07-plantsim-implementation.diff (or one --3way fallback)
+$ git diff --cached --check
+$ git diff --cached --stat
+ tools/plantsim/main.go  | 161 ++++++++++++++++++++++++++++++++++++++++++++++--
+ tools/plantsim/state.go |  68 ++++++++++++++++++++
+ 2 files changed, 225 insertions(+), 4 deletions(-)
+$ git diff --cached --name-only
+tools/plantsim/main.go
+tools/plantsim/state.go
+[YangJunMan/t07-part-s d1dafbe] feat(plantsim): lease leader with persisted max epoch
+ 2 files changed, 225 insertions(+), 4 deletions(-)
+ create mode 100644 tools/plantsim/state.go
+d1dafbea2ec584c7aa8a3da21bdc4110cb382b7c
+## YangJunMan/t07-part-s

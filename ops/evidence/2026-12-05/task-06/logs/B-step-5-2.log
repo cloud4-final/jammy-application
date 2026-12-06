@@ -1,0 +1,7 @@
+7633381 chore(evidence): task 6 part B step 4
+3f412d9 chore(evidence): task 6 part B step 3
+03009ff fix(ingest): retry raw publishes within PUBLISH_RETRY_TOTAL; check only the raw stream for readiness
+3f4f69d chore(evidence): task 6 part B step 2
+5b33b7f chore(evidence): task 6 part B step 1
+8c1209d test(ingest): add publish retry and readiness scope tests
+exit=0

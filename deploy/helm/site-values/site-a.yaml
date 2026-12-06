@@ -1,0 +1,138 @@
+# Site A (jammy-a) production values for the jammy-platform release in namespace jammy.
+# Reproduces helm release revision 11 (2026-12-03) plus the HA placement changes of 2026-12-05.
+# Secrets stay in Kubernetes: global.existingSecret jammy-platform-secrets, global.s3.existingSecret jammy-meter-s3.
+# Supply on the command line, never in git:
+#   --set-string global.image.tag=<version-sha7>
+#   --set-string global.s3.endpoint=<live value of global.s3.endpoint>
+global:
+  siteId: jammy-a
+  environment: production
+  pipelineMode: jetstream
+  existingSecret: jammy-platform-secrets
+  imagePullSecrets: []
+  monitoringNamespace: jammy-exp-obs
+  controlEvents:
+    enabled: true
+    replicas: 3
+    stream: control-jammy-a
+  nats:
+    url: ""
+    urlSecretKey: NATS_URL
+  s3:
+    bucket: jammy-meter
+    prefix: jammy-a/
+    region: garage
+    forcePathStyle: true
+    existingSecret: jammy-meter-s3
+    caConfigMap: s3-main-ca
+    caConfigMapKey: ca.crt
+
+instruction-api:
+  replicas: 2
+  spread: true
+  nodeSelector:
+    jammy.io/role: app
+  service:
+    type: NodePort
+    nodePort: 30080
+  env:
+    DB_POOL_MAX: "4"
+
+operator-dashboard:
+  enabled: true
+  replicas: 2
+  spread: true
+  service: {type: NodePort, nodePort: 30081}
+  nodeSelector:
+    role: ingest
+  tolerations: []
+  env:
+    DB_POOL_MAX: "2"
+
+dispatcher:
+  replicas: 1
+  spread: true
+  nodeSelector:
+    jammy.io/role: app
+  env:
+    ALLOCATION_MODE: ranking
+    DB_POOL_MAX: "4"
+    LEASE_MODE: disabled
+    PLANT_GATEWAY_URL: http://192.168.10.30:8080
+
+ingest:
+  impl: go
+  jetstream:
+    replicas: 3
+    maxAge: 6h
+    maxBytes: 5GiB
+    quarantine:
+      replicas: 3
+      maxAge: 168h
+      maxBytes: 1GiB
+  env:
+    NATS_DONT_RANDOMIZE: "true"
+  instances:
+    - name: a1
+      stream: raw-a1
+      natsUrlSecretKey: NATS_URL_A1
+      nodeSelector:
+        jammy.io/ingest-instance: a1
+      service:
+        type: NodePort
+        nodePort: 31801
+    - name: a2
+      stream: raw-a2
+      natsUrlSecretKey: NATS_URL_A2
+      nodeSelector:
+        jammy.io/ingest-instance: a2
+      service:
+        type: NodePort
+        nodePort: 31802
+
+processor:
+  impl: go
+  replicas: 4
+  spread: true
+  nodeSelector:
+    role: ingest
+  env:
+    DB_POOL_MAX: "6"
+    FETCH_BATCH: "256"
+    MAX_ACK_PENDING: "4000"
+
+archiver:
+  impl: go
+  replicas: 1
+  nodeSelector:
+    role: ingest
+  env:
+    JS_MAX_BYTES: 5GiB
+  instances:
+    - name: a1
+      stream: raw-a1
+      nodeSelector:
+        jammy.io/ingest-instance: a1
+    - name: a2
+      stream: raw-a2
+      nodeSelector:
+        jammy.io/ingest-instance: a2
+
+portal-publisher:
+  replicas: 2
+  spread: true
+  nodeSelector:
+    jammy.io/role: app
+  env:
+    DB_POOL_MAX: "1"
+
+plantsim:
+  enabled: true
+  replicas: 2
+  spread: true
+  nodeSelector:
+    jammy.io/role: app
+
+migrate:
+  nodeSelector:
+    role: ingest

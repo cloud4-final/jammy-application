@@ -1,0 +1,261 @@
+$ go test -race -count=1 -v ./libs/go/dbx/
+=== RUN   TestPoolDoesNotWaitForDB
+--- PASS: TestPoolDoesNotWaitForDB (0.02s)
+=== RUN   TestOpenSetsPingTimeout
+--- PASS: TestOpenSetsPingTimeout (0.00s)
+=== RUN   TestDialerDetectsDeadPeers
+--- PASS: TestDialerDetectsDeadPeers (0.00s)
+=== RUN   TestOpenFollowsPromotedPrimary
+--- PASS: TestOpenFollowsPromotedPrimary (50.16s)
+PASS
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	51.948s
+exit=0
+
+$ golangci-lint run ./libs/go/dbx/...
+Error: parallel golangci-lint is running
+The command is terminated due to an error: parallel golangci-lint is running
+exit=3
+
+Toolchain versions observed for local Step 4:
+$ go version
+go version go1.27.4 darwin/arm64
+$ golangci-lint version
+golangci-lint has version 2.14.0 built with go1.27.4 from (unknown, modified: ?, mod sum: "h1:ot8QffRa4LzAAEgtvNYrVs9esxQ7xoTwoAv6uhp4ngA=") on (unknown)
+$ helm version --short
+v4.3.1+gc0d08d0
+$ helm plugin list
+NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE 
+unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
+$ uv --version
+uv 0.12.12 (Homebrew 2026-09-09 aarch64-apple-darwin)
+$ kubeconform -v
+v0.8.0
+$ docker info --format {{.ServerVersion}}
+28.3.0
+
+$ gofmt -l libs apps tools
+exit=0
+
+$ golangci-lint run ./libs/go/dbx/... (retry after concurrent run exited)
+0 issues.
+exit=0
+
+$ docker run --rm -v "$PWD":/src -v jammy-gomod:/go/pkg/mod -v jammy-gocache:/root/.cache/go-build -e GOFLAGS=-buildvcs=false -w /src golang:1.27.4-trixie go test -race -count=1 -run TestDialerDetectsDeadPeers|TestOpenSetsPingTimeout -v ./libs/go/dbx/
+=== RUN   TestOpenSetsPingTimeout
+--- PASS: TestOpenSetsPingTimeout (0.03s)
+=== RUN   TestDialerDetectsDeadPeers
+--- PASS: TestDialerDetectsDeadPeers (0.02s)
+PASS
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	1.174s
+exit=0
+
+$ go test -race -count=1 ./...
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go	110.251s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/exportdb	3.078s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq	4.155s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit	8.724s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/seal	2.316s
+ok  	github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs	11.563s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher	51.234s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/allocate	3.720s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance	23.061s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/controlevents	74.432s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch	148.539s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction	1.583s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader	37.096s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease	4.884s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/ranking	43.483s
+ok  	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/sqsdrain	35.099s
+?   	github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay	2.215s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/cursor	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/envelope	1.702s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay	1.897s
+?   	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/source	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables	1.583s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.709s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	280.089s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	2.505s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	19.048s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	68.479s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.351s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	1.608s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	5.853s
+ok  	github.com/cloud4-final/jammy-application/apps/migrate	3.216s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher	1.946s
+ok  	github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish	39.972s
+--- FAIL: TestFencedProcessorWaitsToPullAndRecovers (33.90s)
+    jetstream_test.go:61: timed out waiting for PostgreSQL
+2026/12/05 12:13:04 WARN Asset cache refresh failed; using previous cache error="asset query failed"
+2026/12/05 12:13:04 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:13:05 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:13:06 WARN Latest state flush failed at shutdown; retrying error="still down"
+2026/12/05 12:13:06 ERROR Latest state not flushed at shutdown keys=4 error="still down"
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	36.755s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	2.064s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	1.488s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	36.257s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	85.342s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	1.480s
+ok  	github.com/cloud4-final/jammy-application/libs/go/admin	4.623s
+ok  	github.com/cloud4-final/jammy-application/libs/go/codec	11.938s
+ok  	github.com/cloud4-final/jammy-application/libs/go/config	4.166s
+ok  	github.com/cloud4-final/jammy-application/libs/go/dbx	80.189s
+ok  	github.com/cloud4-final/jammy-application/libs/go/gate	3.020s
+ok  	github.com/cloud4-final/jammy-application/libs/go/leasefence	3.966s
+ok  	github.com/cloud4-final/jammy-application/libs/go/lifecycle	2.872s
+ok  	github.com/cloud4-final/jammy-application/libs/go/logx	2.900s
+ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	2.225s
+ok  	github.com/cloud4-final/jammy-application/libs/go/obs	1.759s
+?   	github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1	[no test files]
+ok  	github.com/cloud4-final/jammy-application/libs/go/s3x	1.591s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen	2.016s
+ok  	github.com/cloud4-final/jammy-application/tools/payloadgen/gen	2.340s
+ok  	github.com/cloud4-final/jammy-application/tools/plantsim	1.653s
+FAIL
+exit=1
+
+$ go test -race -count=1 ./apps/processor-go/ (single retry per lead)
+--- FAIL: TestFencedProcessorWaitsToPullAndRecovers (57.99s)
+    jetstream_test.go:61: timed out waiting for PostgreSQL
+2026/12/05 12:22:35 WARN Asset cache refresh failed; using previous cache error="asset query failed"
+2026/12/05 12:22:35 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:22:35 WARN Latest state flush failed at shutdown; retrying error="db unavailable"
+2026/12/05 12:22:36 WARN Latest state flush failed at shutdown; retrying error="still down"
+2026/12/05 12:22:37 ERROR Latest state not flushed at shutdown keys=4 error="still down"
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	61.188s
+FAIL
+exit=1
+
+$ golangci-lint run ./...
+0 issues.
+exit=0
+
+$ uv run pytest apps/operator-dashboard
+error: Required uv version `>=0.12.24, <0.13` does not match the running version `0.12.12`
+exit=2
+
+The PATH-resolved uv 0.12.12 was rejected by pyproject.toml:7; using the already cached plan tool at ~/.cache/jammy-tools/uv (no installation).
+$ uv --version
+uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
+$ uv run pytest apps/operator-dashboard
+Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
+Creating virtual environment at: /Users/yang/.cache/jammy-tools/t07-part-a-step4-venv
+   Building jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-a/libs/py
+      Built jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-a/libs/py
+Installed 56 packages in 175ms
+============================= test session starts ==============================
+platform darwin -- Python 3.14.10, pytest-9.1.1, pluggy-1.7.0
+rootdir: /Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collected 0 items / 4 errors
+
+==================================== ERRORS ====================================
+______________________ ERROR collecting tests/test_app.py ______________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard/tests/test_app.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_app.py:9: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+_____________________ ERROR collecting tests/test_auth.py ______________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard/tests/test_auth.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_auth.py:3: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+____________________ ERROR collecting tests/test_queries.py ____________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard/tests/test_queries.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_queries.py:11: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+____________________ ERROR collecting tests/test_submit.py _____________________
+ImportError while importing test module '/Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard/tests/test_submit.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/opt/homebrew/Cellar/python@3.14/3.14.10/Frameworks/Python.framework/Versions/3.14/lib/python3.14/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+apps/operator-dashboard/tests/test_submit.py:8: in <module>
+    from operator_dashboard.auth import BasicAuth
+E   ModuleNotFoundError: No module named 'operator_dashboard'
+=========================== short test summary info ============================
+ERROR apps/operator-dashboard/tests/test_app.py
+ERROR apps/operator-dashboard/tests/test_auth.py
+ERROR apps/operator-dashboard/tests/test_queries.py
+ERROR apps/operator-dashboard/tests/test_submit.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 4 errors during collection !!!!!!!!!!!!!!!!!!!!
+============================== 4 errors in 3.58s ===============================
+exit=2
+
+$ uv run --package operator-dashboard pytest apps/operator-dashboard -q (cached uv 0.12.24)
+   Building operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard
+      Built operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-part-a/apps/operator-dashboard
+Installed 5 packages in 10ms
+....................................................                     [100%]
+52 passed in 13.42s
+exit=0
+
+$ uv run ruff check apps/operator-dashboard tests/e2e (cached uv 0.12.24)
+All checks passed!
+exit=0
+
+$ make helm-test (helm 4.3.1, kubeconform 0.8.0)
+helm unittest "deploy/helm/jammy-platform"
+
+### Chart [ jammy-platform ] deploy/helm/jammy-platform
+
+ PASS  archiver instances	deploy/helm/jammy-platform/tests/archiver_test.yaml
+ PASS  aws site values alignment	deploy/helm/jammy-platform/tests/aws_values_test.yaml
+ PASS  control events	deploy/helm/jammy-platform/tests/control_events_test.yaml
+ PASS  operator dashboard	deploy/helm/jammy-platform/tests/dashboard_test.yaml
+ PASS  evt-relay	deploy/helm/jammy-platform/tests/evt_relay_test.yaml
+ PASS  ingest deployments	deploy/helm/jammy-platform/tests/ingest_test.yaml
+ PASS  migration metadata	deploy/helm/jammy-platform/tests/migrate_test.yaml
+ PASS  mvp data path	deploy/helm/jammy-platform/tests/mvp_test.yaml
+ PASS  admin ingress policy	deploy/helm/jammy-platform/tests/networkpolicy_test.yaml
+ PASS  portal-publisher rollout	deploy/helm/jammy-platform/tests/portal_publisher_test.yaml
+ PASS  s3 dedicated secret, ca bundle, and nats url secret	deploy/helm/jammy-platform/tests/s3_nats_secret_test.yaml
+ PASS  workload secret configuration	deploy/helm/jammy-platform/tests/secrets_test.yaml
+ PASS  internal services	deploy/helm/jammy-platform/tests/services_test.yaml
+ PASS  workload shutdown configuration	deploy/helm/jammy-platform/tests/shutdown_test.yaml
+ PASS  split control path	deploy/helm/jammy-platform/tests/split_test.yaml
+ PASS  soft node spreading	deploy/helm/jammy-platform/tests/spread_test.yaml
+
+Charts:      1 passed, 1 total
+Test Suites: 16 passed, 16 total
+Tests:       97 passed, 97 total
+Snapshot:    0 passed, 0 total
+Time:        1.070631334s
+
+Validating mvp
+==> Linting deploy/helm/jammy-platform
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 21 resources found in 1 file - Valid: 21, Invalid: 0, Errors: 0, Skipped: 0
+Validating split
+==> Linting deploy/helm/jammy-platform
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+Summary: 24 resources found in 1 file - Valid: 24, Invalid: 0, Errors: 0, Skipped: 0
+exit=0

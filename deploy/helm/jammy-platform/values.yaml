@@ -31,6 +31,11 @@ global:
     # Optional ConfigMap containing a CA certificate mounted as AWS_CA_BUNDLE for S3 clients only.
     caConfigMap: ""
     caConfigMapKey: ca.crt
+  # Object store for the archiver only. garage uses the global.s3 endpoint,
+  # region, forcePathStyle and caConfigMap. aws ignores those four and uses
+  # AWS S3 in ap-northeast-2 with virtual-hosted-style requests.
+  archive:
+    store: garage
   otlpEndpoint: ""
   monitoringNamespace: monitoring
   environment: production
@@ -130,18 +135,22 @@ archiver:
 
 portal-publisher:
   enabled: true
-  replicas: 1
+  # Two replicas share a Kubernetes Lease; only the holder publishes.
+  replicas: 2
   spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}
     limits: {cpu: "1", memory: 512Mi}
   nodeSelector: {}
   tolerations: []
-  env: {}
+  env:
+    # One connection per replica: 2 x 1 keeps the site-A app budget at 46.
+    DB_POOL_MAX: "1"
 
 plantsim:
   enabled: false
-  replicas: 1
+  # Two replicas share a Kubernetes Lease; the follower forwards commands.
+  replicas: 2
   spread: false
   resources:
     requests: {cpu: 100m, memory: 128Mi}
@@ -171,3 +180,15 @@ migrate:
   nodeSelector: {}
   tolerations: []
   env: {}
+
+portalWeb:
+  enabled: false
+  image: ""
+  imagePullPolicy: IfNotPresent
+  nodeSelector: {}
+  secretName: jammy-platform-portal-web
+  reports:
+    bucket: jammy-reports
+    prefix: ""
+  service:
+    type: ClusterIP

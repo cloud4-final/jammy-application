@@ -1,0 +1,7 @@
+2026/12/05 04:47:19 WARN Batch storage failed batch_id=batch-1 error="context deadline exceeded"
+--- FAIL: TestIngestReturns503WhenAckUnknown (3.12s)
+    server_test.go:407: 503 detail = Storage cannot accept the batch, want "The batch was not stored or its storage was not confirmed; retry with the same batch_id"
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	3.830s
+FAIL
+exit=1

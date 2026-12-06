@@ -1,0 +1,38 @@
+$ git status --short --branch (before Step 5 evidence commit)
+## YangJunMan/t07-part-s
+$ git log --oneline --reverse 1eb5d02..HEAD
+7a3c161 test(plantsim): add leader state and forwarding tests
+0a7961c docs(evidence): task-07 s step 1
+f7d68d2 docs(evidence): task-07 s step 2
+d1dafbe feat(plantsim): lease leader with persisted max epoch
+a1d4c64 docs(evidence): task-07 s step 3
+a558315 docs(evidence): task-07 s step 4
+$ git diff --stat 1eb5d02..HEAD
+ ops/evidence/2026-12-05/task-07/raw/s-step-1.log |  19 ++
+ ops/evidence/2026-12-05/task-07/raw/s-step-2.log |  31 +++
+ ops/evidence/2026-12-05/task-07/raw/s-step-3.log |  17 ++
+ ops/evidence/2026-12-05/task-07/raw/s-step-4.log | 257 +++++++++++++++++++++++
+ ops/evidence/2026-12-05/task-07/s-step-1.md      |   8 +
+ ops/evidence/2026-12-05/task-07/s-step-2.md      |   6 +
+ ops/evidence/2026-12-05/task-07/s-step-3.md      |   7 +
+ ops/evidence/2026-12-05/task-07/s-step-4.md      |   7 +
+ tools/plantsim/main.go                           | 161 +++++++++++++-
+ tools/plantsim/main_test.go                      |  94 +++++++++
+ tools/plantsim/state.go                          |  68 ++++++
+ 11 files changed, 671 insertions(+), 4 deletions(-)
+$ git diff --name-only 1eb5d02..HEAD
+ops/evidence/2026-12-05/task-07/raw/s-step-1.log
+ops/evidence/2026-12-05/task-07/raw/s-step-2.log
+ops/evidence/2026-12-05/task-07/raw/s-step-3.log
+ops/evidence/2026-12-05/task-07/raw/s-step-4.log
+ops/evidence/2026-12-05/task-07/s-step-1.md
+ops/evidence/2026-12-05/task-07/s-step-2.md
+ops/evidence/2026-12-05/task-07/s-step-3.md
+ops/evidence/2026-12-05/task-07/s-step-4.md
+tools/plantsim/main.go
+tools/plantsim/main_test.go
+tools/plantsim/state.go
+$ git rev-parse HEAD
+a55831598912382f0a519f078349164f6692b398
+$ git status --short --branch (after Step 5 evidence commit)
+## YangJunMan/t07-part-s

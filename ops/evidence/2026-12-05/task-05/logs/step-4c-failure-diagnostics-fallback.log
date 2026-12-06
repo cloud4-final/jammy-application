@@ -1,0 +1,1147 @@
+=== 2026-12-05T03:43:49Z k3d-jammy-helm-mvp-97563-server-0
+E1205 03:43:50.360824     159 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:43:50.363645     159 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:43:50.369970     159 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:43:50.381548     159 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:43:50.468022     159 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+Error from server (ServiceUnavailable): the server is currently unable to handle the request
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:44:43Z k3d-jammy-helm-mvp-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:45:18Z k3d-jammy-helm-mvp-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:46:07Z k3d-jammy-helm-mvp-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:46:54Z k3d-jammy-helm-mvp-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:47:41Z k3d-jammy-helm-mvp-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:48:23Z k3d-jammy-helm-mvp-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:48:50Z k3d-jammy-helm-mvp-97563-server-0
+NAME                           READY   STATUS    RESTARTS   AGE   IP          NODE                               NOMINATED NODE   READINESS GATES
+jammy-platform-migrate-hqmp4   1/1     Running   0          15s   10.42.1.2   k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+=== 2026-12-05T03:49:13Z k3d-jammy-helm-mvp-97563-server-0
+NAME                                              READY   STATUS              RESTARTS   AGE   IP          NODE                               NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-58db686f-9wkz5            0/1     ContainerCreating   0          17s   <none>      k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+jammy-platform-dispatcher-8747c64b5-zvnnv         1/1     Running             0          18s   10.42.1.3   k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-85c88858d7-9x846         0/1     ContainerCreating   0          18s   <none>      k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+jammy-platform-instruction-api-67fc74588f-rmfhl   0/1     ContainerCreating   0          17s   <none>      k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-7fc797f89b-mhwxq          1/1     Running             0          18s   10.42.1.4   k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+jammy-platform-portal-publisher-85585bcb9-4xqht   0/1     ContainerCreating   0          18s   <none>      k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+jammy-platform-processor-66c7594b75-dvp26         1/1     Running             0          18s   10.42.1.5   k3d-jammy-helm-mvp-97563-agent-0   <none>           <none>
+--- describe jammy-platform-ingest-a1-85c88858d7-9x846
+    Medium:      
+    SizeLimit:   <unset>
+QoS Class:       Burstable
+Node-Selectors:  role=main
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+Events:
+  Type     Reason     Age   From               Message
+  ----     ------     ----  ----               -------
+  Normal   Scheduled  18s   default-scheduler  Successfully assigned jammy/jammy-platform-ingest-a1-85c88858d7-9x846 to k3d-jammy-helm-mvp-97563-agent-0
+  Normal   Pulling    17s   kubelet            spec.containers{ingest}: Pulling image "ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3"
+  Normal   Pulled     1s    kubelet            spec.containers{ingest}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-0078dd3" in 15.523s (15.523s including waiting). Image size: 16706251 bytes.
+  Normal   Created    1s    kubelet            spec.containers{ingest}: Container created
+  Normal   Started    1s    kubelet            spec.containers{ingest}: Container started
+  Warning  Unhealthy  1s    kubelet            spec.containers{ingest}: Readiness probe failed: Get "http://10.42.1.7:9090/readyz": dial tcp 10.42.1.7:9090: connect: connection refused
+--- logs jammy-platform-ingest-a1-85c88858d7-9x846
+=== 2026-12-05T03:49:56Z k3d-jammy-helm-split-97563-server-0
+E1205 03:49:57.116867     115 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.118680     115 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.119836     115 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.121192     115 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.121491     115 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+The connection to the server localhost:8080 was refused - did you specify the right host or port?
+--- describe E1205
+E1205 03:49:57.550228     151 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.550564     151 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.552676     151 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.553263     151 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+E1205 03:49:57.555401     151 memcache.go:381] "Couldn't get current server API group list" err="Get \"http://localhost:8080/api?timeout=32s\": dial tcp [::1]:8080: connect: connection refused"
+The connection to the server localhost:8080 was refused - did you specify the right host or port?
+--- logs E1205
+E1205 03:49:57.883554     185 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:49:57.896331     185 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:49:57.903531     185 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+E1205 03:49:57.911722     185 memcache.go:381] "Couldn't get current server API group list" err="the server is currently unable to handle the request"
+Error from server (ServiceUnavailable): the server is currently unable to handle the request
+--- describe E1205
+Error from server (NotFound): namespaces "jammy" not found
+--- logs E1205
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+--- describe E1205
+Error from server (NotFound): namespaces "jammy" not found
+--- logs E1205
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:50:20Z k3d-jammy-helm-split-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:50:43Z k3d-jammy-helm-split-97563-server-0
+No resources found in jammy namespace.
+--- describe No
+Error from server (NotFound): namespaces "jammy" not found
+--- logs No
+error: error from server (NotFound): namespaces "jammy" not found in namespace "jammy"
+=== 2026-12-05T03:51:07Z k3d-jammy-helm-split-97563-server-0
+No resources found in jammy namespace.
+--- describe jammy-platform-archiver-76d774fb56-6zkbs
+    Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:     
+    SizeLimit:  <unset>
+  stage:
+    Type:        EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:      
+    SizeLimit:   <unset>
+QoS Class:       Burstable
+Node-Selectors:  role=ingest
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+Events:
+  Type    Reason     Age   From               Message
+  ----    ------     ----  ----               -------
+  Normal  Scheduled  1s    default-scheduler  Successfully assigned jammy/jammy-platform-archiver-76d774fb56-6zkbs to k3d-jammy-helm-split-97563-agent-3
+--- logs jammy-platform-archiver-76d774fb56-6zkbs
+Error from server (BadRequest): container "archiver" in pod "jammy-platform-archiver-76d774fb56-6zkbs" is waiting to start: ContainerCreating
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+  PodScheduled                True 
+Volumes:
+  tmp:
+    Type:        EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:      
+    SizeLimit:   <unset>
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type    Reason     Age   From               Message
+  ----    ------     ----  ----               -------
+  Normal  Scheduled  1s    default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+Error from server (BadRequest): container "dispatcher" in pod "jammy-platform-dispatcher-f54b57b56-brgzb" is waiting to start: ContainerCreating
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+Volumes:
+  tmp:
+    Type:        EmptyDir (a temporary directory that shares a pod's lifetime)
+    Medium:      
+    SizeLimit:   <unset>
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type    Reason     Age   From               Message
+  ----    ------     ----  ----               -------
+  Normal  Scheduled  2s    default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal  Pulling    2s    kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+Error from server (BadRequest): container "dispatcher" in pod "jammy-platform-dispatcher-f54b57b56-hxkr4" is waiting to start: ContainerCreating
+=== 2026-12-05T03:51:31Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE   IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          24s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          24s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          24s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          24s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          24s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          24s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          24s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          24s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          24s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  24s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    19s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     14s               kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    14s               kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    14s               kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  14s               kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  4s (x2 over 14s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:51:18.636839138Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:19.634773305Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:20.664487958Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:21.704432Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:22.808718751Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:23.808521293Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:24.821345877Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:25.820515335Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:26.828806336Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:27.833516961Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:28.840386545Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:29.848571879Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:30.857149421Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:31.858821213Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:32.871850589Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  25s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    24s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     19s               kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    19s               kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    19s               kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  19s               kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  8s (x3 over 19s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:51:18.462367013Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:19.469264763Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:20.502802791Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:21.5087005Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:22.570712126Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:23.597113334Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:24.615053126Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:25.63289771Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:26.637924836Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:27.642383753Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:28.65330992Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:29.663747712Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:30.668953379Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:31.673709005Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:32.699606047Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:51:53Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE   IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          46s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          46s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          46s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          46s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          46s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          46s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          46s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          46s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          46s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  46s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    42s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     37s               kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    37s               kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    37s               kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  37s               kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  7s (x4 over 37s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:51:36.894719591Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:37.906185674Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:38.911234383Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:39.916701092Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:40.935420718Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:41.93696426Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:42.948673927Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:43.965701844Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:44.969503928Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:45.973134137Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:46.978573512Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:47.987874554Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:50.010820222Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:52.027986792Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:54.052107126Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                From               Message
+  ----     ------     ----               ----               -------
+  Normal   Scheduled  47s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    46s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     41s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    41s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    41s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  41s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  10s (x5 over 41s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:51:38.765037425Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:39.823101592Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:40.853475676Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:41.85938251Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:42.866785969Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:43.903618094Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:44.90516822Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:45.91602422Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:46.943939179Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:47.952503346Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:48.99919693Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:51.012170791Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:53.036389751Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:55.114831043Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:51:56.148595877Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:52:16Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE   IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          68s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          68s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          68s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          68s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          68s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          68s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          68s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          68s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          68s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  69s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    64s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     59s               kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    59s               kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    59s               kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  59s               kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  9s (x6 over 59s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:52:00.116150754Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:01.121648505Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:02.148063713Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:03.216994047Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:04.224702589Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:05.261088257Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:06.270490882Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:07.275157299Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:08.2830328Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:09.316651884Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:10.341286092Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:12.35188526Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:13.35801951Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:15.37698522Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:17.412520679Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  69s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    69s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     64s               kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    64s               kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    64s               kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  64s               kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  3s (x8 over 64s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:51:59.164889087Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:00.170941587Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:01.174274796Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:02.19848338Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:03.271083131Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:04.270676256Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:05.29786884Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:06.312838257Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:07.315917549Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:08.323465383Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:09.336300259Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:11.349712051Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:14.375125553Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:16.394357512Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:18.418573013Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:52:38Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE   IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          91s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          91s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          91s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          91s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          91s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          91s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          91s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          91s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          91s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  91s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    86s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     81s               kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    81s               kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    81s               kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  81s               kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  5s (x9 over 81s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:52:24.47753971Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:25.485161377Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:26.490417544Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:27.496113045Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:28.508808128Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:29.511306837Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:30.524542463Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:31.52753838Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:32.536800714Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:33.550426131Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:34.554582631Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:35.563670257Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:36.568429049Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:37.576695758Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:38.581162633Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                From               Message
+  ----     ------     ----               ----               -------
+  Normal   Scheduled  92s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    91s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     86s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    86s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    86s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  86s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  1s (x11 over 86s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:52:25.501290585Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:26.506392961Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:27.509207503Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:28.517149712Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:29.531876587Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:30.540275629Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:31.548421671Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:32.56073213Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:33.573821047Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:34.567547173Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:35.571922923Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:36.578543132Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:37.582965424Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:38.586856008Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:39.60407305Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:53:00Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE    IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          112s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          112s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          112s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          112s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          112s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          112s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          112s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          112s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          112s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                 From               Message
+  ----     ------     ----                ----               -------
+  Normal   Scheduled  112s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    108s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     103s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    103s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    103s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  103s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  7s (x11 over 103s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:52:41.609987718Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:42.647374802Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:43.658440886Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:44.673018053Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:45.676165762Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:47.694993554Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:48.699030763Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:49.722307555Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:50.727792625Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:51.735884833Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:52.736184084Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:54.75435296Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:56.760349002Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:57.76768892Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:00.804698004Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                 From               Message
+  ----     ------     ----                ----               -------
+  Normal   Scheduled  113s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    112s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     107s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    107s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    107s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  107s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  2s (x13 over 107s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:52:41.615545801Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:43.651268219Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:44.656875886Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:45.662157137Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:46.705607095Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:47.700456637Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:48.704868055Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:50.717419375Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:51.724752583Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:52.732031376Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:53.752703209Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:55.758569794Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:58.77524542Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:52:59.804356671Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:00.811934338Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:53:22Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          2m14s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          2m14s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          2m14s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          2m14s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          2m14s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          2m14s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          2m14s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          2m14s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          2m14s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                 From               Message
+  ----     ------     ----                ----               -------
+  Normal   Scheduled  2m14s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    2m10s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     2m5s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    2m5s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    2m5s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  2m5s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  9s (x13 over 2m5s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:53:06.939187841Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:07.936168799Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:08.942240842Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:09.946084634Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:10.962009509Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:11.966100343Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:12.969350552Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:14.998945761Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:15.997953095Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:17.007183345Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:18.011028054Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:19.020061721Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:20.035215597Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:21.058858125Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:23.085419251Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                 From               Message
+  ----     ------     ----                ----               -------
+  Normal   Scheduled  2m15s               default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    2m14s               kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     2m9s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    2m9s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    2m9s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  2m9s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  2s (x16 over 2m9s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:53:04.89601784Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:05.90009034Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:07.912092633Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:08.920272508Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:09.92793805Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:10.944735301Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:11.944446551Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:12.956354552Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:14.010803719Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:15.013669178Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:16.017534887Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:17.021339387Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:18.025147929Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:19.028505388Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:22.072911625Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:53:45Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          2m37s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          2m37s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          2m37s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          2m37s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          2m37s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          2m37s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          2m37s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          2m37s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          2m37s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  2m37s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    2m32s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     2m27s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    2m27s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    2m27s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  2m27s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  0s (x17 over 2m27s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:53:28.142378711Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:29.145435295Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:31.16383988Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:32.168001172Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:33.173185547Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:34.195781631Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:35.199527257Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:36.202393257Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:38.222828091Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:39.227423717Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:40.242453967Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:42.265822593Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:43.266621677Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:44.277428886Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:45.287904095Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  2m38s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    2m37s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     2m32s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    2m32s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    2m32s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  2m32s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  5s (x18 over 2m32s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:53:30.176203171Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:31.168027171Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:32.17195913Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:33.178931506Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:35.192882632Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:36.197768049Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:37.231820632Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:38.233004966Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:39.238976133Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:41.278262593Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:42.295990968Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:43.292740135Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:44.297274386Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:45.306275511Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:46.312205887Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:54:06Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          2m58s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          2m58s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          2m58s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          2m58s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          2m58s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          2m58s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          2m58s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          2m58s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          2m58s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  2m59s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    2m54s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     2m49s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    2m49s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    2m49s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  2m49s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  2s (x19 over 2m49s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:53:48.333639138Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:50.36952143Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:51.367586833Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:52.382109667Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:53.390954251Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:55.454718919Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:56.460621002Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:57.466660253Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:58.53055992Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:59.573568129Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:00.569451004Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:01.589578546Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:03.614538756Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:05.621810173Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:08.710894383Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  3m1s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    3m                   kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     2m55s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    2m55s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    2m55s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  2m55s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  8s (x20 over 2m55s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:53:51.386128375Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:52.402057875Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:53.404305251Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:54.552340668Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:55.529075919Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:56.534764002Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:57.539577586Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:53:58.564040545Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:00.575736921Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:02.593109672Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:04.61555384Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:06.627618466Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:07.731945174Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:08.76969855Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:09.758815967Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:54:30Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          3m22s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          3m22s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          3m22s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          3m22s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          3m22s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          3m22s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          3m22s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          3m22s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          3m22s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  3m22s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    3m17s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     3m12s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    3m12s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    3m12s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  3m12s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  4s (x22 over 3m12s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:54:14.779543928Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:15.78383497Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:16.798715845Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:17.805948346Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:18.845033096Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:20.879818375Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:22.901763417Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:23.905671251Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:25.076425585Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:26.073981377Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:27.078912753Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:28.097275545Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:29.10494792Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:30.109475129Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:31.11483663Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  3m23s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    3m22s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     3m17s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    3m17s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    3m17s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  3m17s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  6s (x23 over 3m17s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:54:14.817739928Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:15.821606012Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:16.82711172Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:17.829784054Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:19.85077918Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:21.9372665Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:22.925751584Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:23.932363751Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:25.998382169Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:27.005896044Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:28.024373003Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:29.040167754Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:30.046357212Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:31.051764255Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:32.136002213Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:54:52Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          3m45s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          3m45s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          3m45s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          3m45s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          3m45s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          3m45s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          3m45s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          3m45s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          3m45s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  3m45s                default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    3m41s                kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     3m36s                kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    3m36s                kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    3m36s                kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  3m36s                kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  8s (x24 over 3m36s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:54:34.143238381Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:35.147004465Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:36.156097424Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:38.170201133Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:40.255958134Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:41.254224009Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:42.26254276Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:43.265474802Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:45.311409761Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:46.314627595Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:47.341746096Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:48.361853221Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:49.395393888Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:51.40116075Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:53.472543209Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                   From               Message
+  ----     ------     ----                  ----               -------
+  Normal   Scheduled  3m46s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    3m45s                 kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     3m40s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    3m40s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    3m40s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  3m40s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  19s (x24 over 3m40s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:54:35.137628673Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:36.14852884Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:37.162769382Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:39.197911175Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:41.238968634Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:42.252726218Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:43.257597094Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:44.339521386Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:45.348135386Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:46.350949012Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:47.367447179Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:48.387946763Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:50.394766055Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:52.430629167Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:54.457841168Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:55:15Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE    IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          4m7s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          4m7s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          4m7s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          4m7s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          4m7s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          4m7s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          4m7s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          4m7s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          4m7s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                   From               Message
+  ----     ------     ----                  ----               -------
+  Normal   Scheduled  4m7s                  default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    4m3s                  kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     3m58s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    3m58s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    3m58s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  3m58s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  30s (x24 over 3m58s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:54:59.523995087Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:00.546020963Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:01.54884813Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:02.640741422Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:03.642581589Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:04.648899715Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:05.657159757Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:06.660609757Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:07.729154716Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:08.727503467Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:09.737127759Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:10.739985467Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:12.759834552Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:13.768068969Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:15.837639012Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                  From               Message
+  ----     ------     ----                 ----               -------
+  Normal   Scheduled  4m8s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    4m7s                 kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     4m2s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    4m2s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    4m2s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  4m2s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  41s (x24 over 4m2s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:54:58.531361378Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:54:59.551979337Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:00.556451963Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:01.562214046Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:03.599973131Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:04.603594715Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:05.610649965Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:06.627758966Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:08.682276508Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:09.69284855Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:10.702500384Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:11.763220718Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:12.766072093Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:14.784508094Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:16.818443845Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:55:37Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          4m29s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          4m29s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          4m29s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          4m29s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          4m29s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          4m29s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          4m29s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          4m29s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          4m29s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                   From               Message
+  ----     ------     ----                  ----               -------
+  Normal   Scheduled  4m29s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    4m24s                 kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     4m19s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    4m19s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    4m19s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  4m19s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  51s (x24 over 4m19s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:55:21.914698459Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:22.957959417Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:24.963956085Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:26.042261835Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:27.036097836Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:28.045469836Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:29.08072192Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:30.082785046Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:31.08651413Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:32.114254213Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:33.132582172Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:34.141067339Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:35.15288284Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:36.16866934Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:37.178660674Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                   From               Message
+  ----     ------     ----                  ----               -------
+  Normal   Scheduled  4m30s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    4m29s                 kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     4m24s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    4m24s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    4m24s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  4m24s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  63s (x24 over 4m24s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:55:21.931970209Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:23.965922251Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:26.195853752Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:27.130789878Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:28.139692586Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:29.157068462Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:30.160956671Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:31.165072088Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:32.202281963Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:33.204235589Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:34.215837423Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:35.220052007Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:36.23782009Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:37.243001174Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:38.258275091Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+=== 2026-12-05T03:55:58Z k3d-jammy-helm-split-97563-server-0
+NAME                                               READY   STATUS    RESTARTS   AGE     IP          NODE                                 NOMINATED NODE   READINESS GATES
+jammy-platform-archiver-76d774fb56-6zkbs           1/1     Running   0          4m50s   10.42.3.2   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-brgzb          0/1     Running   0          4m50s   10.42.4.2   k3d-jammy-helm-split-97563-agent-1   <none>           <none>
+jammy-platform-dispatcher-f54b57b56-hxkr4          0/1     Running   0          4m50s   10.42.2.3   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-ingest-a1-74cff89f87-jjjfd          1/1     Running   0          4m50s   10.42.7.2   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-ingest-a2-6d669c9897-g2694          1/1     Running   0          4m50s   10.42.3.5   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-instruction-api-b87bffbf4-5zxff     1/1     Running   0          4m50s   10.42.2.4   k3d-jammy-helm-split-97563-agent-0   <none>           <none>
+jammy-platform-plantsim-9f448c9df-dcmft            1/1     Running   0          4m50s   10.42.3.4   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+jammy-platform-portal-publisher-8475d6ff49-rkb7j   1/1     Running   0          4m50s   10.42.7.3   k3d-jammy-helm-split-97563-agent-2   <none>           <none>
+jammy-platform-processor-5db44dc48-bzvnb           1/1     Running   0          4m50s   10.42.3.3   k3d-jammy-helm-split-97563-agent-3   <none>           <none>
+--- describe jammy-platform-dispatcher-f54b57b56-brgzb
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                   From               Message
+  ----     ------     ----                  ----               -------
+  Normal   Scheduled  4m50s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-brgzb to k3d-jammy-helm-split-97563-agent-1
+  Normal   Pulling    4m46s                 kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     4m41s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.909s (4.91s including waiting). Image size: 19591857 bytes.
+  Normal   Created    4m41s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    4m41s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  4m41s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.4.2:9090/readyz": dial tcp 10.42.4.2:9090: connect: connection refused
+  Warning  Unhealthy  73s (x24 over 4m41s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-brgzb
+{"ts":"2026-12-05T03:55:45.317578011Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:46.327464178Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:47.333829887Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:48.340425054Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:49.348535263Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:50.357983889Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:51.364464583Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:52.378620834Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:53.387847626Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:54.391343085Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:55.39936646Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:56.406575461Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:57.409536503Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:58.414279337Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:59.420227462Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-brgzb","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+--- describe jammy-platform-dispatcher-f54b57b56-hxkr4
+QoS Class:       Burstable
+Node-Selectors:  role=control
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 30s
+                 node.kubernetes.io/unreachable:NoExecute op=Exists for 30s
+                 role=control:NoSchedule
+Events:
+  Type     Reason     Age                   From               Message
+  ----     ------     ----                  ----               -------
+  Normal   Scheduled  4m51s                 default-scheduler  Successfully assigned jammy/jammy-platform-dispatcher-f54b57b56-hxkr4 to k3d-jammy-helm-split-97563-agent-0
+  Normal   Pulling    4m50s                 kubelet            spec.containers{dispatcher}: Pulling image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3"
+  Normal   Pulled     4m45s                 kubelet            spec.containers{dispatcher}: Successfully pulled image "ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-0078dd3" in 4.746s (4.746s including waiting). Image size: 19591857 bytes.
+  Normal   Created    4m45s                 kubelet            spec.containers{dispatcher}: Container created
+  Normal   Started    4m45s                 kubelet            spec.containers{dispatcher}: Container started
+  Warning  Unhealthy  4m45s                 kubelet            spec.containers{dispatcher}: Readiness probe failed: Get "http://10.42.2.3:9090/readyz": dial tcp 10.42.2.3:9090: connect: connection refused
+  Warning  Unhealthy  84s (x24 over 4m45s)  kubelet            spec.containers{dispatcher}: Readiness probe failed: HTTP probe failed with statuscode: 503
+--- logs jammy-platform-dispatcher-f54b57b56-hxkr4
+{"ts":"2026-12-05T03:55:45.356815553Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:46.362316345Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:47.367652637Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:48.377065596Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:49.382372513Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:50.387810722Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:51.393425Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:52.400749042Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:53.407336834Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:54.41115371Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:55.415733835Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:56.420044044Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:57.425995669Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:58.429396753Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}
+{"ts":"2026-12-05T03:55:59.432775462Z","level":"WARN","msg":"Lease renewal failed","service":"dispatcher","instance":"jammy-platform-dispatcher-f54b57b56-hxkr4","site":"jammy-a","trace_id":"","span_id":"","error_type":"*smithy.OperationError"}

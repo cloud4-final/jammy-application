@@ -1,0 +1,10 @@
+2026/12/05 17:25:06 WARN Batch storage failed batch_id=batch-1 error="nats: no response from stream"
+--- FAIL: TestPublishRetriesDuringLeaderElection (0.86s)
+    server_test.go:1029: got HTTP 503: {"type":"https://jammy.dev/problems/unavailable","title":"Unavailable","status":503,"detail":"The batch was not stored or its storage was not confirmed; retry with the same batch_id"}
+2026/12/05 17:25:06 WARN Storage prepare failed error="stream quarantine-raw-a1: context deadline exceeded"
+--- FAIL: TestReadyzIgnoresQuarantineStream (10.83s)
+    server_test.go:1075: /readyz = 503 while only the quarantine stream lookup fails, want 200
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	12.428s
+FAIL
+exit=1

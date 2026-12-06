@@ -3,11 +3,26 @@ package dbx
 import (
 	"context"
 	"errors"
+	"net"
 	"strconv"
 	"time"
 
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Failover settings. A promoted standby is found through the multi-host
+// DATABASE_URL (target_session_attrs=read-write); these bounds make a dead
+// primary fail fast so the pool reconnects to the next host.
+const (
+	healthCheckPeriod     = 5 * time.Second
+	maxConnLifetime       = 30 * time.Minute
+	defaultConnectTimeout = 3 * time.Second
+	pingTimeout           = time.Second
+	keepAliveIdle         = 5 * time.Second
+	keepAliveInterval     = 5 * time.Second
+	keepAliveCount        = 3
+	tcpUserTimeout        = 10 * time.Second
 )
 
 // LoadConfig reads and validates DATABASE_URL, DB_POOL_MIN and DB_POOL_MAX.
@@ -51,10 +66,24 @@ func Open(ctx context.Context) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.HealthCheckPeriod = 5 * time.Second
-	cfg.MaxConnLifetime = 30 * time.Minute
+	cfg.HealthCheckPeriod = healthCheckPeriod
+	cfg.MaxConnLifetime = maxConnLifetime
+	cfg.PingTimeout = pingTimeout
 	if cfg.ConnConfig.ConnectTimeout == 0 {
-		cfg.ConnConfig.ConnectTimeout = 3 * time.Second
+		cfg.ConnConfig.ConnectTimeout = defaultConnectTimeout
 	}
+	cfg.ConnConfig.DialFunc = newDialer(cfg.ConnConfig.ConnectTimeout).DialContext
 	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
+// newDialer detects a vanished peer: keepalive probes close idle connections
+// and, on Linux, TCP_USER_TIMEOUT closes connections with unacknowledged data.
+func newDialer(connectTimeout time.Duration) *net.Dialer {
+	return &net.Dialer{
+		Timeout: connectTimeout,
+		KeepAliveConfig: net.KeepAliveConfig{
+			Enable: true, Idle: keepAliveIdle, Interval: keepAliveInterval, Count: keepAliveCount,
+		},
+		Control: setUserTimeout,
+	}
 }

@@ -1,0 +1,8 @@
+PASS: deploy/helm/jammy-platform/templates/priorityclass.yaml matches full planned file
+PASS: deploy/helm/site-values/site-a.yaml matches full planned file
+PASS: deploy/helm/site-values/site-b.yaml matches full planned file
+PASS: ops/requirements/alerts.md matches full planned file
+PASS: helpers contains exactly the four planned hunks
+PASS: schema has only the planned replicas minimum change
+comparison_exit=0
+diff_check_exit=0

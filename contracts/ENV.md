@@ -132,6 +132,7 @@ instruction-api does not connect to NATS.
 | `QUARANTINE_MAX_AGE` | `168h` | No | Quarantine stream retention age. |
 | `QUARANTINE_MAX_BYTES` | `1GiB` | No | Quarantine stream storage limit. |
 | `QUARANTINE_REPLICAS` | `JS_REPLICAS` | No | Quarantine stream replica count, 1 to 5. Read by ingest-go. |
+| `PUBLISH_RETRY_TOTAL` | `3s` | No | Ingest-go, `jetstream` mode. Total time to retry one raw-stream publish while the stream has no responder or a 1-second attempt times out (JetStream leader change). Whole number with `s`, `m` or `h`. When it runs out, ingest answers 503 with `Retry-After: 2`. |
 | `WEB_CONCURRENCY` | CPU count | No | Uvicorn worker count for ingest-py. In direct-db mode, Python ingest splits the per-pod `DB_POOL_MAX` across workers and refuses to start when `WEB_CONCURRENCY > DB_POOL_MAX`. |
 
 JetStream uses file storage, discard-new, no stream compression, and a 2-minute duplicate window. Direct-db ingest claims `processed_batches('ingest', batch_id)` in the same transaction as its raw and quarantine writes. A conflict skips both writes. The same event ID in different batches is outside batch deduplication. Each owner deletes only its own claim rows older than one day every 10 minutes.

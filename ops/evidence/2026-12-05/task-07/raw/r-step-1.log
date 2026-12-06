@@ -1,0 +1,962 @@
+Task 7 Part R Step 1 image build preflight
+HEAD=65f263e425a464fd80a60781dab838c8c18dd66d
+IMAGE_TAG=0.1.0-65f263e
+
+Compose status before stack request:
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+
+Build ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-65f263e from apps/migrate/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.66kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#2 ...
+
+#3 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#3 DONE 0.4s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#2 DONE 1.5s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [stage-1 1/4] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/6] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 52.60kB done
+#7 DONE 0.0s
+
+#8 [build 2/6] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/6] COPY go.mod go.sum ./
+#9 DONE 0.0s
+
+#10 [build 4/6] COPY libs/go/config/ libs/go/config/
+#10 DONE 0.0s
+
+#11 [build 5/6] COPY apps/migrate/main.go apps/migrate/main.go
+#11 DONE 0.0s
+
+#12 [build 6/6] RUN version=v4.20.1     && module=github.com/golang-migrate/migrate/v4     && go mod download "${module}@${version}"     && cp -R --no-preserve=mode "$(go env GOMODCACHE)/${module}@${version}" /src/upstream     && (cd /src/upstream         && sed -i '/database\/stub/d' internal/cli/commands.go         && go build -trimpath -tags pgx5             -ldflags="-X main.Version=${version}" -o /out/migrate ./cmd/migrate)     && go build -trimpath -o /out/migrate-from-env ./apps/migrate
+#12 1.167 go: downloading github.com/jackc/pgerrcode v0.0.0-20220416144525-469b46aa5efa
+#12 1.167 go: downloading github.com/jackc/pgx/v5 v5.9.2
+#12 1.403 go: downloading github.com/jackc/pgpassfile v1.0.0
+#12 1.405 go: downloading github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761
+#12 1.405 go: downloading golang.org/x/text v0.38.0
+#12 1.422 go: downloading github.com/jackc/puddle/v2 v2.2.2
+#12 1.833 go: downloading golang.org/x/sync v0.21.0
+#12 DONE 9.1s
+
+#13 [stage-1 2/4] COPY --from=build /out/migrate /migrate
+#13 CACHED
+
+#14 [stage-1 3/4] COPY --from=build /out/migrate-from-env /migrate-from-env
+#14 CACHED
+
+#15 [stage-1 4/4] COPY contracts/db/migrations/ /migrations/
+#15 CACHED
+
+#16 exporting to image
+#16 exporting layers 0.0s done
+#16 exporting manifest sha256:63f4917a414294d0844497bed0a81c9db7c759ba7fa45659ae4de8919b7d0bc0 0.0s done
+#16 exporting config sha256:a2a6a301090295943a8d9e061e617482e2df435a13dbe96a57dddb5229fe62a7 done
+#16 exporting attestation manifest sha256:4bd38335809eae7d03f3b3861c661a8228b07b5b8fec63fa9a7496ca172b23fa done
+#16 exporting manifest list sha256:e875cbddb9c4406966c26e21a09f76cb43ca42e35d99f1280bd13113bc5607cd done
+#16 naming to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-65f263e done
+#16 unpacking to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-65f263e 0.0s done
+#16 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/0ihn1uiglpw1uvvx56o6ixl20
+
+Build ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-65f263e from apps/ingest-go/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.05kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#5 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#5 DONE 0.0s
+
+#6 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#6 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 172.09kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 2/7] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/7] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [build 4/7] RUN go mod download
+#10 DONE 9.9s
+
+#11 [build 5/7] COPY libs/go/ ./libs/go/
+#11 DONE 0.2s
+
+#12 [build 6/7] COPY apps/ingest-go/ ./apps/ingest-go/
+#12 DONE 0.0s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/ingest ./apps/ingest-go
+#13 DONE 13.4s
+
+#6 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#6 CACHED
+
+#14 [stage-1 2/2] COPY --from=build /out/ingest /ingest
+#14 DONE 0.1s
+
+#15 exporting to image
+#15 exporting layers
+#15 exporting layers 0.9s done
+#15 exporting manifest sha256:ba72980c60fdbff7fef9205e02c72d7c1f3721130db9e551e789907125d913f6 done
+#15 exporting config sha256:2da9262ed75be8421915976c6d835bde25b93c44fa6c8644b34ac5b1519d9d48 done
+#15 exporting attestation manifest sha256:ad623787d2740f05e67b6584169a364c8cd2d8101f9f48e7779bbbdc748e329d done
+#15 exporting manifest list sha256:47769a60d9a2ff8274eeb90d8ee3bf8d2128cdf9f6c5f85e5d844246947565df done
+#15 naming to ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-65f263e done
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-65f263e
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-65f263e 0.2s done
+#15 DONE 1.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/v7niohudwk294ji9h8bduyuwx
+
+Build ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-65f263e from apps/instruction-api/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.09kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#5 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#5 DONE 0.0s
+
+#6 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#6 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 116.80kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 4/7] RUN go mod download
+#8 CACHED
+
+#9 [build 2/7] WORKDIR /src
+#9 CACHED
+
+#10 [build 3/7] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [build 5/7] COPY libs/go/ ./libs/go/
+#11 CACHED
+
+#12 [build 6/7] COPY apps/instruction-api/ ./apps/instruction-api/
+#12 DONE 0.1s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/instruction-api ./apps/instruction-api
+#13 DONE 13.7s
+
+#6 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#6 CACHED
+
+#14 [stage-1 2/2] COPY --from=build /out/instruction-api /instruction-api
+#14 DONE 0.1s
+
+#15 exporting to image
+#15 exporting layers
+#15 exporting layers 0.7s done
+#15 exporting manifest sha256:3e1c48639757c80e5e0c63b7e0e97c76850dada58506d8afe76cd5da0e63f0e9
+#15 exporting manifest sha256:3e1c48639757c80e5e0c63b7e0e97c76850dada58506d8afe76cd5da0e63f0e9 done
+#15 exporting config sha256:ecde76aa7f8d2b5de0a7ec35c137b9e73409b9849783ed4b51699d0185546268 done
+#15 exporting attestation manifest sha256:76a0c832285a575e79cbca8d9244ad39ca16b19aaeaf12255117677c2cf1cbea done
+#15 exporting manifest list sha256:a72ea243ca63dc647b65567ebe09a6b4469d0b14873ace55d0d523bc378af3fe done
+#15 naming to ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-65f263e done
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-65f263e 0.1s done
+#15 DONE 0.9s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/t9wfu8so9td3lp9rzy70dtdf2
+
+Build ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-65f263e from apps/dispatcher/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.06kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 313.37kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 4/7] RUN go mod download
+#8 CACHED
+
+#9 [build 2/7] WORKDIR /src
+#9 CACHED
+
+#10 [build 3/7] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [build 5/7] COPY libs/go/ ./libs/go/
+#11 CACHED
+
+#12 [build 6/7] COPY apps/dispatcher/ ./apps/dispatcher/
+#12 DONE 0.1s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/dispatcher ./apps/dispatcher
+#13 DONE 15.6s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 CACHED
+
+#14 [stage-1 2/2] COPY --from=build /out/dispatcher /dispatcher
+#14 DONE 0.1s
+
+#15 exporting to image
+#15 exporting layers
+#15 exporting layers 1.1s done
+#15 exporting manifest sha256:6efb8535a28dfae0eecbf9439ebe06752b220411bd54bcccaa65ca4d20516e88 done
+#15 exporting config sha256:fd4affc864d56b5f2f0015cfc426ca25f8061ed0479f22375903b3b9ef641fee done
+#15 exporting attestation manifest sha256:2e691129d145dd9ead119a011a5c6f5aae0673017a210f6ac99b53398b390133 done
+#15 exporting manifest list sha256:2ca5bca42a579906a4216b977d4c072d5eec15d9a35c330fc04180f199eb65cc done
+#15 naming to ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-65f263e done
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-65f263e
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-65f263e 0.2s done
+#15 DONE 1.3s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/d0mgwz0a0cj0ne2rtw5o2y4oz
+
+Build ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-65f263e from apps/processor-go/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.08kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 100.12kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 4/7] RUN go mod download
+#8 CACHED
+
+#9 [build 2/7] WORKDIR /src
+#9 CACHED
+
+#10 [build 3/7] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [build 5/7] COPY libs/go/ ./libs/go/
+#11 CACHED
+
+#12 [build 6/7] COPY apps/processor-go/ ./apps/processor-go/
+#12 DONE 0.1s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/processor ./apps/processor-go
+#13 DONE 16.6s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 CACHED
+
+#14 [stage-1 2/2] COPY --from=build /out/processor /processor
+#14 DONE 0.1s
+
+#15 exporting to image
+#15 exporting layers
+#15 exporting layers 0.9s done
+#15 exporting manifest sha256:7e68591078d5b2c1bd23d3db7ae5f04b63e6ecd8505c0a0dd13803d7592bfcdc done
+#15 exporting config sha256:14ff549147b48194d5e4cff1624934f1de23ceac324da71153ac226ca9c4fc09 done
+#15 exporting attestation manifest sha256:58f3ddff1eebe225e68fbad93a160db4b686dd5ae82260df5899e5a80036f897 done
+#15 exporting manifest list sha256:22b62ecbafbfcf63641b9c148d591b0d698ceacc66e9d70d12a647e6f71b2cfc done
+#15 naming to ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-65f263e done
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-65f263e
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-65f263e 0.2s done
+#15 DONE 1.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/q3vpixx8v68ccc0j9grqmd6o8
+
+Build ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-65f263e from apps/archiver-go/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.14kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B 0.0s done
+#4 DONE 0.0s
+
+#5 [stage-1 1/3] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 159.75kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 2/7] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/7] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [build 4/7] RUN go mod download
+#10 CACHED
+
+#11 [build 5/7] COPY libs/go/ ./libs/go/
+#11 CACHED
+
+#12 [build 6/7] COPY apps/archiver-go/ ./apps/archiver-go/
+#12 DONE 0.2s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/archiver ./apps/archiver-go     && mkdir /out/stage
+#13 DONE 24.7s
+
+#5 [stage-1 1/3] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 CACHED
+
+#14 [stage-1 2/3] COPY --from=build /out/archiver /archiver
+#14 DONE 0.2s
+
+#15 [stage-1 3/3] COPY --from=build --chown=65532:65532 /out/stage /stage
+#15 DONE 0.0s
+
+#16 exporting to image
+#16 exporting layers
+#16 exporting layers 1.2s done
+#16 exporting manifest sha256:ee5044ee5c2d30c682006e790787767256e87dbca04abf3f17ef527fbb7bd045 done
+#16 exporting config sha256:272bf1190952411a2bea756ed8e3da4efbb8ece2d9e39a7ecdaebb0748beb891 done
+#16 exporting attestation manifest sha256:207b2fed76279739942bf3e23096015d74da07a81c8c7b2489a01c1d1b62b64e done
+#16 exporting manifest list sha256:4848c29d6eb45d7e5ed2364f590a8d85506b52d2570374af14a9c42259baa3e8 done
+#16 naming to ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-65f263e done
+#16 unpacking to ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-65f263e
+#16 unpacking to ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-65f263e 0.2s done
+#16 DONE 1.5s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/mercmobwtngxnp94ulajwtplp
+
+Build ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-65f263e from apps/portal-publisher/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.11kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 54.92kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 2/7] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/7] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [build 4/7] RUN go mod download
+#10 CACHED
+
+#11 [build 5/7] COPY libs/go/ ./libs/go/
+#11 CACHED
+
+#12 [build 6/7] COPY apps/portal-publisher/ ./apps/portal-publisher/
+#12 DONE 0.1s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/portal-publisher ./apps/portal-publisher
+#13 DONE 52.6s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 CACHED
+
+#14 [stage-1 2/2] COPY --from=build /out/portal-publisher /portal-publisher
+#14 DONE 0.2s
+
+#15 exporting to image
+#15 exporting layers
+#15 exporting layers 2.5s done
+#15 exporting manifest sha256:e8f1223420912734fb04991a5619cfefad9d1dc9c762a05abe289f6a9d519403 done
+#15 exporting config sha256:5a80279d4cc733925864feb8d81eaa456b17856a84c54bed09997cc9288d1754 done
+#15 exporting attestation manifest sha256:e4aeaba992bb0a2f77e92964365d0758555bd0f5fce35bbd6f531eb8e4838366 done
+#15 exporting manifest list sha256:fc50e35a239150a454e9167db34bf58c7ed8260aefe9aca2ca368777ca08496a done
+#15 naming to ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-65f263e done
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-65f263e
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-65f263e 0.4s done
+#15 DONE 2.9s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/tdwlactmfe7fsxixnpc33kpj1
+
+Build ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-65f263e from tools/plantsim/Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.05kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#2 DONE 0.1s
+
+#3 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#3 DONE 0.1s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 255B done
+#4 DONE 0.0s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 13.91kB done
+#7 DONE 0.0s
+
+#8 [build 2/7] WORKDIR /src
+#8 CACHED
+
+#9 [build 3/7] COPY go.mod go.sum ./
+#9 CACHED
+
+#10 [build 4/7] RUN go mod download
+#10 DONE 13.3s
+
+#11 [build 5/7] COPY libs/go/ libs/go/
+#11 DONE 0.2s
+
+#12 [build 6/7] COPY tools/plantsim/main.go tools/plantsim/main.go
+#12 DONE 0.0s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/plantsim ./tools/plantsim
+#13 45.04 # github.com/cloud4-final/jammy-application/tools/plantsim
+#13 45.04 tools/plantsim/main.go:67:11: undefined: epochStore
+#13 45.04 tools/plantsim/main.go:343:15: undefined: configMapStore
+#13 ERROR: process "/bin/sh -c CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/plantsim ./tools/plantsim" did not complete successfully: exit code: 1
+------
+ > [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/plantsim ./tools/plantsim:
+45.04 # github.com/cloud4-final/jammy-application/tools/plantsim
+45.04 tools/plantsim/main.go:67:11: undefined: epochStore
+45.04 tools/plantsim/main.go:343:15: undefined: configMapStore
+------
+Dockerfile:9
+--------------------
+   7 |     COPY libs/go/ libs/go/
+   8 |     COPY tools/plantsim/main.go tools/plantsim/main.go
+   9 | >>> RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/plantsim ./tools/plantsim
+  10 |
+  11 |     FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/plantsim ./tools/plantsim" did not complete successfully: exit code: 1
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/twx6ye8l924xts1dntswu36wk
+
+Coordinator unavailable; local build choice: create a temporary Dockerfile in /tmp adding the omitted state.go COPY, without editing the repository Dockerfile.
+Temporary Dockerfile: /tmp/t07-r-plantsim.Dockerfile
+Build ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-65f263e with the temporary Dockerfile
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from t07-r-plantsim.Dockerfile
+#1 transferring dockerfile: 1.12kB 0.0s done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#2 DONE 0.5s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 1.2s
+
+#4 [internal] load .dockerignore
+#4 transferring context:
+#4 transferring context: 255B done
+#4 DONE 0.2s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#5 DONE 0.0s
+
+#6 [build 1/8] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#6 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 3.93kB done
+#7 DONE 0.0s
+
+#8 [build 2/8] WORKDIR /src
+#8 CACHED
+
+#9 [build 5/8] COPY libs/go/ libs/go/
+#9 CACHED
+
+#10 [build 3/8] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [build 4/8] RUN go mod download
+#11 CACHED
+
+#12 [build 6/8] COPY tools/plantsim/main.go tools/plantsim/main.go
+#12 CACHED
+
+#13 [build 7/8] COPY tools/plantsim/state.go tools/plantsim/state.go
+#13 DONE 0.1s
+
+#14 [build 8/8] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/plantsim ./tools/plantsim
+#14 DONE 51.1s
+
+#5 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#5 CACHED
+
+#15 [stage-1 2/2] COPY --from=build /out/plantsim /plantsim
+#15 DONE 0.2s
+
+#16 exporting to image
+#16 exporting layers
+#16 exporting layers 1.9s done
+#16 exporting manifest sha256:45dee1bcd21f8964a1c07f4e47570d0ab0939b306c21a5143db647856d081eba 0.0s done
+#16 exporting config sha256:4f4ca490c7b3d0609db5229677795d63e12a06b12c090e1141fff16597a39d07 done
+#16 exporting attestation manifest sha256:f9388ad95c650d47905df36d628c6cf251d917220378157af709c486321a9233 0.0s done
+#16 exporting manifest list sha256:2eb57e1a87308b1108121527184ee759234488ff5a3b122ec5c681a5ac4fc8e0 0.0s done
+#16 naming to ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-65f263e done
+#16 unpacking to ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-65f263e
+#16 unpacking to ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-65f263e 0.4s done
+#16 DONE 2.4s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/t97t7auy4234hjoph2zutro9z
+
+Verify local application images for 0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-65f263e
+ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-65f263e
+
+Lead-approved Dockerfile fix commit: d99918fd159b5e3df92661b816f4e9d1a539703b
+Build plantsim from repository Dockerfile for 0.1.0-d99918f
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 1.07kB 0.0s done
+#1 DONE 0.1s
+
+#2 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#2 DONE 0.7s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 1.8s
+
+#4 [internal] load .dockerignore
+#4 transferring context:
+#4 transferring context: 255B done
+#4 DONE 0.2s
+
+#5 [build 1/7] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#5 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#5 DONE 0.0s
+
+#6 [stage-1 1/2] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#6 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 2.12kB 0.0s done
+#7 DONE 0.0s
+
+#8 [build 4/7] RUN go mod download
+#8 CACHED
+
+#9 [build 2/7] WORKDIR /src
+#9 CACHED
+
+#10 [build 3/7] COPY go.mod go.sum ./
+#10 CACHED
+
+#11 [build 5/7] COPY libs/go/ libs/go/
+#11 CACHED
+
+#12 [build 6/7] COPY tools/plantsim/main.go tools/plantsim/state.go tools/plantsim/
+#12 DONE 0.2s
+
+#13 [build 7/7] RUN CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /out/plantsim ./tools/plantsim
+#13 DONE 94.3s
+
+#14 [stage-1 2/2] COPY --from=build /out/plantsim /plantsim
+#14 CACHED
+
+#15 exporting to image
+#15 exporting layers 0.0s done
+#15 exporting manifest sha256:56724dc77c0a4e2397b64e510805a9b5f36ca4a0a008196f3d3685f6692ad0b7 0.0s done
+#15 exporting config sha256:0cb4a21e4d3f55b7fd0ce15ab4cdc654f88027756183179138b64f60e5bc6d79 done
+#15 exporting attestation manifest sha256:27349cde48609b08608b6aa9925287ac3f087026d397ea0f321997c3c2060fb3 0.0s done
+#15 exporting manifest list sha256:2558a7b5dbab5eef8ab9b5f50ed8ab7496de477875c6df01aaafb9797a249e1a
+#15 exporting manifest list sha256:2558a7b5dbab5eef8ab9b5f50ed8ab7496de477875c6df01aaafb9797a249e1a done
+#15 naming to ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-d99918f done
+#15 unpacking to ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-d99918f 0.0s done
+#15 DONE 0.2s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/5qydqdkh4vbmd4j2au9w3rr3u
+Retag migrate from 0.1.0-65f263e to 0.1.0-d99918f
+Retag ingest-go from 0.1.0-65f263e to 0.1.0-d99918f
+Retag instruction-api from 0.1.0-65f263e to 0.1.0-d99918f
+Retag dispatcher from 0.1.0-65f263e to 0.1.0-d99918f
+Retag processor-go from 0.1.0-65f263e to 0.1.0-d99918f
+Retag archiver-go from 0.1.0-65f263e to 0.1.0-d99918f
+Retag portal-publisher from 0.1.0-65f263e to 0.1.0-d99918f
+
+Verify stack application images for 0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-d99918f
+ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-d99918f
+
+Granted PORTS LOCK; Step 1 stack check: make up-split APPS=1
+ Network jammy-local_default  Creating
+ Network jammy-local_default  Created
+ Container jammy-local-seaweedfs-1  Creating
+ Container jammy-local-nats-1  Creating
+ Container jammy-local-pg-primary-1  Creating
+ Container jammy-local-elasticmq-1  Creating
+ Container jammy-local-dynamodb-local-1  Creating
+ Container jammy-local-dynamodb-local-1  Created
+ Container jammy-local-nats-1  Created
+ Container jammy-local-elasticmq-1  Created
+ Container jammy-local-seaweedfs-1  Created
+ Container jammy-local-pg-primary-1  Created
+ Container jammy-local-pg-standby-1  Creating
+ Container jammy-local-pg-standby-1  Created
+ Container jammy-local-seaweedfs-1  Starting
+ Container jammy-local-pg-primary-1  Starting
+ Container jammy-local-dynamodb-local-1  Starting
+ Container jammy-local-nats-1  Starting
+ Container jammy-local-elasticmq-1  Starting
+ Container jammy-local-dynamodb-local-1  Started
+ Container jammy-local-seaweedfs-1  Started
+ Container jammy-local-elasticmq-1  Started
+ Container jammy-local-nats-1  Started
+ Container jammy-local-pg-primary-1  Started
+ Container jammy-local-pg-primary-1  Waiting
+ Container jammy-local-pg-primary-1  Healthy
+ Container jammy-local-pg-standby-1  Starting
+ Container jammy-local-pg-standby-1  Started
+ Container jammy-local-pg-primary-1  Waiting
+ Container jammy-local-pg-standby-1  Waiting
+ Container jammy-local-elasticmq-1  Waiting
+ Container jammy-local-seaweedfs-1  Waiting
+ Container jammy-local-dynamodb-local-1  Waiting
+ Container jammy-local-nats-1  Waiting
+ Container jammy-local-pg-primary-1  Healthy
+ Container jammy-local-elasticmq-1  Healthy
+ Container jammy-local-nats-1  Healthy
+ Container jammy-local-seaweedfs-1  Healthy
+ Container jammy-local-dynamodb-local-1  Healthy
+ Container jammy-local-pg-standby-1  Healthy
+#1 [internal] load local bake definitions
+#1 reading from stdin 468B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 1.66kB done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#3 DONE 0.0s
+
+#4 [internal] load metadata for gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#4 DONE 0.4s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 255B 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 13.84kB 0.0s done
+#6 DONE 0.0s
+
+#7 [stage-1 1/4] FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+#7 resolve gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5 0.0s done
+#7 DONE 0.0s
+
+#8 [build 1/6] FROM docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a
+#8 resolve docker.io/library/golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a 0.0s done
+#8 DONE 0.0s
+
+#9 [stage-1 3/4] COPY --from=build /out/migrate-from-env /migrate-from-env
+#9 CACHED
+
+#10 [build 4/6] COPY libs/go/config/ libs/go/config/
+#10 CACHED
+
+#11 [build 5/6] COPY apps/migrate/main.go apps/migrate/main.go
+#11 CACHED
+
+#12 [stage-1 2/4] COPY --from=build /out/migrate /migrate
+#12 CACHED
+
+#13 [build 2/6] WORKDIR /src
+#13 CACHED
+
+#14 [build 3/6] COPY go.mod go.sum ./
+#14 CACHED
+
+#15 [build 6/6] RUN version=v4.20.1     && module=github.com/golang-migrate/migrate/v4     && go mod download "${module}@${version}"     && cp -R --no-preserve=mode "$(go env GOMODCACHE)/${module}@${version}" /src/upstream     && (cd /src/upstream         && sed -i '/database\/stub/d' internal/cli/commands.go         && go build -trimpath -tags pgx5             -ldflags="-X main.Version=${version}" -o /out/migrate ./cmd/migrate)     && go build -trimpath -o /out/migrate-from-env ./apps/migrate
+#15 CACHED
+
+#16 [stage-1 4/4] COPY contracts/db/migrations/ /migrations/
+#16 CACHED
+
+#17 exporting to image
+#17 exporting layers 0.0s done
+#17 exporting manifest sha256:7cfa76e6d72be1056474f448742ffd58c752a19bc99e8fcb8308a07608271793 done
+#17 exporting config sha256:a54fe132faa1e5727de9ae1cdfa75e62e3e292a2d3e7476f88a143fb70aca345 done
+#17 exporting attestation manifest sha256:ca530dfb4221531b0415b00202b994b23e6767f23aa2c1f4e38473de1b1ed792 0.0s done
+#17 exporting manifest list sha256:b64cdfa1589f4b896f12eba674021f251c756663e65e55e0b74d4683b50fe75a done
+#17 naming to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-d99918f done
+#17 unpacking to ghcr.io/cloud4-final/jammy-application/migrate:0.1.0-d99918f 0.0s done
+#17 DONE 0.1s
+
+#18 resolving provenance for metadata file
+#18 DONE 0.0s
+ migrate  Built
+ Container jammy-local-migrate-1  Creating
+ Container jammy-local-migrate-1  Created
+ Container jammy-local-migrate-1  Starting
+ Container jammy-local-migrate-1  Started
+PASS: S3 bucket jammy-local is listable
+PASS: SQS queue jammy-instructions exists
+PASS: DynamoDB table jammy-site-lease is active with the lease_id key
+ Container jammy-local-ingest-a1-1  Creating
+ Container jammy-local-processor-1  Creating
+ Container jammy-local-dispatcher-2-1  Creating
+ Container jammy-local-instruction-api-1  Creating
+ Container jammy-local-portal-publisher-1  Creating
+ Container jammy-local-plantsim-1  Creating
+ Container jammy-local-ingest-a2-1  Creating
+ Container jammy-local-dispatcher-1-1  Creating
+ Container jammy-local-archiver-1  Creating
+ Container jammy-local-portal-publisher-1  Created
+ Container jammy-local-ingest-a1-1  Created
+ Container jammy-local-ingest-a2-1  Created
+ Container jammy-local-dispatcher-1-1  Created
+ Container jammy-local-processor-1  Created
+ Container jammy-local-instruction-api-1  Created
+ Container jammy-local-dispatcher-2-1  Created
+ Container jammy-local-plantsim-1  Created
+ Container jammy-local-archiver-1  Created
+ Container jammy-local-dispatcher-2-1  Starting
+ Container jammy-local-archiver-1  Starting
+ Container jammy-local-ingest-a2-1  Starting
+ Container jammy-local-processor-1  Starting
+ Container jammy-local-ingest-a1-1  Starting
+ Container jammy-local-plantsim-1  Starting
+ Container jammy-local-portal-publisher-1  Starting
+ Container jammy-local-dispatcher-1-1  Starting
+ Container jammy-local-instruction-api-1  Starting
+ Container jammy-local-ingest-a2-1  Started
+ Container jammy-local-portal-publisher-1  Started
+ Container jammy-local-dispatcher-1-1  Started
+ Container jammy-local-instruction-api-1  Started
+ Container jammy-local-plantsim-1  Started
+ Container jammy-local-dispatcher-2-1  Started
+ Container jammy-local-ingest-a1-1  Started
+ Container jammy-local-archiver-1  Started
+ Container jammy-local-processor-1  Started
+Ready (split): archiver, dispatcher-1, dispatcher-2, ingest-a1, ingest-a2, instruction-api, plantsim, portal-publisher, processor
+make up-split exit=0
+
+Step 1 docker compose split ps
+NAME                             IMAGE                                                                   COMMAND                  SERVICE            CREATED          STATUS                    PORTS
+jammy-local-archiver-1           ghcr.io/cloud4-final/jammy-application/archiver-go:0.1.0-d99918f        "/archiver"              archiver           3 seconds ago    Up 2 seconds              127.0.0.1:19097->9090/tcp
+jammy-local-dispatcher-1-1       ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-d99918f         "/dispatcher"            dispatcher-1       3 seconds ago    Up 2 seconds              127.0.0.1:19094->9090/tcp
+jammy-local-dispatcher-2-1       ghcr.io/cloud4-final/jammy-application/dispatcher:0.1.0-d99918f         "/dispatcher"            dispatcher-2       3 seconds ago    Up 2 seconds              127.0.0.1:19095->9090/tcp
+jammy-local-dynamodb-local-1     amazon/dynamodb-local:3.3.2                                             "java -jar DynamoDBL…"   dynamodb-local     19 seconds ago   Up 18 seconds             127.0.0.1:8000->8000/tcp
+jammy-local-elasticmq-1          softwaremill/elasticmq-native:1.7.1                                     "/sbin/tini -- /opt/…"   elasticmq          19 seconds ago   Up 18 seconds             127.0.0.1:9324->9324/tcp
+jammy-local-ingest-a1-1          ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-d99918f          "/ingest"                ingest-a1          3 seconds ago    Up 2 seconds              127.0.0.1:18081->8080/tcp, 127.0.0.1:19091->9090/tcp
+jammy-local-ingest-a2-1          ghcr.io/cloud4-final/jammy-application/ingest-go:0.1.0-d99918f          "/ingest"                ingest-a2          3 seconds ago    Up 2 seconds              127.0.0.1:18082->8080/tcp, 127.0.0.1:19092->9090/tcp
+jammy-local-instruction-api-1    ghcr.io/cloud4-final/jammy-application/instruction-api:0.1.0-d99918f    "/instruction-api"       instruction-api    3 seconds ago    Up 2 seconds              127.0.0.1:18080->8080/tcp, 127.0.0.1:19093->9090/tcp
+jammy-local-nats-1               nats:2.15.3                                                             "/nats-server -c /et…"   nats               19 seconds ago   Up 18 seconds             127.0.0.1:4222->4222/tcp, 127.0.0.1:8222->8222/tcp
+jammy-local-pg-primary-1         postgres:17.12-trixie                                                   "docker-entrypoint.s…"   pg-primary         19 seconds ago   Up 18 seconds (healthy)   127.0.0.1:5432->5432/tcp
+jammy-local-pg-standby-1         postgres:17.12-trixie                                                   "/usr/local/bin/stan…"   pg-standby         18 seconds ago   Up 15 seconds (healthy)   127.0.0.1:5433->5432/tcp
+jammy-local-plantsim-1           ghcr.io/cloud4-final/jammy-application/plantsim:0.1.0-d99918f           "/plantsim"              plantsim           3 seconds ago    Up 2 seconds              127.0.0.1:18090->8080/tcp, 127.0.0.1:19099->9090/tcp
+jammy-local-portal-publisher-1   ghcr.io/cloud4-final/jammy-application/portal-publisher:0.1.0-d99918f   "/portal-publisher"      portal-publisher   3 seconds ago    Up 2 seconds              127.0.0.1:19098->9090/tcp
+jammy-local-processor-1          ghcr.io/cloud4-final/jammy-application/processor-go:0.1.0-d99918f       "/processor"             processor          3 seconds ago    Up 2 seconds              127.0.0.1:19096->9090/tcp
+jammy-local-seaweedfs-1          chrislusf/seaweedfs:4.54                                                "/entrypoint.sh mini…"   seaweedfs          19 seconds ago   Up 18 seconds             127.0.0.1:8333->8333/tcp
+
+Tearing down stack after Step 1 stack check
+ Container jammy-local-processor-1  Stopping
+ Container jammy-local-elasticmq-1  Stopping
+ Container jammy-local-nats-1  Stopping
+ Container jammy-local-dispatcher-2-1  Stopping
+ Container jammy-local-portal-publisher-1  Stopping
+ Container jammy-local-ingest-a1-1  Stopping
+ Container jammy-local-seaweedfs-1  Stopping
+ Container jammy-local-dynamodb-local-1  Stopping
+ Container jammy-local-instruction-api-1  Stopping
+ Container jammy-local-archiver-1  Stopping
+ Container jammy-local-pg-standby-1  Stopping
+ Container jammy-local-plantsim-1  Stopping
+ Container jammy-local-migrate-1  Stopping
+ Container jammy-local-dispatcher-1-1  Stopping
+ Container jammy-local-ingest-a2-1  Stopping
+ Container jammy-local-migrate-1  Stopped
+ Container jammy-local-migrate-1  Removing
+ Container jammy-local-migrate-1  Removed
+ Container jammy-local-ingest-a1-1  Stopped
+ Container jammy-local-ingest-a1-1  Removing
+ Container jammy-local-portal-publisher-1  Stopped
+ Container jammy-local-portal-publisher-1  Removing
+ Container jammy-local-dispatcher-1-1  Stopped
+ Container jammy-local-dispatcher-1-1  Removing
+ Container jammy-local-ingest-a1-1  Removed
+ Container jammy-local-portal-publisher-1  Removed
+ Container jammy-local-instruction-api-1  Stopped
+ Container jammy-local-instruction-api-1  Removing
+ Container jammy-local-dispatcher-1-1  Removed
+ Container jammy-local-dispatcher-2-1  Stopped
+ Container jammy-local-dispatcher-2-1  Removing
+ Container jammy-local-instruction-api-1  Removed
+ Container jammy-local-dynamodb-local-1  Stopped
+ Container jammy-local-dynamodb-local-1  Removing
+ Container jammy-local-archiver-1  Stopped
+ Container jammy-local-archiver-1  Removing
+ Container jammy-local-dispatcher-2-1  Removed
+ Container jammy-local-dynamodb-local-1  Removed
+ Container jammy-local-ingest-a2-1  Stopped
+ Container jammy-local-ingest-a2-1  Removing
+ Container jammy-local-archiver-1  Removed
+ Container jammy-local-processor-1  Stopped
+ Container jammy-local-processor-1  Removing
+ Container jammy-local-ingest-a2-1  Removed
+ Container jammy-local-processor-1  Removed
+ Container jammy-local-plantsim-1  Stopped
+ Container jammy-local-plantsim-1  Removing
+ Container jammy-local-plantsim-1  Removed
+ Container jammy-local-nats-1  Stopped
+ Container jammy-local-nats-1  Removing
+ Container jammy-local-pg-standby-1  Stopped
+ Container jammy-local-pg-standby-1  Removing
+ Container jammy-local-nats-1  Removed
+ Container jammy-local-pg-standby-1  Removed
+ Container jammy-local-pg-primary-1  Stopping
+ Container jammy-local-pg-primary-1  Stopped
+ Container jammy-local-pg-primary-1  Removing
+ Container jammy-local-pg-primary-1  Removed
+ Container jammy-local-seaweedfs-1  Stopped
+ Container jammy-local-seaweedfs-1  Removing
+ Container jammy-local-seaweedfs-1  Removed
+ Container jammy-local-elasticmq-1  Stopped
+ Container jammy-local-elasticmq-1  Removing
+ Container jammy-local-elasticmq-1  Removed
+ Network jammy-local_default  Removing
+ Network jammy-local_default  Removed
+stack check statuses: make=0 ps=0 logs=0 down=0
+
+Extracting and applying the exact Part R Step 1 test diff
+git apply --index succeeded

@@ -81,3 +81,82 @@ tests:
           value: operator-dashboard
       - notExists:
           path: spec.template.spec.affinity
+  - it: spread uses ScheduleAnyway
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jammy-platform
+                  app.kubernetes.io/instance: RELEASE-NAME
+                  app.kubernetes.io/component: instruction-api
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: instruction-api
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable
+          value: ScheduleAnyway
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable
+          value: ScheduleAnyway
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: processor
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable
+          value: ScheduleAnyway
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: operator-dashboard
+      - notExists:
+          path: spec.template.spec.affinity
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher
+  - it: site_a_spreads_leased_replicas
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jammy-platform
+                  app.kubernetes.io/instance: RELEASE-NAME
+                  app.kubernetes.io/component: portal-publisher
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: portal-publisher
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints
+          value:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: jammy-platform
+                  app.kubernetes.io/instance: RELEASE-NAME
+                  app.kubernetes.io/component: plantsim
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim

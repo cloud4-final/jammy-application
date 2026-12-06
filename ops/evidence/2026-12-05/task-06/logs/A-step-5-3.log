@@ -1,0 +1,9 @@
+4fe28ac chore(evidence): task 6 part A step 4
+dedc8cb chore(evidence): task 6 part A step 3
+c000606 style(natsx): gofmt
+2949a3d chore(evidence): task 6 part A step 3
+456be97 fix(natsx): reconnect after 250 ms with jitter
+2d1cc47 chore(evidence): task 6 part A step 2
+910e192 chore(evidence): task 6 part A step 1
+3eb31c4 test(natsx): add TestReconnectWaitIs250ms
+exit=0

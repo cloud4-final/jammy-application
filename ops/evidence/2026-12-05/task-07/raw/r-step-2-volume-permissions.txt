@@ -1,0 +1,6 @@
+uid=1000(dynamodblocal) gid=1000(dynamodblocal) groups=1000(dynamodblocal)
+total 64
+drwxr-xr-x 2 dynamodblocal dynamodblocal  4096 Dec  5 18:16 .
+drwx------ 1 dynamodblocal dynamodblocal  4096 Dec  5 18:12 ..
+-rw-r--r-- 1 dynamodblocal dynamodblocal 57344 Dec  5 18:16 shared-local-instance.db
+writable=true

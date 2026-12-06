@@ -158,11 +158,11 @@ func TestS3ResponseHeaderTimeoutKeepsCABundle(t *testing.T) {
 	}
 }
 
-func TestConsumerMaxDeliverIsTen(t *testing.T) {
+func TestConsumerMaxDeliverIsUnlimited(t *testing.T) {
 	cfg := settings{consumer: "archiver", ackWait: time.Minute}
 	config := consumerConfig(cfg, "a")
-	if config.MaxDeliver != 10 {
-		t.Fatalf("MaxDeliver = %d, want 10", config.MaxDeliver)
+	if config.MaxDeliver != -1 {
+		t.Fatalf("MaxDeliver = %d, want -1 (unlimited)", config.MaxDeliver)
 	}
 	if config.Durable != "archiver" || config.FilterSubject != "jammy.raw.a" || config.AckWait != time.Minute ||
 		config.AckPolicy != jetstream.AckExplicitPolicy {

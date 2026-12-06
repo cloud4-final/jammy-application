@@ -128,9 +128,25 @@ services:
   dynamodb-local:
     profiles: [mvp, split]
     image: amazon/dynamodb-local:3.3.2
-    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-inMemory"]
+    user: "1000:1000"
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    depends_on:
+      dynamodb-local-data-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - dynamodb-local:/home/dynamodblocal/data
+
+  # The image runs as UID 1000, while an empty named volume starts root-owned.
+  dynamodb-local-data-init:
+    profiles: [mvp, split]
+    image: amazon/dynamodb-local:3.3.2
+    user: "0:0"
+    entrypoint: ["sh", "-ec"]
+    command: ["mkdir -p /data && chown 1000:1000 /data"]
+    volumes:
+      - dynamodb-local:/data
 
   migrate:
     <<: *app
@@ -258,6 +274,7 @@ configs:
     file: ./.local-hmac-keys.json
 
 volumes:
+  dynamodb-local:
   pg-primary:
   pg-standby:
   nats:

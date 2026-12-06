@@ -29,7 +29,12 @@ capabilities:
 {{- end -}}
 
 {{- define "jammy.podSettings" -}}
+{{- with .serviceAccount }}
+serviceAccountName: {{ . | quote }}
+automountServiceAccountToken: true
+{{- else }}
 automountServiceAccountToken: false
+{{- end }}
 securityContext:
   runAsNonRoot: true
   seccompProfile:
@@ -47,7 +52,11 @@ imagePullSecrets:
 nodeSelector:
   {{- toYaml . | nindent 2 }}
 {{- end }}
-{{- with .app.tolerations }}
+{{- $tolerations := .app.tolerations -}}
+{{- if hasKey . "tolerations" -}}
+{{- $tolerations = .tolerations -}}
+{{- end -}}
+{{- with $tolerations }}
 tolerations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
@@ -105,7 +114,8 @@ tolerations:
 {{- $jetstream := and $pipeline (eq $global.pipelineMode "jetstream") -}}
 {{- $database := or $capabilities.database (and $pipeline (not $jetstream)) -}}
 {{- $s3 := $capabilities.s3 -}}
-{{- $s3Ca := and $s3 $global.s3.caConfigMap -}}
+{{- $archiveAws := and (eq $svc "archiver") (eq (toString $global.archive.store) "aws") -}}
+{{- $s3Ca := and $s3 $global.s3.caConfigMap (not $archiveAws) -}}
 {{- $hmac := $capabilities.hmac -}}
 {{- $dashboard := $capabilities.dashboard -}}
 {{- $controlEvents := $global.controlEvents.enabled -}}
@@ -225,13 +235,13 @@ tolerations:
   {{- else }}
     {{- $_ := unset $env "S3_PREFIX" }}
   {{- end }}
-  {{- with $global.s3.endpoint }}
-    {{- $_ := set $env "S3_ENDPOINT" . }}
+  {{- if and $global.s3.endpoint (not $archiveAws) }}
+    {{- $_ := set $env "S3_ENDPOINT" $global.s3.endpoint }}
   {{- else }}
     {{- $_ := unset $env "S3_ENDPOINT" }}
   {{- end }}
-  {{- $_ := set $env "S3_REGION" $global.s3.region }}
-  {{- $_ := set $env "S3_FORCE_PATH_STYLE" $global.s3.forcePathStyle }}
+  {{- $_ := set $env "S3_REGION" (ternary "ap-northeast-2" $global.s3.region $archiveAws) }}
+  {{- $_ := set $env "S3_FORCE_PATH_STYLE" (ternary false $global.s3.forcePathStyle $archiveAws) }}
   {{- if $s3Ca }}
     {{- $_ := set $env "AWS_CA_BUNDLE" "/var/run/jammy/s3-ca/ca.crt" }}
   {{- end }}
@@ -270,6 +280,26 @@ tolerations:
   {{- $_ := set $env "STAGE_DIR" $stageDir }}
 {{- end }}
 {{- $lease := and (eq $svc "dispatcher") (eq (toString $app.env.LEASE_MODE) "dynamodb") -}}
+{{- $leaderElection := has $svc (list "portal-publisher" "plantsim") -}}
+{{- $serviceAccount := "" -}}
+{{- if $leaderElection }}
+  {{- $serviceAccount = include "jammy.name" . }}
+  {{- $_ := set $env "LEADER_ELECTION" "kubernetes" }}
+  {{- $_ := set $env "LEADER_ELECTION_LEASE" (include "jammy.name" .) }}
+  {{- if eq $svc "plantsim" }}
+    {{- $_ := set $env "PLANTSIM_STATE_CONFIGMAP" (include "jammy.name" (dict "root" $root "component" "plantsim-state")) }}
+  {{- end }}
+{{- end }}
+{{- $tolerations := concat (default list $app.tolerations) (list (dict "key" "node.kubernetes.io/not-ready" "operator" "Exists" "effect" "NoExecute" "tolerationSeconds" 30) (dict "key" "node.kubernetes.io/unreachable" "operator" "Exists" "effect" "NoExecute" "tolerationSeconds" 30)) -}}
+{{- $priorityClass := "" -}}
+{{- if has $svc (list "instruction-api" "dispatcher") }}
+  {{- $priorityClass = "jammy-control" }}
+{{- else if has $svc (list "ingest" "processor" "archiver") }}
+  {{- $priorityClass = "jammy-data" }}
+{{- end }}
+{{- with $app.priorityClassName }}
+  {{- $priorityClass = . }}
+{{- end }}
 {{- if and (eq $svc "evt-relay") (ne (int $app.replicas) 1) }}
   {{- fail "evt-relay.replicas must be 1" }}
 {{- end }}
@@ -285,16 +315,22 @@ spec:
   selector:
     matchLabels:
       {{- include "jammy.selector" . | nindent 6 }}
-  {{- if or (eq $svc "ingest") (and (eq $svc "archiver") .stream) (eq $svc "portal-publisher") (eq $svc "evt-relay") }}
+  {{- if or (eq $svc "ingest") (and (eq $svc "archiver") .stream) (eq $svc "evt-relay") }}
   strategy:
     type: Recreate
+  {{- else if $leaderElection }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   {{- else if $dispatcherHA }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 0
       maxUnavailable: 1
-  {{- else if $apiHA }}
+  {{- else }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -312,7 +348,10 @@ spec:
         jammy.io/port: {{ $adminPort | quote }}
         checksum/config: {{ include "jammy.configData" $root | sha256sum }}
     spec:
-      {{- include "jammy.podSettings" (merge (dict "stageDir" $stageDir) .) | nindent 6 }}
+      {{- include "jammy.podSettings" (merge (dict "stageDir" $stageDir "tolerations" $tolerations "serviceAccount" $serviceAccount) .) | nindent 6 }}
+      {{- with $priorityClass }}
+      priorityClassName: {{ . }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ if $http }}35{{ else }}30{{ end }}
       {{- if $app.spread }}
       topologySpreadConstraints:
@@ -375,6 +414,14 @@ spec:
             {{- range $key, $value := $env }}
             - name: {{ $key }}
               value: {{ $value | toString | quote }}
+            {{- end }}
+            {{- if $leaderElection }}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            {{- if eq $svc "plantsim" }}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            {{- end }}
             {{- end }}
             {{- if $database }}
             {{- include "jammy.secretEnv" (dict "key" "DATABASE_URL" "global" $global) | nindent 12 }}
@@ -449,9 +496,6 @@ spec:
 
 {{- define "jammy.service" -}}
 {{- $capabilities := include "jammy.serviceCapabilities" .service | fromJson -}}
-{{- if and $capabilities.dashboard (or (ne .type "ClusterIP") .nodePort) }}
-  {{- fail "operator-dashboard.service must use ClusterIP" }}
-{{- end }}
 apiVersion: v1
 kind: Service
 metadata:

@@ -1,0 +1,2 @@
+# U22 test mode (Task 1 Step 5 until Task 13 Step 2): raw stream discard differs on purpose.
+nats-streams.json	^[[:space:]]*"discard": "(new|old)",?$

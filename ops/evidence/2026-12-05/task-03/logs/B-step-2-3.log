@@ -1,0 +1,25 @@
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	5.868s
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	83.667s
+?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
+ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	2.264s
+--- FAIL: TestFencedProcessorWaitsToPullAndRecovers (31.19s)
+    jetstream_test.go:61: timed out waiting for PostgreSQL
+{"ts":"2026-12-05T04:52:01.715367+09:00","level":"WARN","msg":"Asset cache refresh failed; using previous cache","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"asset query failed"}
+{"ts":"2026-12-05T04:52:01.715863+09:00","level":"WARN","msg":"Latest state flush failed at shutdown; retrying","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"db unavailable"}
+{"ts":"2026-12-05T04:52:02.217544+09:00","level":"WARN","msg":"Latest state flush failed at shutdown; retrying","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"db unavailable"}
+{"ts":"2026-12-05T04:52:03.224362+09:00","level":"WARN","msg":"Latest state flush failed at shutdown; retrying","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","error":"still down"}
+{"ts":"2026-12-05T04:52:03.72688+09:00","level":"ERROR","msg":"Latest state not flushed at shutdown","service":"processor","instance":"YANGui-MacBookPro.local","site":"fixture","trace_id":"","span_id":"","keys":4,"error":"still down"}
+FAIL
+FAIL	github.com/cloud4-final/jammy-application/apps/processor-go	57.759s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	3.107s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	4.090s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	35.727s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	59.143s
+ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	2.580s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	19.016s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	46.202s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.254s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	2.731s
+ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	5.958s
+FAIL
+exit=1

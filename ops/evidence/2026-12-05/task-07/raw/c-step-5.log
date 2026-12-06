@@ -1,0 +1,8 @@
+$ git show -s --format="%H %s" 152d353162b95249aa39d1a64549bc23482ceedf
+152d353162b95249aa39d1a64549bc23482ceedf test(dashboard): add promotion reconnect test
+$ git show -s --format="%H %s" 4b6517493ef3f4005ff6cbcb5055c320bee9750a
+4b6517493ef3f4005ff6cbcb5055c320bee9750a fix(dashboard): reconnect across primary promotion
+$ git rev-parse HEAD
+354d4175584c00eeb13ba5f44c8bd772cfe51cbf
+$ git status --short
+?? ops/evidence/2026-12-05/task-07/raw/c-step-5.log
