@@ -297,6 +297,9 @@ tolerations:
 {{- else if has $svc (list "ingest" "processor" "archiver") }}
   {{- $priorityClass = "jammy-data" }}
 {{- end }}
+{{- with $app.priorityClassName }}
+  {{- $priorityClass = . }}
+{{- end }}
 {{- if and (eq $svc "evt-relay") (ne (int $app.replicas) 1) }}
   {{- fail "evt-relay.replicas must be 1" }}
 {{- end }}

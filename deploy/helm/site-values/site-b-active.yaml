@@ -1,0 +1,79 @@
+# Site B switch overlay. Apply after site-b.yaml: -f site-b.yaml -f site-b-active.yaml.
+# Replicas equal site A. Only ops/dr/promote-b.sh applies this file.
+global:
+  s3:
+    bucket: jammy-meter
+    prefix: jammy-b/
+    region: ap-northeast-2
+    forcePathStyle: false
+    existingSecret: jammy-meter-s3
+  archive:
+    store: aws
+instruction-api:
+  replicas: 2
+  spread: true
+operator-dashboard:
+  replicas: 2
+  spread: true
+  env:
+    DB_POOL_MAX: "2"
+dispatcher:
+  replicas: 1
+  spread: true
+plantsim:
+  replicas: 2
+  spread: true
+portal-publisher:
+  enabled: true
+  replicas: 2
+  spread: true
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+  env:
+    DB_POOL_MAX: "1"
+ingest:
+  enabled: true
+  impl: go
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+  jetstream:
+    replicas: 1
+    maxAge: 6h
+    maxBytes: 5GiB
+    quarantine:
+      replicas: 1
+      maxAge: 168h
+      maxBytes: 1GiB
+  instances:
+    - name: a1
+      stream: raw-a1
+      service: {type: NodePort, nodePort: 31801}
+    - name: a2
+      stream: raw-a2
+      service: {type: NodePort, nodePort: 31802}
+processor:
+  enabled: true
+  impl: go
+  replicas: 4
+  spread: true
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+  env:
+    DB_POOL_MAX: "6"
+    FETCH_BATCH: "256"
+    MAX_ACK_PENDING: "4000"
+archiver:
+  enabled: true
+  impl: go
+  replicas: 1
+  nodeSelector:
+    jammy.io/role: app
+  tolerations: []
+  env:
+    JS_MAX_BYTES: 5GiB
+  instances:
+    - {name: a1, stream: raw-a1}
+    - {name: a2, stream: raw-a2}
