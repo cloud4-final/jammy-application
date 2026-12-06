@@ -31,6 +31,11 @@ Step 4a ran against code commit `3f3c6d1`. Step 4b cleanup fix: `2fb1fd0` (`fix(
 | Fixed cleanup | No `jammy-drill` containers, volumes, networks, or k3d cluster | None remained | `step-4-down-fixed-console.log`, `step-4-down-fixed-verify.txt` |
 | Fresh Step 5 start state | A active, B streaming standby; no client or loadgen running | Lease A epoch 1; A primary; B recovery and streaming; no client or loadgen | `step-4-up-console.log`, `step-4-up-state.txt` |
 
+## Known limits
+
+- Run `20261206-145025` used the in-process `t_fail` value for `measure.py` and reported `switch_seconds=21.486`, but did not persist `T_FAIL` in `b-to-a.env`. This is fixed in `5578b47` (`fix(ops): persist failback t_fail measurement`). The result values were computed by the same `measure.py` report code, so the lead ruled that no rerun is needed; a rerun would require repeating Steps 2–3.
+- Task 11 plan §8 Step 4b items 1–6 does not require lease renewal. The epoch 4 evidence is `PROMOTED epoch=4` in `epoch-reset-realign.log`, followed by the 409/202/503 fencing probes.
+
 ## Raw artifacts
 
 Failback and epoch reset:
