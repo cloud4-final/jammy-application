@@ -866,7 +866,7 @@ down() {
   if command -v k3d >/dev/null 2>&1 && k3d cluster list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -Fxq jammy-drill; then
     k3d cluster delete jammy-drill
   fi
-  compose down -v
+  compose --profile active --profile build down -v --remove-orphans
   if docker ps -aq --filter name='^jammy-drill-loadgen$' | grep -q .; then
     docker rm -f jammy-drill-loadgen >/dev/null
   fi
