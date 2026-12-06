@@ -139,6 +139,8 @@ Evidence for this retry is in `$RAW/step-3/install-before-s3-r5.log`, `$RAW/step
 
 Earlier Step 3 regression tests and ShellCheck results are recorded with the code fixes above. The Step 1 rebuild prerequisite is complete (`a97145c`). Production port 5432 was queried read-only only; no production configuration or service was changed.
 
+Validator empty-output follow-up: commit `859ebbb` rejects nonzero validator exits with empty or blank-only output, preserves exit 7, emits no `CONFIG_OK`, and reports no findings; all 17 Patroni Python tests, Go writer tests, ShellCheck for `ops/db`, and `git diff --check` passed.
+
 ## Changed operating state
 
 The isolated Patroni/etcd lane was installed for the attempts. After the failed `s3-r4` kill gate, the prescribed revert removed the isolated Patroni control plane and restored the manual 5433 cluster. For the successful `s3-r5` attempt, Patroni/etcd remains installed and healthy for Step 4: db_a2 leads on TL 11, db_a1 and db_main stream on TL 11, and db-a2:5434 follows db_a2. Production 5432 retains its expected topology and synchronous setting. The local memory sampler PID 48354 remains running under the coordinator hold.
