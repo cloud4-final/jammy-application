@@ -843,8 +843,17 @@ PY
 import json
 import sys
 pods = json.load(open(sys.argv[1], encoding="utf-8"))["items"]
-if any(pod.get("status", {}).get("phase") != "Running" for pod in pods):
-    raise SystemExit("a kube-system pod is not Running")
+not_running = []
+for pod in pods:
+    if pod.get("status", {}).get("phase") == "Running":
+        continue
+    completed_job = pod.get("status", {}).get("phase") == "Succeeded" and any(
+        owner.get("kind") == "Job" for owner in pod.get("metadata", {}).get("ownerReferences", [])
+    )
+    if not completed_job:
+        not_running.append(pod.get("metadata", {}).get("name", "unknown"))
+if not_running:
+    raise SystemExit("kube-system pods are not Running or completed Jobs: " + ", ".join(not_running))
 PY
 
   dr_dispatcher_b 0
