@@ -1,6 +1,6 @@
 # Task 8 Step 3
-- Executed by / time (UTC start–end): yang / 2026-12-06T04:39:30Z–2026-12-06T09:25:07Z
-- Commits: `8d5ba3837644fa04f91241d0a961e2b688db1592` (pre-takeover validator), `90f288a` (cluster convergence and handback artifact fixes), `79b4edc` (synchronous-mode revert fix), `db17212` and `a97145c` (Step 1 recovery and rebuild), `6a40f05` (prior Step 3 failure evidence)
+- Executed by / time (UTC start–end): yang / 2026-12-06T04:39:30Z–2026-12-06T09:45:53Z (s3-r5 verification complete)
+- Commits: `8d5ba3837644fa04f91241d0a961e2b688db1592` (pre-takeover validator), `90f288a` (cluster convergence and handback artifact fixes), `79b4edc` (synchronous-mode revert fix), `db17212` and `a97145c` (Step 1 recovery and rebuild), `6a40f05` (rollback-failure evidence), `03f95af` (previous Step 3 evidence)
 
 ## Executed commands
 
@@ -16,13 +16,19 @@ Production replication was checked read-only with the §8.2 query using `order b
 ssh db-main "sudo -u postgres psql -p 5432 -XAtc \"select string_agg(application_name||':'||sync_state, ',' order by application_name) from pg_stat_replication\""
 ```
 
-The §8.4 writer/failover test used fresh IDs `s3-r1`, `s3-r2`, `s3-r3`, and `s3-r4`; no `s3-r1` or `s3-r2` rows were deleted. After the attempt 3 systemd error, the kill command used the lead-approved status check:
+The §8.4 writer/failover test used fresh IDs `s3-r1`, `s3-r2`, `s3-r3`, `s3-r4`, and `s3-r5`; no earlier run rows were deleted. After the attempt 3 systemd error, the kill command used the lead-approved status check:
 
 ```sh
 ssh db-main 'date -u +%s.%N; sudo systemctl kill --kill-whom=all --signal=SIGKILL jammy-hadr-patroni-5433.service || true; systemctl show -p Result,ActiveState jammy-hadr-patroni-5433.service'
 ```
 
 The detached runner for `s3-r3` did not survive the execution tool's process-group cleanup. The lead authorized `s3-r4` with Python `Popen(start_new_session=True)`; its script and launch record are `$RAW/step-3/s3-r4-run.sh` and `$RAW/step-3/s3-r4-run-launch.txt`. It uses `ssh -n` for SSH commands that do not read a pipe and has an EXIT trap that runs the db_main restart/rejoin procedure after a post-kill check failure.
+
+After the `s3-r4` kill gate failed, the lead authorized the cgroup v2 `cgroup.kill` operation for a fresh run. The `s3-r5` runner and output are `$RAW/step-3/s3-r5-run.sh` and `$RAW/step-3/s3-r5-run.log`; it starts in a detached Python `Popen(start_new_session=True)` session, uses the exact cgroup kill line below, and only enables its rejoin EXIT trap after the kill gate passes:
+
+```sh
+ssh -n db-main 'date -u +%s.%N; CG=$(systemctl show -p ControlGroup --value jammy-hadr-patroni-5433.service); echo 1 | sudo tee /sys/fs/cgroup$CG/cgroup.kill >/dev/null; sleep 2; systemctl show -p Result,ActiveState jammy-hadr-patroni-5433.service'
+```
 
 ## Attempt 1 and validator ruling
 
@@ -84,6 +90,29 @@ Preflight confirmed db_main Leader at TL 8 with both standbys streaming. The att
 | B2 simulated follow | `streaming|<new leader IP>` within 60 seconds | Not run |
 | B2 row counts | db-a2:5434 and new primary:5433 counts equal | Not run |
 
+## Fresh retry (`RUN=s3-r5`) passed under the cgroup v2 kill ruling
+
+The install passed: each of the three nodes emitted `PREFLIGHT_OK`, `BIN_OK` (`patroni=4.1.5`, `etcd=3.7.4`), `UNITS_OK`, `CONFIG_OK`, and `TAKEOVER_OK`; the 12 `VALIDATE_EXPECTED` lines were limited to the configured pre-takeover etcd endpoints and port 5433. All three etcd health checks passed, `B2_APPLY_OK db-a2 sender=10.11.11.1` appeared, and `CLUSTER_OK leader=db_main sync=db_a2` appeared. The read-only production checks matched both before and after the run. The cgroup kill returned `Result=signal`, `ActiveState=failed`, and `KILL_RESULT_OK`; 5433 was down within five seconds. The failover list elected db_a2 on timeline 11. The writer completed 2,392 attempts with 2,219 commits; verification reported `recovered=true`, `commit_loss=0`, `verify_exit=0`, and script exit 0. db_main rejoined streaming on timeline 11 after a successful `pg_rewind`; db-a2:5434 followed the new leader for all 30 samples, and its row count matched the new primary.
+
+### `s3-r5` §8.4 expected-versus-actual rows
+
+| Check | Expected | Actual |
+|---|---|---|
+| Install and takeover | 3 each of PREFLIGHT/BIN/UNITS/CONFIG/TAKEOVER; 3 healthy etcd checks; B2 apply; `CLUSTER_OK` | PASS: counts were 3 each; etcd health passed 3 times; B2 sender was `10.11.11.1`; leader was `db_main`, sync standby `db_a2` |
+| Production 5432 unchanged | `db_a1:quorum,db_a2:quorum,db_b2:async`; `ANY 1 (db_a1, db_a2)` | PASS before and after the run; values matched exactly |
+| Primary kill gate | `Result=signal`, failed/inactive, 5433 down within 5 s | PASS: `Result=signal`, `ActiveState=failed`, `5433_down_within_5s=yes` |
+| `NEW_LEADER` | `db_a1` or `db_a2` at 40 seconds after kill | PASS: `db_a2`, timeline 11 |
+| `promotion_s` | At most 30 seconds | PASS: 17.605 seconds |
+| `recovered` / `commit_loss` / `verify_exit` | `true` / `0` / `0` | PASS: `true` / `0` / `0`; script exit 0 |
+| `new_primary` | New leader IP on port 5433 | PASS: `10.11.31.1:5433` |
+| Rejoin list | db_main streaming on the leader timeline within 120 seconds | PASS: db_main streaming on timeline 11 with db_a2; rejoin confirmed 10 seconds after the restart command |
+| Rewind record | pg_rewind result or explicit no-rewind record | PASS: pg_rewind from db_a2 exited 0 and completed |
+| B2 simulated follow | `streaming|<new leader IP>` within 60 seconds | PASS: all 30 samples were `streaming|10.11.31.1` |
+| B2 row counts | db-a2:5434 and new primary:5433 counts equal | PASS: `2219` and `2219` |
+| Final cluster state | Healthy isolated Patroni cluster with both standbys streaming | PASS: db_a2 Leader TL 11; db_a1 Sync Standby streaming TL 11; db_main Replica streaming TL 11; db-a2:5434 receiver streaming from `10.11.31.1` |
+
+Evidence for this retry is in `$RAW/step-3/install-before-s3-r5.log`, `$RAW/step-3/production-5432-before-s3-r5.txt`, `$RAW/step-3/production-5432-after-s3-r5.txt`, and the `$RAW/step-3/s3-r5-*` files. At the s3-r5 evidence snapshot, the sampler had recorded 483 samples with a minimum jammy-a2 `MemAvailable` of 10,132,712 kB and zero `ERR` lines. The required secret scan returned zero matching lines before this evidence update.
+
 ## Results
 
 | Check | Expected | Actual | Source |
@@ -101,7 +130,10 @@ Preflight confirmed db_main Leader at TL 8 with both standbys streaming. The att
 | `s3-r4` kill gate | `Result=signal`, failed/inactive, 5433 down within 5 seconds | `Result=success`, `ActiveState=active`; check failed and no failover list was produced | `$RAW/step-3/s3-r4-kill.txt`, `$RAW/step-3/s3-r4-kill-check.txt`, `$RAW/step-3/s3-r4-run.log` |
 | `s3-r4` promotion/rejoin/verify | New leader db_a1/db_a2; promotion <=30 s; db_main streaming on leader TL; recovered=true, commit_loss=0, verify_exit=0 | Not measured: kill gate failed; trap restart/poll ran, but db_main remained Leader TL 9; no verify summary; script exit 1 | `$RAW/step-3/s3-r4-rejoin-poll.log`, `$RAW/step-3/s3-r4-script.exit`, `$RAW/step-3/s3-r4-writer.jsonl` |
 | Final revert and 5433/5434 health | `REVERT_OK`; both 5433 standbys streaming and 5434 receiver streaming | PASS; production 5432 string remained `db_a1:quorum,db_a2:quorum,db_b2:async` | `$RAW/step-3/revert-after-s3-r4-failure.log`, `$RAW/step-3/post-revert-health-s3-r4.txt` |
-| Memory guard | Fresh samples and no breach | 77 samples since 2026-12-06T08:45:36Z; minimum 10,260,332 kB; zero `ERR` samples; lead guard showed no breach | `$RAW/step-1-rebuild/mem-jammy-a2.log`, `$RAW/../lead-guard/mem.log` |
+| `s3-r5` install/failover/verification | Install expected rows; accepted kill; new leader; promotion <=30 s; recovered=true, commit_loss=0, verify_exit=0 | PASS: install counts 3 each, accepted cgroup kill, `NEW_LEADER=db_a2`, promotion 17.605 s, recovered=true, commit_loss=0, verify_exit=0 | `$RAW/step-3/install-before-s3-r5.log`, `$RAW/step-3/s3-r5-kill-check.txt`, `$RAW/step-3/s3-r5-summary.json` |
+| `s3-r5` rejoin and B2 follow | db_main streaming on leader TL; rewind record; B2 streaming from leader; matching row counts | PASS: db_main rejoined TL 11 after pg_rewind exit 0; all 30 B2 samples followed `10.11.31.1`; counts 2219 and 2219 | `$RAW/step-3/s3-r5-list-rejoin.json`, `$RAW/step-3/s3-r5-rewind.txt`, `$RAW/step-3/s3-r5-b2sim.txt`, `$RAW/step-3/s3-r5-b2sim-rows.txt` |
+| `s3-r5` final cluster and production state | Healthy isolated cluster; expected read-only 5432 topology and sync setting | PASS: db_a2 Leader and db_a1/db_main streaming on TL 11; 5434 receiver follows db_a2; production topology and `ANY 1 (db_a1, db_a2)` matched | `$RAW/step-3/s3-r5-list-final.json`, `$RAW/step-3/s3-r5-b2sim-final.txt`, `$RAW/step-3/production-5432-after-s3-r5.txt` |
+| Memory guard | Fresh samples and no breach | 483 samples at the s3-r5 evidence snapshot; minimum 10,132,712 kB; zero `ERR` samples; lead guard showed no breach | `$RAW/step-1-rebuild/mem-jammy-a2.log`, `$RAW/../lead-guard/mem.log` |
 | Raw-log secret scan | `grep -RIiE 'password=|secret|HMAC' "$RAW/step-3/"` returns zero lines | Zero matching lines before this evidence update | `$RAW/step-3/` |
 | Regression checks for code fixes | §6 tests and ShellCheck | PASS: 11 Python tests, 8 writer tests, golangci-lint 0 issues, gofmt clean, Ruff clean, full `go test -race ./...` pass, and ShellCheck clean (as recorded for commits `8d5ba38`, `90f288a`, and `79b4edc`) | Code-fix commits and prior test records |
 
@@ -109,8 +141,8 @@ Earlier Step 3 regression tests and ShellCheck results are recorded with the cod
 
 ## Changed operating state
 
-The isolated Patroni/etcd lane was installed for the attempts. After the failed `s3-r4` kill gate, the prescribed revert removed the isolated Patroni control plane and restored the manual 5433 cluster; the final health check shows both standbys streaming and db-a2:5434 following db-main. The local memory sampler PID 48354 remains running pending the lead's direction. Production 5432 retains its expected replication topology.
+The isolated Patroni/etcd lane was installed for the attempts. After the failed `s3-r4` kill gate, the prescribed revert removed the isolated Patroni control plane and restored the manual 5433 cluster. For the successful `s3-r5` attempt, Patroni/etcd remains installed and healthy for Step 4: db_a2 leads on TL 11, db_a1 and db_main stream on TL 11, and db-a2:5434 follows db_a2. Production 5432 retains its expected topology and synchronous setting. The local memory sampler PID 48354 remains running under the coordinator hold.
 
 ## Revert status
 
-The `s3-r2` revert initially failed because db_main had not been restarted; lead-approved rejoin and retry succeeded. The `s3-r4` kill check failed, its built-in rejoin line ran, and the prescribed revert succeeded. Step 3 has not passed the full failover/commit verification table: promotion, recovered, commit_loss, and verify_exit remain unmeasured, so further lead direction is required before another run.
+The `s3-r2` revert initially failed because db_main had not been restarted; lead-approved rejoin and retry succeeded. The `s3-r4` kill check failed, its built-in rejoin line ran, and the prescribed revert succeeded. The successful `s3-r5` run passed every §8.4 failover, commit, rejoin, and B2 follow check. No revert was run after `s3-r5`; Patroni/etcd and the healthy isolated cluster are intentionally left running for Step 4, which begins with revert.
