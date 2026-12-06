@@ -1,8 +1,8 @@
 # Task 11 Step 2 — A to B failover
 
-Date: 2026-12-06 (Asia/Seoul)  
-Result: PASS  
-Step command commit: `9945165` (`fix(ops): persist drill image tag`)  
+Date: 2026-12-06 (Asia/Seoul)
+Result: PASS
+Step command commit: `9945165` (`fix(ops): persist drill image tag`)
 Active image tag: `0.1.0-34a9277` from the Step 1 run directory's `image-tag` file.
 
 ## Command

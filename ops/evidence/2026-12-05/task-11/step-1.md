@@ -1,6 +1,6 @@
 # Task 11 Step 1 — Isolated environment
 
-Date: 2026-12-06 (Asia/Seoul)  
+Date: 2026-12-06 (Asia/Seoul)
 Result: PASS (final run)
 Repository commit exercised: `34a9277` (`fix(ops): use approved 36 MB/s threshold`)
 

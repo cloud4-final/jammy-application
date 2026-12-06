@@ -10,7 +10,7 @@
 
 - Task 13 적용 상태와 B의 `jammy-platform-dispatcher` 및 Helm release를 확인한다.
 - `KUBECONFIG_B`는 `cp-b2`의 kubeconfig를 읽기 전용으로 복사한 파일을 사용한다. 각 operator는 본인의 tunnel port를 사용한다. A 복귀 절차에는 `KUBECONFIG_A`도 준비한다.
-- `DR_IMAGE_TAG`, `uv`, AWS credential을 준비한다. B의 S3 credential은 Secret `jammy-meter-s3`의 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` key에 둔다. Secret 확인:
+- `DR_IMAGE_TAG`, `uv`, AWS credential을 준비한다. B의 S3 credential은 Secret `jammy-meter-s3`의 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` key에 둔다. B dispatcher의 DynamoDB lease용 AWS credential은 app Secret `jammy-platform-secrets`의 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` key에 둔다(2026-12-06 live B에는 없음: 승격 전에 추가). Secret 확인:
 
   ```sh
   kubectl --kubeconfig "$KUBECONFIG_B" -n jammy get secret jammy-meter-s3 -o name
