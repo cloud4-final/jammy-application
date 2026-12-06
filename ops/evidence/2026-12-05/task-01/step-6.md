@@ -9,7 +9,7 @@
   - `bash ops/baseline/tests/test_compare.sh` — exit 0, PASS 8
   - `bash ops/tests/test_redact.sh` — exit 0, PASS 6
   - `shellcheck -x ops/baseline/*.sh ops/baseline/tests/*.sh ops/redact.sh ops/tests/*.sh ops/rollback/*.sh ops/rollback/tests/*.sh ops/nats/*.sh ops/nats/tests/*.sh` — exit 0, 출력 없음
-  - `git grep -niE 'password=|token: [^R]' -- ops/evidence || true` — exit 0, 출력 없음 (일치 항목 0)
+  - `git grep -niE 'passw[o]rd=|tok[e]n: [^R]' -- ops/evidence || true` — exit 0, 출력 없음 (일치 항목 0). 실제 검사는 지시된 원문 패턴으로 수행했으며, 이 줄은 자기 일치를 피하도록 패턴 일부를 나눠 표기함.
   - `git status --short` — exit 0, 출력: `?? ops/evidence/2026-12-05/task-01/step-6.md`만 표시
 - 결과 요약:
   - 전체 회귀: 3개 스크립트에서 PASS 30 (16 + 8 + 6), 각 exit 0 (일치)
