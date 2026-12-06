@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -211,6 +212,196 @@ class PatroniValidationTest(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertEqual(result.stdout, stdout)
                 self.assertEqual(result.stderr, stderr)
+
+
+class PatroniClusterConvergenceTest(unittest.TestCase):
+    @staticmethod
+    def cluster_json(db_a1_tl, db_a2_tl=2):
+        return json.dumps(
+            [
+                {"Member": "db_main", "Role": "Leader", "State": "running", "TL": 2},
+                {
+                    "Member": "db_a1",
+                    "Role": "Replica",
+                    "State": "streaming",
+                    "TL": db_a1_tl,
+                },
+                {
+                    "Member": "db_a2",
+                    "Role": "Sync Standby",
+                    "State": "streaming",
+                    "TL": db_a2_tl,
+                },
+            ]
+        )
+
+    def run_check_cluster(self, first_json, later_json):
+        with tempfile.TemporaryDirectory() as tmp:
+            calls_file = os.path.join(tmp, "calls")
+            sleeps_file = os.path.join(tmp, "sleeps")
+            harness = (
+                'source "$INSTALL_SCRIPT" --port 5433\n'
+                "patronictl_json() {\n"
+                '  printf x >> "$CHECK_CALLS"\n'
+                '  calls=$(wc -c < "$CHECK_CALLS")\n'
+                '  if [ "$calls" -eq 1 ]; then printf "%s\\n" "$FIRST_JSON"; '
+                'else printf "%s\\n" "$LATER_JSON"; fi\n'
+                "}\n"
+                "sleep() {\n"
+                '  [ "$1" = 2 ] || return 91\n'
+                '  printf x >> "$CHECK_SLEEPS"\n'
+                "}\n"
+                "check_cluster\n"
+            )
+            env = dict(os.environ)
+            env.update(
+                {
+                    "INSTALL_SCRIPT": os.path.join(HERE, "install.sh"),
+                    "FIRST_JSON": first_json,
+                    "LATER_JSON": later_json,
+                    "CHECK_CALLS": calls_file,
+                    "CHECK_SLEEPS": sleeps_file,
+                }
+            )
+            result = subprocess.run(
+                ["/bin/bash", "-c", harness],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            calls = os.path.getsize(calls_file) if os.path.exists(calls_file) else 0
+            sleeps = os.path.getsize(sleeps_file) if os.path.exists(sleeps_file) else 0
+            return result, calls, sleeps
+
+    def test_waits_for_timeline_convergence_before_cluster_ok(self):
+        first = self.cluster_json(1)
+        converged = self.cluster_json(2)
+        result, calls, sleeps = self.run_check_cluster(first, converged)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "CLUSTER_OK leader=db_main sync=db_a2\n")
+        self.assertEqual(calls, 2)
+        self.assertEqual(sleeps, 1)
+
+    def test_nonconverging_cluster_fails_after_sixty_seconds(self):
+        mismatch = self.cluster_json(1)
+        result, calls, sleeps = self.run_check_cluster(mismatch, mismatch)
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertNotIn("CLUSTER_OK", result.stdout)
+        self.assertIn("cluster check failed after 60 seconds", result.stderr)
+        self.assertEqual(calls, 31)
+        self.assertEqual(sleeps, 30)
+
+
+class PatroniHandbackArtifactTest(unittest.TestCase):
+    @staticmethod
+    def write_executable(path, contents):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(contents)
+        os.chmod(path, 0o755)
+
+    def run_handback(self, backup_in_before):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = os.path.join(tmp, "bin")
+            pgdata = os.path.join(tmp, "pgdata")
+            hadr_var = os.path.join(tmp, "hadr-var")
+            os.makedirs(bin_dir)
+            os.makedirs(pgdata)
+            os.makedirs(hadr_var)
+            with open(
+                os.path.join(pgdata, "postgresql.auto.conf"), "w", encoding="utf-8"
+            ) as f:
+                f.write("# existing auto config\n")
+            backup_path = os.path.join(pgdata, "postgresql.conf.backup")
+            with open(backup_path, "w", encoding="utf-8") as f:
+                f.write("Patroni backup artifact\n")
+            with open(
+                os.path.join(hadr_var, "postgresql.auto.conf.pre-hadr"),
+                "w",
+                encoding="utf-8",
+            ) as f:
+                f.write("# saved auto config\n")
+            before = ["postgresql.auto.conf"]
+            if backup_in_before:
+                before.append("postgresql.conf.backup")
+            with open(
+                os.path.join(hadr_var, "pgdata-before.txt"), "w", encoding="utf-8"
+            ) as f:
+                f.write("".join(f"{name}\n" for name in sorted(before)))
+
+            self.write_executable(
+                os.path.join(bin_dir, "id"),
+                "#!/bin/sh\n[ \"$1\" = -u ] || exit 92\nprintf '0\\n'\n",
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "systemctl"),
+                "#!/bin/sh\nexit 0\n",
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "runuser"),
+                "#!/bin/sh\n"
+                'case " $* " in\n'
+                "  *pg_ctl*status*) exit 1 ;;\n"
+                "  *pg_isready*) exit 0 ;;\n"
+                '  *) printf "streaming\\n"; exit 0 ;;\n'
+                "esac\n",
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "install"),
+                '#!/bin/sh\ntarget=\nfor arg do target=$arg; done\n: > "$target"\n',
+            )
+            self.write_executable(
+                os.path.join(bin_dir, "find"),
+                "#!/bin/sh\ndir=$1\n"
+                'for path in "$dir"/*; do\n'
+                '  [ -e "$path" ] && printf "%s\\n" "${path##*/}"\n'
+                "done\n",
+            )
+            self.write_executable(os.path.join(bin_dir, "sleep"), "#!/bin/sh\nexit 0\n")
+
+            with open(os.path.join(HERE, "..", "common.sh"), encoding="utf-8") as f:
+                common_script = f.read()
+            with open(os.path.join(HERE, "node.sh"), encoding="utf-8") as f:
+                node_script = f.read()
+            test_port_vars = (
+                "hadr_port_vars() {\n"
+                '  PG_PORT="$1" PGDATA="$TEST_PGDATA" HADR_VAR="$TEST_HADR_VAR"\n'
+                "  PG_UNIT=postgresql@17-hadr5433.service\n"
+                "  PATRONI_UNIT=jammy-hadr-patroni-5433.service\n"
+                "  ETCD_UNIT=jammy-hadr-etcd-5433.service\n"
+                "  HADR_ROOT=/opt/jammy-hadr-5433 HADR_ETC=/etc/jammy-hadr-5433\n"
+                "  export PG_PORT PGDATA HADR_VAR PG_UNIT PATRONI_UNIT ETCD_UNIT HADR_ROOT HADR_ETC\n"
+                "}\n"
+            )
+            env = dict(os.environ)
+            env.update(
+                {
+                    "PATH": bin_dir + os.pathsep + env.get("PATH", ""),
+                    "TEST_PGDATA": pgdata,
+                    "TEST_HADR_VAR": hadr_var,
+                }
+            )
+            result = subprocess.run(
+                ["/bin/bash", "-s", "--", "handback", "5433", "replica"],
+                input=common_script + "\n" + test_port_vars + "\n" + node_script,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return result, os.path.exists(backup_path)
+
+    def test_removes_postgresql_config_backup_absent_from_before_list(self):
+        result, backup_remains = self.run_handback(backup_in_before=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HANDBACK_OK", result.stdout)
+        self.assertFalse(backup_remains)
+
+    def test_keeps_postgresql_config_backup_present_in_before_list(self):
+        result, backup_remains = self.run_handback(backup_in_before=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HANDBACK_OK", result.stdout)
+        self.assertTrue(backup_remains)
 
 
 if __name__ == "__main__":

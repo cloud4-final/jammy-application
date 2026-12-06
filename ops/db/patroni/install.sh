@@ -5,7 +5,7 @@
 # 5433 never touches the 5432 cluster: every path, unit and port comes from hadr_port_vars.
 set -euo pipefail
 set +x
-HERE=$(cd "$(dirname "$0")" && pwd)
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=../common.sh
 . "$HERE/../common.sh"
 PHASE=all
@@ -69,9 +69,12 @@ phase_takeover() {
 }
 
 check_cluster() {
-  local out
-  out=$(patronictl_json)
-  printf '%s\n' "$out" | python3 -c '
+  local out cluster_ok attempt
+  out=
+  for attempt in $(seq 1 31); do
+    cluster_ok=
+    if out=$(patronictl_json 2>&1); then
+      if cluster_ok=$(printf '%s\n' "$out" | python3 -c '
 import json, sys
 m = {r["Member"]: r for r in json.load(sys.stdin)}
 assert sorted(m) == ["db_a1", "db_a2", "db_main"], m
@@ -79,12 +82,23 @@ assert m["db_main"]["Role"] == "Leader" and m["db_main"]["State"] == "running", 
 reps = [m["db_a1"], m["db_a2"]]
 assert all(r["State"] == "streaming" for r in reps), reps
 assert sorted(r["Role"] for r in reps) == ["Replica", "Sync Standby"], reps
+assert len({r["TL"] for r in m.values()}) == 1, m
 print("CLUSTER_OK leader=db_main sync=" + [r["Member"] for r in reps if r["Role"] == "Sync Standby"][0])
-' || die "cluster check failed" 4
+      ' 2>/dev/null); then
+        printf '%s\n' "$cluster_ok"
+        return 0
+      fi
+    fi
+    if [ "$attempt" -lt 31 ]; then sleep 2; fi
+  done
+  [ -z "$out" ] || printf '%s\n' "$out" >&2
+  die "cluster check failed after 60 seconds" 4
 }
 
-case "$PHASE" in
-  bin) phase_bin ;;
-  takeover) phase_takeover ;;
-  all) phase_bin; phase_takeover ;;
-esac
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  case "$PHASE" in
+    bin) phase_bin ;;
+    takeover) phase_takeover ;;
+    all) phase_bin; phase_takeover ;;
+  esac
+fi

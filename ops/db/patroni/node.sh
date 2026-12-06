@@ -170,7 +170,7 @@ case "$SUB" in
     fi
     rm -f "$PGDATA/postgresql.conf" "$PGDATA/patroni.dynamic.json" "$PGDATA/postgresql.base.conf"
     # pg_rewind copies leftovers of the source's pg_basebackup; they are not used by a running cluster
-    for f in backup_manifest backup_label.old; do
+    for f in backup_manifest backup_label.old postgresql.conf.backup; do
       grep -qx "$f" "$HADR_VAR/pgdata-before.txt" || rm -f "${PGDATA:?}/$f"
     done
     ignore='^(postmaster\.pid|postmaster\.opts|standby\.signal)$'
