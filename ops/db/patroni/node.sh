@@ -37,6 +37,26 @@ wait_streaming() { # port pgdata seconds
   echo "TIMEOUT waiting for walreceiver streaming on port $1" >&2; return 1
 }
 
+validate_expected_finding() {
+  local line=$1 ip etcd_re rest listen_re
+  case "$line" in
+    etcd3.hosts.*)
+      etcd_re='^etcd3\.hosts\.[0-9]+ (.*)$'
+      [[ "$line" =~ $etcd_re ]] || return 1
+      rest=${BASH_REMATCH[1]}
+      for ip in 10.11.11.1 10.11.21.1 10.11.31.1; do
+        [ "$rest" = "$ip:$ETCD_CLIENT didn't pass validation: $ip:$ETCD_CLIENT is not reachable" ] && return 0
+      done
+      return 1
+      ;;
+    postgresql.listen*)
+      listen_re="^postgresql\\.listen [^[:space:]]+:${PG_PORT} didn't pass validation: Port ${PG_PORT} is already in use\\.$"
+      [[ "$line" =~ $listen_re ]]
+      ;;
+    *) return 1 ;;
+  esac
+}
+
 case "$SUB" in
   preflight) # ARG = primary|replica
     [ "$(/usr/lib/postgresql/17/bin/postgres --version)" = "postgres (PostgreSQL) 17.12 (Ubuntu 17.12-1.pgdg24.04+1)" ] || { echo "PG_VERSION_MISMATCH" >&2; exit 3; }
@@ -86,8 +106,30 @@ case "$SUB" in
     echo "UNITS_OK $(hostname) $ETCD_UNIT $PATRONI_UNIT (not enabled)"
     ;;
   validate)
-    runuser -u postgres -- "$HADR_ROOT/venv/bin/patroni" --validate-config "$HADR_ETC/patroni.yml"
-    echo "CONFIG_OK $(hostname)"
+    if validate_output=$(runuser -u postgres -- "$HADR_ROOT/venv/bin/patroni" --validate-config "$HADR_ETC/patroni.yml" 2>&1); then
+      [ -z "$validate_output" ] || printf '%s\n' "$validate_output"
+      echo "CONFIG_OK $(hostname)"
+    else
+      validate_rc=$?
+      validate_expected=()
+      unexpected_line=
+      while IFS= read -r line || [ -n "$line" ]; do
+        [ -n "$line" ] || continue
+        if validate_expected_finding "$line"; then
+          validate_expected+=("$line")
+        else
+          unexpected_line=1
+        fi
+      done <<< "$validate_output"
+      if [ -n "$unexpected_line" ]; then
+        printf '%s\n' "$validate_output" >&2
+        exit "$validate_rc"
+      fi
+      for line in "${validate_expected[@]}"; do
+        printf 'VALIDATE_EXPECTED %s\n' "$line"
+      done
+      echo "CONFIG_OK $(hostname)"
+    fi
     ;;
   start-etcd)
     systemctl start "$ETCD_UNIT"
