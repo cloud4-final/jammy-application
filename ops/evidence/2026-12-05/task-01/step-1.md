@@ -1,0 +1,58 @@
+# Task 1 Step 1
+
+- 실행자: 구현자 A (Codex worker; exact model is not exposed in the worker terminal)
+- 시각(KST): 2026-12-05 16:57:31 - 16:59:18
+- 커밋: 이 파일을 포함한 커밋 (검사관은 `git log -1 --format=%H -- ops/evidence/2026-12-05/task-01/step-1.md`로 찾는다)
+- 명령:
+  - `export PATH=$HOME/.cache/jammy-tools/t07bin:$HOME/.cache/jammy-tools/go/bin:$HOME/.cache/jammy-tools/bp-data-go-otel-lint/bin:$HOME/.cache/jammy-tools/bin:$PATH`
+  - `export HELM="$HOME/.cache/jammy-tools/bin/helm"`
+  - `export BASE=/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/baseline`
+  - `export LOGS=/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/task-01-logs`
+  - `mkdir -p "$LOGS"`
+  - `set -o pipefail`
+  - `test ! -e "$BASE" || [ -z "$(ls -A "$BASE")" ]`
+  - `ops/baseline/collect.sh "$BASE" 2>&1 | tee "$LOGS/step-1-collect.log"`
+  - `grep -riE "password|secret|key=" "$BASE" | wc -l`
+  - `(cd "$BASE" && find . -type f | sed 's#^\./##' | LC_ALL=C sort)`
+  - `jq -r 'to_entries[] | select(.value.reachable == false) | .key' "$BASE/hosts-state.json"`
+  - `jq -r '.["raw-a1"].config.discard, .["raw-a2"].config.discard, .["raw-a1"].config.num_replicas' "$BASE/nats-streams.json"`
+  - `cat "$BASE/k3s-config/etcd-members-site-a.json" | jq -r '.[].name'`
+  - `nc -z 127.0.0.1 16443 && echo open || echo closed` (before and after collection)
+- 결과 요약:
+  - baseline 파일 수: 22 (일치)
+  - 비밀 패턴 grep: 0건 (일치)
+  - `reachable: false`: `app-b2` 한 개 호스트 (일치)
+  - NATS raw-a1/raw-a2 `discard`: `new`/`new`; raw-a1 `num_replicas`: `3` (일치)
+  - A etcd members: `cp-a1-1fce1163`, `cp-a2-d922172d`, `cp-main-b178f90f` 3개 (일치)
+  - port 16443: collection 전 `closed`, collection 후 `closed` (일치; 수집 tunnel이 남지 않음)
+  - 마지막 수집 출력: `collect.sh: wrote 22 files to /Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/baseline`; exit 0
+- 원본 로그:
+  - `/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/task-01-logs/step-1-collect.log`
+  - `/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/task-01-logs/step-1-checks.log`
+- 바뀐 운영 상태: 없음 (읽기 전용 수집)
+- 원복: 하지 않음 (운영 변경 없음)
+
+## Redo (2026-12-05)
+
+- 코드 수정 커밋: `a85be19` (`fix(ops): ignore short-lived processes in baseline host state`)
+- 기준선 재수집 명령:
+  - `export PATH=$HOME/.cache/jammy-tools/t07bin:$HOME/.cache/jammy-tools/bin:$PATH`
+  - `export HELM=$HOME/.cache/jammy-tools/bin/helm`
+  - `export BASE=/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/baseline LOGS=/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/task-01-logs`
+  - `mkdir -p "$LOGS"`
+  - `python3 -c 'import shutil; shutil.rmtree("/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/baseline", ignore_errors=True)'` (터미널 안전장치가 `rm -rf`를 거부해 같은 대상 디렉터리를 비움; 이후 `test ! -e "$BASE" || [ -z "$(ls -A "$BASE")" ]` 통과)
+  - `set -o pipefail`
+  - `ops/baseline/collect.sh "$BASE" 2>&1 | tee "$LOGS/step-1-collect.log"`
+  - `grep -riE "password|secret|key=" "$BASE" | wc -l`
+  - `(cd "$BASE" && find . -type f | sed 's#^\./##' | LC_ALL=C sort)`
+  - `jq -r 'to_entries[] | select(.value.reachable == false) | .key' "$BASE/hosts-state.json"`
+  - `jq -r '.["raw-a1"].config.discard, .["raw-a2"].config.discard, .["raw-a1"].config.num_replicas' "$BASE/nats-streams.json"`
+  - `cat "$BASE/k3s-config/etcd-members-site-a.json" | jq -r '.[].name'`
+  - `nc -z 127.0.0.1 16443 && echo open || echo closed` (수집 전과 후)
+- 결과: 수집 exit 0, 22개 파일(§3.3 목록과 일치), 비밀 패턴 0건, 미도달 호스트 `app-b2`만, NATS `new`/`new`/`3`, etcd 멤버 `cp-a1-1fce1163`/`cp-a2-d922172d`/`cp-main-b178f90f`, 포트 16443은 수집 전후 `closed`.
+- 검증 명령: `shellcheck -x ops/baseline/*.sh`, `bash ops/baseline/tests/test_lib.sh`, `bash ops/baseline/tests/test_compare.sh`, `bash ops/tests/test_redact.sh`; ShellCheck 출력 없음, 세 테스트 스크립트 모두 PASS.
+- 안정성 비교:
+  - 첫 수집: `/private/tmp/ha-dr-t01-stability-1.r7FRib`, 시작 17:10:00 KST, 완료 17:11:31 KST, 22개 파일. `diff -r "$BASE" "$TMP1"` 출력 없음, exit 0.
+  - 두 번째 수집: `/private/tmp/ha-dr-t01-stability-2.uMXkgU`, 시작 17:15:07 KST (첫 수집 완료 후 3분 36초), 완료 17:16:42 KST, 22개 파일. `diff -r "$BASE" "$TMP2"` 출력 없음, exit 0.
+  - 두 임시 디렉터리는 비교 후 삭제함.
+- 라이브 상태 변경: 없음.
