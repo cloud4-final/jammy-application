@@ -1,0 +1,77 @@
+suite: site-a jetstream values
+templates:
+  - deployment-ingest.yaml
+tests:
+  - it: site-a values set JS_REPLICAS 3
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+    asserts:
+      - hasDocuments:
+          count: 2
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INGEST_STREAM, value: raw-a1}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: INGEST_STREAM, value: raw-a2}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_REPLICAS, value: "3"}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_REPLICAS, value: "3"}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_REPLICAS, value: "3"}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_REPLICAS, value: "3"}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_BYTES, value: 5GiB}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_BYTES, value: 5GiB}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_BYTES, value: 1GiB}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_BYTES, value: 1GiB}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_AGE, value: 6h}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_MAX_AGE, value: 6h}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_AGE, value: 168h}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: QUARANTINE_MAX_AGE, value: 168h}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE, value: "true"}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: NATS_DONT_RANDOMIZE, value: "true"}
+        documentIndex: 1
