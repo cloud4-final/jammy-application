@@ -2,8 +2,8 @@
 
 Date: 2026-12-05 (Asia/Seoul)
 Repository: cloud4-final/jammy-application
-Branch: YangJunMan/t09-k3s-grace, based on origin/ha-dr/integration at 0124759b031bab1284044fc351f2a1a6e88a7cba.
-Implementation commit: 70bbb31afe9d547c3a33c0cccbda483a59b6bb9d (feat(ops): add k3s node-monitor-grace-period apply and revert scripts).
+Branch: YangJunMan/t09-k3s-grace. Step 1 ran on origin/ha-dr/integration at 0124759b031bab1284044fc351f2a1a6e88a7cba; the branch was later rebased onto a3e960b3b84ddd0cbaacc692645680fd4d095c50.
+Implementation commit: ca7148ef7f0623fa425115d561d8b68d953e31cd after the rebase (70bbb31afe9d547c3a33c0cccbda483a59b6bb9d before it; ops/k3s is identical) (feat(ops): add k3s node-monitor-grace-period apply and revert scripts).
 
 ## Scope
 
@@ -91,4 +91,4 @@ Log directory: ops/evidence/2026-12-05/task-09/logs/. Filenames below are relati
 
 All raw logs are under ops/evidence/2026-12-05/task-09/logs/.
 
-Live Steps 2-4 were not run. The implementation commit is 70bbb31afe9d547c3a33c0cccbda483a59b6bb9d.
+Live Steps 2-4 were not run in Step 1. The implementation commit is ca7148ef7f0623fa425115d561d8b68d953e31cd (pre-rebase 70bbb31afe9d547c3a33c0cccbda483a59b6bb9d).
