@@ -579,6 +579,8 @@ b_to_a() {
   fi
   parse_takeover b-to-a
   read_phase_env b-to-a
+  printf 'T_FAIL=%s\nT_TAKEOVER=%s\nT_DB=%s\nEPOCH=%s\n' \
+    "$t_fail" "$T_TAKEOVER" "$T_DB" "$EPOCH" > "$RUN/b-to-a.env"
   [[ "$EPOCH" == 3 ]] || { fail 4 "B-to-A takeover epoch was $EPOCH, expected 3"; return 4; }
   sleep 30
   stop_client
