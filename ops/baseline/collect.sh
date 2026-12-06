@@ -29,14 +29,9 @@ HOSTS=(jammy-main jammy-a1 jammy-a2 jammy-b1 jammy-b2
     app-b1 js-b1 db-b1 cp-b2 app-b2 db-b2)
 
 tmp=$(mktemp -d)
-tunnel_pid=''
 # Invoked by the EXIT trap below.
 # shellcheck disable=SC2329
 cleanup() {
-    if [[ -n $tunnel_pid ]]; then
-        kill "$tunnel_pid" 2>/dev/null || true
-        wait "$tunnel_pid" 2>/dev/null || true
-    fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -51,16 +46,11 @@ kube_ok() {
     kubectl --kubeconfig "$KUBECONFIG_A" get --raw /readyz >/dev/null 2>&1
 }
 
-ensure_tunnel() {
-    kube_ok && return 0
-    ssh -N "${SSH_OPTS[@]}" -o ExitOnForwardFailure=yes -L 16443:10.11.10.1:6443 yang@jammy-main &
-    tunnel_pid=$!
-    local i
-    for ((i = 0; i < 20; i++)); do
-        kube_ok && return 0
-        sleep 0.5
-    done
-    echo 'collect.sh: site A API unreachable through 127.0.0.1:16443' >&2
+require_kube() {
+    if kube_ok; then
+        return 0
+    fi
+    echo "collect.sh: site A API unreachable with KUBECONFIG_A=$KUBECONFIG_A; open your own tunnel and set KUBECONFIG_A (collect.sh no longer opens one)" >&2
     exit 4
 }
 
@@ -162,7 +152,7 @@ collect_hosts() {
     done | jq -s 'add' | redact_json > "$tmp/hosts-state.json"
 }
 
-ensure_tunnel
+require_kube
 collect_helm
 collect_pg
 collect_pgbackrest
