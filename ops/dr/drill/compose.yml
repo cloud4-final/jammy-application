@@ -239,10 +239,14 @@ services:
     build:
       <<: *build
       dockerfile: tools/plantsim/Dockerfile
+    environment:
+      SITE_ID: jammy-a
 
   plantsim-b:
     <<: *app
     image: ghcr.io/cloud4-final/jammy-application/plantsim:${DR_IMAGE_TAG:-local}
+    environment:
+      SITE_ID: jammy-b
 
   ingest-a1:
     <<: *app
