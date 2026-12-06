@@ -9,7 +9,7 @@ export KUBECONFIG_B
 
 dr_preflight_b() {
   kubectl --kubeconfig "$KUBECONFIG_B" -n jammy get deploy jammy-platform-dispatcher >/dev/null \
-    && "$HELM" -n jammy status jammy-platform >/dev/null
+    && "$HELM" --kubeconfig "$KUBECONFIG_B" -n jammy status jammy-platform >/dev/null
 }
 
 dr_has_s3_secret() {
@@ -39,7 +39,7 @@ dr_activate_b() {
   elif [[ -n "${1:-}" ]]; then
     return 2
   fi
-  "$HELM" "${helm_args[@]}"
+  "$HELM" --kubeconfig "$KUBECONFIG_B" "${helm_args[@]}"
 }
 
 dr_standby_b() {
@@ -49,5 +49,5 @@ dr_standby_b() {
     helm_args+=(-f "$DR_EXTRA_VALUES")
   fi
   helm_args+=(--set-string "global.image.tag=$DR_IMAGE_TAG" --wait=watcher --timeout 5m)
-  "$HELM" "${helm_args[@]}"
+  "$HELM" --kubeconfig "$KUBECONFIG_B" "${helm_args[@]}"
 }
