@@ -19,6 +19,8 @@ exclude = [
     "apps/instruction-api",
     "apps/dispatcher",
     "apps/portal-publisher",
+    "apps/portal-web",
+    "apps/ssh-login",
     "apps/evt-relay",
 ]
 
