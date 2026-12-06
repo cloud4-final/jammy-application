@@ -165,6 +165,24 @@ class PatroniValidationTest(unittest.TestCase):
                 "",
             ),
             (
+                "nonzero validator with empty output",
+                "",
+                7,
+                5433,
+                7,
+                "",
+                "PATRONI_VALIDATION_FAILED: validator exited 7 with no findings; refusing CONFIG_OK\n",
+            ),
+            (
+                "nonzero validator with blank-only output",
+                "\n\n",
+                7,
+                5433,
+                7,
+                "",
+                "PATRONI_VALIDATION_FAILED: validator exited 7 with no findings; refusing CONFIG_OK\n",
+            ),
+            (
                 "only expected pre-takeover findings",
                 expected_findings,
                 1,
@@ -206,10 +224,7 @@ class PatroniValidationTest(unittest.TestCase):
         for name, output, exit_code, port, expected_rc, stdout, stderr in scenarios:
             with self.subTest(name=name):
                 result = self.run_validate(output, exit_code, port)
-                if expected_rc == 0:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                else:
-                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(result.returncode, expected_rc, result.stderr)
                 self.assertEqual(result.stdout, stdout)
                 self.assertEqual(result.stderr, stderr)
 

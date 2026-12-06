@@ -112,17 +112,24 @@ case "$SUB" in
     else
       validate_rc=$?
       validate_expected=()
+      validate_expected_count=0
       unexpected_line=
       while IFS= read -r line || [ -n "$line" ]; do
         [ -n "$line" ] || continue
         if validate_expected_finding "$line"; then
           validate_expected+=("$line")
+          validate_expected_count=$((validate_expected_count + 1))
         else
           unexpected_line=1
         fi
       done <<< "$validate_output"
       if [ -n "$unexpected_line" ]; then
         printf '%s\n' "$validate_output" >&2
+        exit "$validate_rc"
+      fi
+      if [ "$validate_expected_count" -eq 0 ]; then
+        printf 'PATRONI_VALIDATION_FAILED: validator exited %s with no findings; refusing CONFIG_OK\n' \
+          "$validate_rc" >&2
         exit "$validate_rc"
       fi
       for line in "${validate_expected[@]}"; do
