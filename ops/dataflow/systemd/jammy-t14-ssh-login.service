@@ -1,0 +1,15 @@
+[Unit]
+Description=JAMMY Task 14 SSH login proxy
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/jammy-t14-ssh-login.env
+ExecStart=%h/.local/lib/jammy-t14-ssh-login/ssh-login -dashboard ${DASHBOARD_ORIGIN} -portal ${PORTAL_ORIGIN}
+Restart=on-failure
+RestartSec=2
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
