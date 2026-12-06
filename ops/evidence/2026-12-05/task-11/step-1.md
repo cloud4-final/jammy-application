@@ -52,6 +52,8 @@ The following separate fixes were committed and pushed during the drill:
 - `c148b8b` — temporarily applied a 40 MB/s load fallback threshold; this run was superseded after the coordinator clarified the approved plan threshold.
 - `34a9277` — restore the approved `<36 MB/s` condition with the corrected non-inverted logic and reason text.
 
+fix commits 348b16b..34a9277 were pushed without the Co-Authored-By trailer; not rewritten because evidence references their shas
+
 ## Raw artifacts
 
 `/Users/yang/orca/projects/Final-Project/docs/measurements/raw/2026-12-05-ha-dr/drill/20261206-145025/`
