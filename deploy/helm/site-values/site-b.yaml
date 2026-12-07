@@ -49,7 +49,7 @@ dispatcher:
     LEASE_HOLDER: B
     LEASE_MODE: dynamodb
     LEASE_TABLE: jammy-lease
-    PLANT_GATEWAY_URL: http://jammy-platform-plantsim:8080
+    PLANT_GATEWAY_URL: http://192.168.30.30:8080
 
 plantsim:
   enabled: true
