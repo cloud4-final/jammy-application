@@ -147,6 +147,19 @@ Trivy로 `0.1.0-secfix` 이미지의 `linux/arm64` Debian 13.8 런타임을 검�
 
 - **2026-11-24 Helm 차트**. `jammy-platform`의 애플리케이션 버전 `appVersion`을 차트가 배포하는 JAMMY `0.1.0`으로 명시했다.
 
+## 운영 HA 실험 도구 (ops/db, 2026-12-05)
+
+DB VM(Ubuntu 24.04, x86_64)에서만 쓰는 시험 도구다. apt 패키지는 쓰지 않고 `/opt/jammy-hadr-<port>/`에 설치하며 실험 후 삭제한다(`ops/db/patroni/revert.sh`).
+
+| component | chosen version (exact) | newest available | chosen release date | why (rule clause) | compatibility notes | source URL |
+|---|---|---|---|---|---|---|
+| Patroni | `4.1.5` | `4.1.5` | 2026-08-12 | 4.1.0 2025-09-23 출시 · 패치 | extra `etcd3,psycopg3`. VM 시스템 CPython 3.12.3 venv(uv). PostgreSQL 17 지원. apt pgdg 후보도 4.1.5 | [PyPI](https://pypi.org/project/patroni/4.1.5/) · [릴리스](https://github.com/patroni/patroni/releases/tag/v4.1.5) |
+| python-etcd | `0.4.5` | `0.4.5` | 2017-03-02 | 예외 · Patroni extra가 `>=0.4.3,<0.5` 요구 · 마지막 릴리스 | Patroni `etcd3` 구현이 예외 클래스를 import. | [PyPI](https://pypi.org/project/python-etcd/0.4.5/) |
+| psycopg (Patroni venv) | `3.3.9` | `3.3.9` | 2026-11-12 | 기존 행과 같은 버전 | `psycopg[binary]==3.3.9`, `cp312` manylinux x86_64 wheel 존재 | [PyPI](https://pypi.org/project/psycopg-binary/3.3.9/) |
+| etcd | `v3.7.4` | `v3.7.4` | 2026-11-19 | 3.7.0 2026-07-08 출시 · 패치 | linux-amd64 tarball, sha256 `a0d47d07d081c12611fe69dc81a16ae8dd758401c0fe3a83d508823a1dac558e`. Patroni는 v3 gRPC-gateway(`etcd3`) 사용 | [릴리스](https://github.com/etcd-io/etcd/releases/tag/v3.7.4) |
+| uv (DB VM) | `0.12.24` | `0.13.9` | 2026-10-08 | 기존 행과 같은 버전 | `uv-x86_64-unknown-linux-gnu.tar.gz` sha256 `b4dfaef47d491a7296981f8374a4595f55dbf84e8937c8ecd2983574d8bb3da6`. `--exclude-newer 2026-12-05T00:00:00Z`로 전이 의존성 고정 | [릴리스](https://github.com/astral-sh/uv/releases/tag/0.12.24) |
+| CPython (DB VM 시스템) | `3.12.3` | `3.15.2` | 2024-04-09 | 예외 · Ubuntu 24.04 시스템 패키지, apt 변경 금지(Task 8) | Patroni venv 전용. 앱 런타임 3.14.10과 무관 | [Ubuntu](https://packages.ubuntu.com/noble/python3.12) |
+
 ## 서비스 이미지
 
 | component | chosen version (exact) | newest available | chosen release date | why (rule clause) | compatibility notes | source URL |
