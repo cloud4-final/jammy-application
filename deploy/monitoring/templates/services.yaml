@@ -125,6 +125,12 @@ spec:
       port: 9187
       targetPort: http
       protocol: TCP
+    {{- range .Values.postgresExporter.replicaTargets }}
+    - name: {{ .name | quote }}
+      port: {{ .port }}
+      targetPort: {{ .name | quote }}
+      protocol: TCP
+    {{- end }}
 {{ if gt (int .Values.federate.nodePort) 0 }}
 ---
 apiVersion: v1

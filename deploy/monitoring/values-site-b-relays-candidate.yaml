@@ -1,0 +1,4 @@
+# Render-only overlay: no 8429 listener was found on either relay candidate.
+# Do not apply until listeners are installed and the path test passes.
+relays:
+  enabled: true

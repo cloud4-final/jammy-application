@@ -15,6 +15,10 @@ spec:
       app.kubernetes.io/name: vmagent-a2
   template:
     metadata:
+      {{- if or .Values.postgresExporter.primaryNode .Values.postgresExporter.replicaTargets }}
+      annotations:
+        checksum/postgres-targets: {{ .Values.postgresExporter | toJson | sha256sum | quote }}
+      {{- end }}
       labels:
         app: vmagent
         app.kubernetes.io/name: vmagent-a2
@@ -55,6 +59,11 @@ spec:
             {{- if .Values.relays.enabled }}
             - -remoteWrite.url=http://{{ required "relays.main is required when relays.enabled" .Values.relays.main }}:8429/api/v1/write
             - -remoteWrite.url=http://{{ required "relays.a2 is required when relays.enabled" .Values.relays.a2 }}:8429/api/v1/write
+            {{- if .Values.relays.legacyLabels }}
+            - -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-local.yml
+            - -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-relay.yml
+            - -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-relay.yml
+            {{- end }}
             {{- end }}
             - -remoteWrite.tmpDataPath=/tmp/vmagent
             - -remoteWrite.maxDiskUsagePerURL={{ .Values.vmagent.maxDiskUsagePerURL }}

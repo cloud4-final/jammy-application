@@ -1,3 +1,5 @@
+site: jammy-a
+
 # Replace these placeholder hostnames with the site A br-svc DNS names before a live install.
 relays:
   main: jammy-main.example.invalid

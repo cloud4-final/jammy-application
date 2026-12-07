@@ -1,3 +1,5 @@
+site: jammy-a
+
 externalLabels:
   run_id: idle
   arm: none
@@ -33,6 +35,8 @@ postgresExporter:
   image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
   dsnSecretName: pg-mon
   dsnSecretKey: DATA_SOURCE_NAME
+  primaryNode: ""
+  replicaTargets: []
 
 alloyLogs:
   enabled: false
@@ -41,6 +45,7 @@ alloyLogs:
 
 relays:
   enabled: false
+  legacyLabels: false
   main: jammy-main.example.invalid
   a1: jammy-a1.example.invalid
   a2: jammy-a2.example.invalid

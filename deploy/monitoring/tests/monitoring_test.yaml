@@ -249,6 +249,16 @@ tests:
           path: metadata.namespace
           value: jammy
       - equal:
+          path: spec.podSelector.matchLabels
+          value:
+            app.kubernetes.io/name: jammy-platform
+            app.kubernetes.io/instance: jammy-platform
+      - equal:
+          path: spec.ingress[0].from[0].podSelector.matchLabels
+          value:
+            app.kubernetes.io/component: vmagent
+            app.kubernetes.io/instance: monitoring
+      - equal:
           path: spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]
           value: monitoring
       - contains:
@@ -345,7 +355,13 @@ tests:
           pattern: 'job_name: kube-state-metrics'
       - matchRegex:
           path: data["scrape.yml"]
-          pattern: 'targets: \["vm:8428", "vmagent-a1:8429", "vmagent-a2:8429"\]'
+          pattern: 'targets: \["vm:8428"\]'
+      - matchRegex:
+          path: data["scrape.yml"]
+          pattern: 'targets: \["vmagent-a1:8429"\]'
+      - matchRegex:
+          path: data["scrape.yml"]
+          pattern: 'targets: \["vmagent-a2:8429"\]'
 
   - it: binds pod discovery in jammy to the monitoring vmagent service account
     template: rbac.yaml
@@ -371,3 +387,61 @@ tests:
         documentSelector:
           path: kind
           value: RoleBinding
+
+  - it: applies legacy labels only to the two external A remote writes
+    template: vmagent-a1.yaml
+    set:
+      relays.enabled: true
+      relays.legacyLabels: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].args[6]
+          value: -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-local.yml
+      - equal:
+          path: spec.template.spec.containers[0].args[7]
+          value: -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-relay.yml
+      - equal:
+          path: spec.template.spec.containers[0].args[8]
+          value: -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-relay.yml
+
+  - it: preserves canonical labels on B
+    template: configmap-scrape.yaml
+    set:
+      site: jammy-b
+      relays.enabled: true
+    asserts:
+      - notExists:
+          path: data["legacy-relay.yml"]
+
+  - it: mounts replica DSNs from the same Secret and exposes independent scrape ports
+    template: postgres-exporter.yaml
+    set:
+      postgresExporter.dsnSecretName: pg-mon-prod
+      postgresExporter.replicaTargets:
+        - {name: db-a1, port: 9188, dsnSecretKey: DATA_SOURCE_NAME_A1}
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[1].args[0]
+          value: --web.listen-address=:9188
+      - equal:
+          path: spec.template.spec.containers[1].env[0].valueFrom.secretKeyRef
+          value:
+            name: pg-mon-prod
+            key: DATA_SOURCE_NAME_A1
+
+  - it: exposes replica exporters under the existing Service
+    template: services.yaml
+    set:
+      postgresExporter.replicaTargets:
+        - {name: db-a1, port: 9188, dsnSecretKey: DATA_SOURCE_NAME_A1}
+    asserts:
+      - contains:
+          path: spec.ports
+          content:
+            name: db-a1
+            port: 9188
+            protocol: TCP
+            targetPort: db-a1
+        documentSelector:
+          path: metadata.name
+          value: postgres-exporter
