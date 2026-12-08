@@ -41,7 +41,7 @@ also run instruction-api directly against the migrated database:
 
 ```sh
 SITE_ID=local HTTP_PORT=18080 ADMIN_PORT=19093 \
-  uv run --package instruction-api python -m instruction_api.main
+  go run ./apps/instruction-api
 ```
 
 Set `DATABASE_URL` and `HMAC_KEYS_FILE` for that process. With `DATABASE_URL`,
@@ -68,7 +68,7 @@ platform Secret. Store the matching key in instruction-api’s key map as
 `dashboard`. Access the ClusterIP Service through a local port-forward:
 
 ```sh
-kubectl -n jammy-exp port-forward svc/jammy-platform-operator-dashboard 8080:8080
+kubectl -n jammy port-forward svc/jammy-platform-operator-dashboard 8080:8080
 ```
 
 Open `http://127.0.0.1:8080` and sign in with the dashboard credentials.

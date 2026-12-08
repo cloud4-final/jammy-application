@@ -17,9 +17,7 @@
 | `archiver` | — | 19097 | `ADMIN_PORT_ARCHIVER` |
 | `portal-publisher` | — | 19098 | `ADMIN_PORT_PORTAL_PUBLISHER` |
 | `plantsim` | 18090 | 19099 | `ADMIN_PORT_PLANTSIM` |
-| `grafana` | 3000 | — | — |
-| `victoriametrics` | 8428 | — | — |
-| `migrate`, `alloy`, `loki`, `tempo` | — | — | — |
+| `migrate` | — | — | — |
 
 The `mvp` profile uses `pg-primary`, `ingest-a1` and `dispatcher-1` for their respective roles. The `split` profile also runs `pg-standby`, `ingest-a2` and `dispatcher-2`. Each app's admin port 9090 is published on `127.0.0.1`. Set the override variables in the shell or in `deploy/compose/.env`.
 

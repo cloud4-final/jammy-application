@@ -49,7 +49,7 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 출처: [FastAPI Server Workers](https://fastapi.tiangolo.com/deployment/server-workers/)
 - [ ] **`asyncio` 블로킹 호출 격리와 타임아웃 보호**: 동기 SDK(`boto3`, `pyarrow`, 파일 I/O)는 `asyncio.to_thread`로 오프로드하고 `asyncio.timeout`을 적용하되, 락 보호 작업이 타임아웃에 취소돼도 상태가 꼬이지 않게 `asyncio.shield`와 done callback을 쓴다.
   - 이유: 이벤트 루프 블로킹은 `/livez`·`/readyz` 응답까지 멈추게 해 불필요한 파드 재시작을 유발한다.
-  - 검증: `rg -n "asyncio\.to_thread|asyncio\.timeout|asyncio\.shield" apps/ libs/py/` (`apps/dispatcher/src/dispatcher/lease.py`).
+  - 검증: `rg -n "asyncio\.to_thread|asyncio\.timeout|asyncio\.shield" apps/ libs/py/` (`apps/archiver-py/src/archiver/export_db.py`).
   - 출처: [Python 3.14 `asyncio`](https://docs.python.org/3.14/library/asyncio-task.html)
 - [ ] **`psycopg` (`3.3.9`) + `psycopg-pool` (`3.3.3`) 비차단 풀과 헬스 타임아웃**: `AsyncConnectionPool(..., open=False)` 뒤 `await pool.open(wait=False)`로 기동 차단을 피하고, readiness `ping`은 `SET LOCAL statement_timeout`을 트랜잭션 안에 둔다.
   - 이유: DB 일시 장애 시 기동이 무한 대기하거나 readiness 검사가 오래 걸려 kubelet 타임아웃이 누적되는 현상을 막는다.
