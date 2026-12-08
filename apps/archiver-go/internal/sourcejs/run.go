@@ -60,7 +60,7 @@ func Run(ctx context.Context, consumer jetstream.Consumer, flushBytes int64, int
 		progressCtx, cancelProgress := context.WithCancel(drain)
 		var progress sync.WaitGroup
 		messages := pending
-		progress.Go(func() { keepAckDeadline(progressCtx, messages, ackWait) })
+		progress.Go(func() { KeepAckDeadline(progressCtx, messages, ackWait) })
 		finish := func() {
 			cancelProgress()
 			progress.Wait()
@@ -165,7 +165,7 @@ func settle(ctx context.Context, messages []jetstream.Msg, cause error, retried 
 		if meta, err := message.Metadata(); err == nil {
 			delivered, stream, sequence = meta.NumDelivered, meta.Stream, meta.Sequence.Stream
 		}
-		if err := message.NakWithDelay(archiveNakDelay(delivered)); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
+		if err := message.NakWithDelay(ArchiveNakDelay(delivered)); err != nil && !errors.Is(err, jetstream.ErrMsgAlreadyAckd) {
 			slog.WarnContext(ctx, "JetStream archive nak failed", "stream", stream, "stream_seq", sequence, "error", err)
 		}
 		if retried != nil {
@@ -196,8 +196,8 @@ func terminate(ctx context.Context, messages []jetstream.Msg, cause error, deadL
 	}
 }
 
-// archiveNakDelay is 5s * 2^(n-1), capped at 60s, with +/-20% jitter.
-func archiveNakDelay(delivered uint64) time.Duration {
+// ArchiveNakDelay is 5s * 2^(n-1), capped at 60s, with +/-20% jitter.
+func ArchiveNakDelay(delivered uint64) time.Duration {
 	delay := nakMaxDelay
 	if delivered < 5 {
 		delay = min(nakMaxDelay, nakBaseDelay<<(max(delivered, 1)-1))
@@ -205,7 +205,8 @@ func archiveNakDelay(delivered uint64) time.Duration {
 	return time.Duration(float64(delay) * (0.8 + 0.4*rand.Float64()))
 }
 
-func keepAckDeadline(ctx context.Context, messages []jetstream.Msg, ackWait time.Duration) {
+// KeepAckDeadline marks the messages in progress until ctx ends.
+func KeepAckDeadline(ctx context.Context, messages []jetstream.Msg, ackWait time.Duration) {
 	ticker := time.NewTicker(max(250*time.Millisecond, ackWait/2))
 	defer ticker.Stop()
 	for {

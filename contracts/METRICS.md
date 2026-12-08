@@ -31,6 +31,12 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
 | Archiver | `jammy_archiver_seal_conflicts_total` | — |
+| Archiver | `jammy_archiver_secondary_uploads_total` | `result` per copy attempt (`ok`, `skipped` for an equal existing object, `retry` for a network error, timeout, 408, 429 or 5xx, `failed` for another 4xx that is retried, or an error that terminates the entry); this and the metrics below are present only when `ARCHIVE_SECONDARY_ENABLED=true` |
+| Archiver | `jammy_archiver_secondary_cache_hits_total` | — |
+| Archiver | `jammy_archiver_secondary_upload_seconds` | — (buckets `0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`) |
+| Archiver | `jammy_archiver_secondary_backlog_messages` | `stream_name` |
+| Archiver | `jammy_archiver_secondary_backlog_bytes` | `stream_name` |
+| Archiver | `jammy_archiver_secondary_oldest_age_seconds` | `stream_name` |
 | Instruction API | `jammy_instruction_requests_total` | `result` (`accepted`, `existing`, `conflict`, `unauthorized`, `invalid`, `not_found`, `error`) |
 | Dispatcher | `jammy_dispatcher_is_leader` | — |
 | Dispatcher | `jammy_dispatcher_lease_active` | — |
@@ -42,7 +48,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Portal publisher | `jammy_portal_publish_total` | `result` (`ok`, `skipped`, `error`) |
 | Plantsim | `jammy_plantsim_commands_total` | `result` (`acked`, `stale_epoch`, `error`) |
 
-Application label allowlist is `service`, `instance`, `site`, `result`, `reason`, `kind`, `profile`, and on the HTTP histogram only `http_request_method`, `http_route`, `http_response_status_code`. `result` values are the closed sets above; a value outside its set is a bug. For RED dashboards, errors are `http_response_status_code` >= 500 plus `result="error"`. Use `event_id`, `instruction_id`, `asset_id` and `batch_id` only as trace attributes or log fields.
+Application label allowlist is `service`, `instance`, `site`, `result`, `reason`, `kind`, `profile`, `stream_name`, and on the HTTP histogram only `http_request_method`, `http_route`, `http_response_status_code`. `result` values are the closed sets above; a value outside its set is a bug. For RED dashboards, errors are `http_response_status_code` >= 500 plus `result="error"`. Use `event_id`, `instruction_id`, `asset_id` and `batch_id` only as trace attributes or log fields.
 
 ## Logs
 

@@ -47,8 +47,8 @@ type S3 struct {
 	UploadSlot chan struct{}
 }
 
-// Avoid reading the rate-limited body twice, once to sign and once to transmit.
-func signWithoutPayloadHash(o *s3.Options) {
+// SignWithoutPayloadHash avoids reading the rate-limited body twice, once to sign and once to transmit.
+func SignWithoutPayloadHash(o *s3.Options) {
 	o.APIOptions = append(o.APIOptions, v4.SwapComputePayloadSHA256ForUnsignedPayloadMiddleware)
 }
 
@@ -66,7 +66,7 @@ func (s S3) Put(ctx context.Context, key string, body io.ReadSeeker, size int64,
 		return s.multipart(ctx, key, src, size, media, multipartPartSize(size))
 	}
 	_, err := s.Client.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.Bucket, Key: &key,
-		Body: ratelimit.New(ctx, body, s.Limit), ContentLength: &size, ContentType: &media}, signWithoutPayloadHash)
+		Body: ratelimit.New(ctx, body, s.Limit), ContentLength: &size, ContentType: &media}, SignWithoutPayloadHash)
 	return err
 }
 
@@ -96,7 +96,7 @@ func (s S3) multipart(ctx context.Context, key string, src io.ReaderAt, size int
 		number := int32(len(completed) + 1)
 		body := ratelimit.New(ctx, io.NewSectionReader(src, offset, length), s.Limit)
 		part, err := s.Client.UploadPart(ctx, &s3.UploadPartInput{Bucket: &s.Bucket, Key: &key, UploadId: start.UploadId,
-			PartNumber: &number, Body: body, ContentLength: &length}, signWithoutPayloadHash)
+			PartNumber: &number, Body: body, ContentLength: &length}, SignWithoutPayloadHash)
 		if err != nil {
 			return err
 		}
@@ -173,12 +173,23 @@ func ManifestKey(key string) string { return strings.TrimSuffix(key, ".parquet")
 
 var ErrManifestConflict = errors.New("existing archive manifest differs")
 
+// ReplicaObject identifies one uploaded and verified Parquet object.
+type ReplicaObject struct {
+	Key         string `json:"key"`
+	Size        int64  `json:"size"`
+	SHA256      string `json:"sha256"`
+	PrimaryETag string `json:"primary_etag"`
+}
+
 type Archive struct {
 	Objects  Objects
 	Dir      string
 	Level    int
 	Uploaded func(context.Context, int64, time.Duration)
 	Written  func(context.Context)
+	// Enqueue, when set, durably records a verified object before its manifest
+	// is written. The reader is valid only during the call.
+	Enqueue func(context.Context, ReplicaObject, io.ReaderAt) error
 }
 
 func (a Archive) Write(ctx context.Context, key string, rows iter.Seq2[Row, error], manifest Manifest) (Ref, Manifest, error) {
@@ -212,6 +223,11 @@ func (a Archive) commitStaged(ctx context.Context, path string, file File, key s
 	if err := a.Verify(ctx, ref); err != nil {
 		return Ref{}, manifest, fmt.Errorf("verify archive %s: %w", key, err)
 	}
+	if a.Enqueue != nil {
+		if err := a.enqueue(ctx, path, ReplicaObject{Key: key, Size: file.Size, SHA256: file.SHA256}); err != nil {
+			return Ref{}, manifest, fmt.Errorf("enqueue archive %s: %w", key, err)
+		}
+	}
 	manifest.Version = 1
 	manifest.Rows, manifest.SHA256, manifest.SchemaVersion = file.Rows, file.SHA256, file.SchemaVersion
 	manifest.MinTime, manifest.MaxTime = file.MinTime.Format(Stamp), file.MaxTime.Format(Stamp)
@@ -236,6 +252,15 @@ func (a Archive) upload(ctx context.Context, path, key string, size int64) error
 		a.Uploaded(ctx, size, time.Since(start))
 	}
 	return nil
+}
+
+func (a Archive) enqueue(ctx context.Context, path string, object ReplicaObject) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return a.Enqueue(ctx, object, f)
 }
 
 var expectedColumns = []struct {

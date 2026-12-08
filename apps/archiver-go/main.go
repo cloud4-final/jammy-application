@@ -47,6 +47,9 @@ type settings struct {
 	flushInterval, lateness, ackWait time.Duration
 	flushBytes, uploadBPS            int64
 	zstdLevel                        int
+	primaryCredentials               aws.CredentialsProvider
+	// secondary is nil unless ARCHIVE_SECONDARY_ENABLED is true.
+	secondary *secondarySettings
 }
 
 func load() (settings, error) {
@@ -173,7 +176,7 @@ func load() (settings, error) {
 	if err != nil || cfg.ackWait == 0 {
 		return cfg, errors.New("invalid ACK_WAIT_SECONDS")
 	}
-	return cfg, nil
+	return cfg, cfg.loadSecondary()
 }
 
 // s3ResponseHeaderTimeout bounds the wait for response headers after the
@@ -234,14 +237,10 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := prepareStage(cfg.stage); err != nil {
 		return err
 	}
-	client, err := s3x.New(ctx)
+	client, err := cfg.primaryClient(ctx)
 	if err != nil {
 		return err
 	}
-	opts := client.Options()
-	opts.Retryer = aws.NopRetryer{}
-	opts = withResponseHeaderTimeout(opts, s3ResponseHeaderTimeout)
-	client = s3.New(opts)
 	objects := pq.S3{Client: client, Bucket: cfg.bucket, Limit: cfg.uploadBPS}
 	if cfg.uploadBPS > 0 {
 		objects.UploadSlot = make(chan struct{}, 1)
@@ -266,6 +265,17 @@ func (cfg settings) run(ctx context.Context) error {
 			return err
 		}
 		defer pool.Close()
+		if cfg.secondary != nil {
+			nc, err = natsx.Connect()
+			if err != nil {
+				return err
+			}
+			defer nc.Close()
+			js, err = jetstream.New(nc)
+			if err != nil {
+				return err
+			}
+		}
 	}
 	streams := make([]streamStatus, len(cfg.streams))
 	for i, stream := range cfg.streams {
@@ -321,6 +331,25 @@ func (cfg settings) run(ctx context.Context) error {
 	}
 
 	var workers sync.WaitGroup
+	var recovered func(context.Context, string, string) error
+	if cfg.secondary != nil {
+		// Primary archiving cannot hand off without the backlog stream, so wait
+		// for it instead of exiting while NATS is unavailable.
+		var replica *secondaryUploader
+		for {
+			replica, err = cfg.startSecondary(ctx, js, objects, meter)
+			if err == nil {
+				break
+			}
+			slog.WarnContext(ctx, "Secondary archive setup failed", "error", err)
+			if pause(ctx, sourcejs.RetryWait); ctx.Err() != nil {
+				return nil
+			}
+		}
+		defer func() { _ = replica.registration.Unregister() }()
+		archive.Enqueue, recovered = replica.Enqueue, replica.EnqueueRecovered
+		workers.Go(func() { replica.run(ctx) })
+	}
 	tracer := otel.Tracer("jammy.archiver")
 	if pool != nil {
 		exporter := exportdb.Exporter{Pool: pool, Archive: archive, Lateness: cfg.lateness, KeyPrefix: cfg.s3Prefix}
@@ -346,7 +375,8 @@ func (cfg settings) run(ctx context.Context) error {
 	} else {
 		archiver := sourcejs.Archiver{
 			Archive: archive, Lateness: cfg.lateness, KeyPrefix: cfg.s3Prefix,
-			Poison: func(ctx context.Context) { recordFile(ctx, "poison") },
+			EnqueueRecovered: recovered,
+			Poison:           func(ctx context.Context) { recordFile(ctx, "poison") },
 			SealConflict: func(ctx context.Context, owner string) {
 				sealConflicts.Add(ctx, 1, metric.WithAttributes(attribute.String("ingest", owner)))
 			},

@@ -171,6 +171,18 @@ Solar output above `capacity_kw × 1.1` triggers `over_capacity`. The assets cac
 | `SEAL_LATENESS` | `10m` | No | Allowed lateness before sealing. |
 | `STAGE_DIR` | `/stage` | No | Writable staging directory. |
 | `ACK_WAIT_SECONDS` | `90` with defaults | No | JetStream acknowledgement deadline. When unset, defaults to three times `ARCHIVE_FLUSH_SECONDS` plus 60. |
+| `S3_PRIMARY_ACCESS_KEY_ID` / `S3_PRIMARY_SECRET_ACCESS_KEY` | — | When dual write is enabled | archiver-go. Static credentials for the primary store. Set both or neither. When unset, the primary uses the SDK's standard chain. |
+| `ARCHIVE_SECONDARY_ENABLED` | `false` | No | archiver-go. Also write each Parquet object to a [secondary S3 store](../apps/archiver-go/README.md#secondary-store-dual-write). The variables below are read only when `true`. |
+| `S3_SECONDARY_ENDPOINT` | AWS regional endpoint | No | Secondary endpoint override. |
+| `S3_SECONDARY_REGION` | — | When enabled | Secondary region, for example `ap-northeast-2`. |
+| `S3_SECONDARY_BUCKET` | — | When enabled | Secondary bucket. |
+| `S3_SECONDARY_PREFIX` | `S3_PREFIX` | No | Secondary key prefix. It replaces `S3_PREFIX` in each key. |
+| `S3_SECONDARY_FORCE_PATH_STYLE` | `false` | No | Path-style addressing for the secondary. |
+| `S3_SECONDARY_STORAGE_CLASS` | `STANDARD` | No | S3 storage class, for example `STANDARD_IA`. |
+| `ARCHIVE_SECONDARY_STREAM` | `archive-secondary-<SITE_ID>` | No | Backlog JetStream stream. The subject is `archive.secondary.<SITE_ID>`, so `SITE_ID` must be one subject token. |
+| `ARCHIVE_SECONDARY_MAX_BYTES` | `1GiB` | No | Backlog stream limit. A full stream rejects new entries. |
+| `ARCHIVE_SECONDARY_CACHE_BYTES` | `256MiB` | No | In-memory cache of uploaded objects. Zero disables it. |
+| `ARCHIVE_SECONDARY_CONCURRENCY` | `2` | No | Parallel secondary uploads per instance. |
 
 ## evt-relay
 

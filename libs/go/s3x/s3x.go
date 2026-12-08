@@ -33,7 +33,7 @@ func Prefix() (string, error) {
 }
 
 // New creates an S3 client with the SDK's standard credential provider chain.
-func New(ctx context.Context) (*s3.Client, error) {
+func New(ctx context.Context, loadOptions ...func(*awsconfig.LoadOptions) error) (*s3.Client, error) {
 	region, err := config.Lookup("S3_REGION", "ap-northeast-2")
 	if err != nil {
 		return nil, err
@@ -56,7 +56,7 @@ func New(ctx context.Context) (*s3.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid S3_FORCE_PATH_STYLE: %w", err)
 	}
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, append(loadOptions, awsconfig.WithRegion(region))...)
 	if err != nil {
 		return nil, err
 	}
