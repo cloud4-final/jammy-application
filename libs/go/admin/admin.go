@@ -22,6 +22,12 @@ type Server struct {
 }
 
 func New(port int, checks map[string]func(context.Context) bool) *Server {
+	return NewWithMiddleware(port, checks, nil)
+}
+
+// NewWithMiddleware lets a service keep its HTTP contract around the common
+// admin endpoints.
+func NewWithMiddleware(port int, checks map[string]func(context.Context) bool, wrap func(http.Handler) http.Handler) *Server {
 	server := &Server{checks: maps.Clone(checks)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
@@ -29,7 +35,11 @@ func New(port int, checks map[string]func(context.Context) bool) *Server {
 	})
 	mux.HandleFunc("GET /readyz", server.readyz)
 	mux.Handle("GET /metrics", obs.MetricsHandler())
-	server.http = &http.Server{Addr: ":" + strconv.Itoa(port), Handler: mux,
+	var handler http.Handler = mux
+	if wrap != nil {
+		handler = wrap(handler)
+	}
+	server.http = &http.Server{Addr: ":" + strconv.Itoa(port), Handler: handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,

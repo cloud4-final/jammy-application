@@ -66,6 +66,12 @@ func Open(ctx context.Context) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return OpenConfig(ctx, cfg)
+}
+
+// OpenConfig applies the shared dial, failover and health settings to a pool
+// config prepared by a service.
+func OpenConfig(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
 	cfg.HealthCheckPeriod = healthCheckPeriod
 	cfg.MaxConnLifetime = maxConnLifetime
 	cfg.PingTimeout = pingTimeout

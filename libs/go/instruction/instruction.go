@@ -4,6 +4,7 @@ package instruction
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"regexp"
@@ -36,6 +37,20 @@ type Instruction struct {
 // The first present field becomes instruction_id; when idFields omits
 // instruction_id, a body instruction_id field is ignored.
 func Parse(body []byte, idFields []string) (Instruction, error) {
+	return parse(body, idFields, false)
+}
+
+// ValidateDashboard preserves the browser proxy's Python validation. The
+// instruction API still performs its own validation of the forwarded bytes.
+func ValidateDashboard(body []byte) error {
+	if !jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true)) {
+		return errInvalid
+	}
+	_, err := parse(body, []string{"instruction_id"}, true)
+	return err
+}
+
+func parse(body []byte, idFields []string, dashboard bool) (Instruction, error) {
 	if !utf8.Valid(body) {
 		return Instruction{}, errInvalid
 	}
@@ -66,10 +81,10 @@ func Parse(body []byte, idFields []string) (Instruction, error) {
 	milli, _ := strconv.ParseInt(fraction, 10, 64)
 	in.TargetKW, in.TargetMilli = target, units*1000+milli
 	var ok bool
-	if in.ValidFrom, ok = parseTime(from); !ok {
+	if in.ValidFrom, ok = parseTime(from, dashboard); !ok {
 		return Instruction{}, errInvalid
 	}
-	if in.ValidUntil, ok = parseTime(until); !ok {
+	if in.ValidUntil, ok = parseTime(until, dashboard); !ok {
 		return Instruction{}, errInvalid
 	}
 	if !in.ValidUntil.After(in.ValidFrom) {
@@ -85,7 +100,7 @@ func Parse(body []byte, idFields []string) (Instruction, error) {
 		}
 		in.RoutingKeys = make([]string, len(items))
 		for i, item := range items {
-			if !stringField(item, &in.RoutingKeys[i]) || strings.ContainsRune(in.RoutingKeys[i], 0) {
+			if !stringField(item, &in.RoutingKeys[i]) || (!dashboard && strings.ContainsRune(in.RoutingKeys[i], 0)) {
 				return Instruction{}, errInvalid
 			}
 		}
@@ -123,11 +138,21 @@ func stringField(raw json.RawMessage, dest *string) bool {
 	return json.Unmarshal(raw, dest) == nil
 }
 
-func parseTime(value string) (time.Time, bool) {
+func parseTime(value string, dashboard bool) (time.Time, bool) {
 	if !timestampPattern.MatchString(value) {
 		return time.Time{}, false
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, strings.NewReplacer("t", "T", "z", "Z").Replace(value))
+	if dashboard {
+		// Pydantic datetimes have microsecond precision and reject offsets
+		// outside ±23:59. time.Parse accepts some larger offsets.
+		zone := value[len(value)-6:]
+		if parsed.Year() == 0 || ((zone[0] == '-' || zone[0] == '+') &&
+			(zone[1:3] > "23" || zone[4:] > "59")) {
+			return time.Time{}, false
+		}
+		parsed = parsed.Truncate(time.Microsecond)
+	}
 	return parsed, err == nil
 }
 

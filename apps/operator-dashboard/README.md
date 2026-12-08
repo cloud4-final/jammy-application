@@ -50,12 +50,12 @@ shell, run from the repository root:
 
 ```sh
 SITE_ID=local INSTRUCTION_API_URL=http://127.0.0.1:18080 \
-  uv run --package operator-dashboard python -m operator_dashboard.main
+  go run ./apps/operator-dashboard
 
-uv run --package operator-dashboard pytest apps/operator-dashboard -q
+go test -race ./apps/operator-dashboard
 ```
 
-The query tests use Docker. In a browser at `http://127.0.0.1:8080`, sign in
+The query and failover tests use Docker. In a browser at `http://127.0.0.1:8080`, sign in
 with a user from the JSON file. Submit a draft, retry the same draft, open its
 instruction details, then follow a plant link to inspect minute-level output
 and the compliance measurement buckets. Use seeded telemetry and command

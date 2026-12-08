@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction"
+	"github.com/cloud4-final/jammy-application/libs/go/instruction"
 	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

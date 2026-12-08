@@ -24,10 +24,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth"
-	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction"
 	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
+	"github.com/cloud4-final/jammy-application/libs/go/instruction"
 	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"github.com/jackc/pgx/v5/pgxpool"

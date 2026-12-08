@@ -1,6 +1,6 @@
 // Package instruction validates instruction payloads against the published contract.
 //
-// The rules match apps/instruction-api/internal/instruction. Both copies use the
+// The rules match libs/go/instruction. Both copies use the
 // same table tests until the rules move to a shared library.
 package instruction
 

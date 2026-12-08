@@ -11,7 +11,7 @@ import (
 )
 
 func TestSignMatchesCases(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contracts", "testdata", "hmac_cases.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "testdata", "hmac_cases.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
