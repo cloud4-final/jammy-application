@@ -1,6 +1,0 @@
-ok  	github.com/cloud4-final/jammy-application/libs/go/natsx	(cached)
-ok  	github.com/cloud4-final/jammy-application/apps/ingest-go	6.049s
-ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server	53.275s
-?   	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb	[no test files]
-ok  	github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs	1.581s
-exit=0

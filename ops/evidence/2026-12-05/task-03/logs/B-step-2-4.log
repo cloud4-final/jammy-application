@@ -1,7 +1,0 @@
-ok  	github.com/cloud4-final/jammy-application/apps/processor-go	37.139s
-ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate	2.024s
-ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/anomaly	2.336s
-ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcedb	12.561s
-ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs	35.317s
-ok  	github.com/cloud4-final/jammy-application/apps/processor-go/internal/state	3.572s
-exit=0

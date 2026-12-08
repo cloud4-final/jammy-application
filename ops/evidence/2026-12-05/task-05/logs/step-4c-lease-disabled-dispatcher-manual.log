@@ -1,2 +1,0 @@
-pod=pod/jammy-platform-dispatcher-57f6786c47-hvtp9
-kubectl logs exit=0

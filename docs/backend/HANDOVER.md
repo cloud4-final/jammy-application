@@ -37,7 +37,7 @@ done
 
 ## 2. 사전 준비
 
-- **PostgreSQL**. 두 arm 모두 쓰기 가능한 primary를 준비한다. split은 동기 standby를 구성하고 복제가 정상인지 확인한다. 차트는 앱과 migrate Job에 같은 `DATABASE_URL`을 주입한다. primary의 writer endpoint를 `postgres://USER:PASSWORD@WRITER_HOST:5432/DBNAME` 형식으로 지정한다. TLS를 사용하지 않는 로컬 PostgreSQL에는 `?sslmode=disable`을 붙인다. Job의 역할은 최초 설치 시 대상 DB에서 `CREATE` 권한이 있어야 하며, migration이 만든 `jammy` 스키마와 테이블의 소유자로 후속 DDL과 파티션 생성을 수행할 수 있어야 한다. 설치 테스트에서는 대상 DB 소유자 역할을 사용했다. [DB 계약](../design/specs/2026-11-23-backend-platform-design.md#56-db-스키마-contractsdbmigrations-schema-jammy) · [migrate Job](../../deploy/helm/jammy-platform/templates/job-migrate.yaml)
+- **PostgreSQL**. 두 arm 모두 쓰기 가능한 primary를 준비한다. split은 동기 standby를 구성하고 복제가 정상인지 확인한다. 차트는 앱과 migrate Job에 같은 `DATABASE_URL`을 주입한다. primary의 writer endpoint를 `postgres://USER:PASSWORD@WRITER_HOST:5432/DBNAME` 형식으로 지정한다. TLS를 사용하지 않는 로컬 PostgreSQL에는 `?sslmode=disable`을 붙인다. Job의 역할은 최초 설치 시 대상 DB에서 `CREATE` 권한이 있어야 하며, migration이 만든 `jammy` 스키마와 테이블의 소유자로 후속 DDL과 파티션 생성을 수행할 수 있어야 한다. 설치 테스트에서는 대상 DB 소유자 역할을 사용했다. [DB 계약](../design/specs/2026-11-23-backend-platform-design.md#56-db-스키마-contractsdbmigrations-schema-jammy) · [migrate Job](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/job-migrate.yaml)
 - **NATS JetStream**. split에서 Pod가 연결할 JetStream 서버와 파일 저장 공간을 준비한다. ingest에는 stream 생성·조회·publish, processor와 archiver에는 durable consumer 생성·조회·pull·ACK에 필요한 권한을 부여한다. raw와 quarantine stream은 ingest가 만든다. [JetStream 계약](../design/specs/2026-11-23-backend-platform-design.md#41-arm-2-pipeline_modejetstream)
 - **제어 이벤트** (선택). `global.controlEvents.enabled: true`로 켜며 arm과 관계없이 `global.nats.url`이 필요하다. dispatcher에 `jammy.control.>` publish와 stream 생성·조회·갱신 권한을 부여한다. JetStream 파일 저장 공간은 raw·quarantine 합계에 control stream 상한(기본 1GiB)을 더해 잡는다. migration 0005는 이 기능을 끈 상태에서도 새 instruction-api와 dispatcher 이미지를 실행하기 전에 적용해야 한다. 두 서비스의 SQL이 `jammy.control_events`를 참조한다. Helm의 `pre-upgrade` migrate hook은 이를 처리하지만, `migrate.enabled: false`이거나 이미지만 직접 교체할 때는 먼저 적용한다. 활성화 후 `jammy_dispatcher_control_events_backlog`가 0 근처로 돌아오는지 확인한다. [제어 이벤트 계약](../../contracts/CONTROL_EVENTS.md)
 - **S3**. 두 arm 모두 Helm 설치 전에 archiver와 portal-publisher가 접근할 bucket을 만든다. SeaweedFS나 MinIO에 path-style로 접속할 때는 `global.s3.forcePathStyle: true`를 지정한다. SDK 자격 증명으로 bucket 확인 및 객체 업로드가 가능해야 하며, archiver는 이관 결과 검증을 위해 객체도 읽을 수 있어야 한다. [배치 인계 계약](../../contracts/BATCH_HANDOFF.md)
@@ -96,11 +96,11 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 
 `DASHBOARD_USERS`에는 Basic 인증 사용자명과 비밀번호를 매핑한 JSON을 넣는다. 대시보드 전용 서명 비밀값을 `DASHBOARD_HMAC_SECRET`에 넣고, 기존 `HMAC_KEYS`에 같은 값으로 `"dashboard"` 항목을 추가한다. 기존 설치에서 키 맵을 바꾸면 instruction-api Deployment를 재시작해 새 키를 읽게 한다. 대시보드 Pod에는 대시보드 전용 키 두 개를 읽기 전용 파일로 마운트한다.
 
-차트는 기본 ServiceAccount 토큰 자동 마운트를 끈다. 자격 증명을 검증하지 않는 로컬 S3와 DynamoDB Local에서도 SDK가 요청에 서명할 수 있도록 Secret의 `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`에 비어 있지 않은 더미 값을 넣는다. 인증을 설정한 로컬 S3에는 해당 서버의 자격 증명을 사용한다. NATS 인증이 필요하면 `NATS_CREDS` 키를 담은 Secret을 별도로 만들고 `global.nats.existingSecret`에 지정한다. 비공개 GHCR 이미지를 사용하면 `global.imagePullSecrets`가 참조하는 `kubernetes.io/dockerconfigjson` Secret도 같은 namespace에 준비한다. [기본 values](../../deploy/helm/jammy-platform/values.yaml) · [차트 Secret 참조](../../deploy/helm/jammy-platform/templates/_helpers.tpl)
+차트는 기본 ServiceAccount 토큰 자동 마운트를 끈다. 자격 증명을 검증하지 않는 로컬 S3와 DynamoDB Local에서도 SDK가 요청에 서명할 수 있도록 Secret의 `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`에 비어 있지 않은 더미 값을 넣는다. 인증을 설정한 로컬 S3에는 해당 서버의 자격 증명을 사용한다. NATS 인증이 필요하면 `NATS_CREDS` 키를 담은 Secret을 별도로 만들고 `global.nats.existingSecret`에 지정한다. 비공개 GHCR 이미지를 사용하면 `global.imagePullSecrets`가 참조하는 `kubernetes.io/dockerconfigjson` Secret도 같은 namespace에 준비한다. [기본 values](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values.yaml) · [차트 Secret 참조](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/_helpers.tpl)
 
 ## 3. 사이트별 values
 
-기본 설정은 [values.yaml](../../deploy/helm/jammy-platform/values.yaml)에 있다. [mvp](../../deploy/helm/jammy-platform/values-mvp.yaml) 또는 [split](../../deploy/helm/jammy-platform/values-split.yaml)을 선택한 뒤 저장소 밖에 사이트별 values 파일을 작성해 마지막 `-f`로 적용한다. [렌더링 테스트 fixture](../../deploy/helm/jammy-platform/tests/site-values.yaml)에서 키 구조를 확인할 수 있다. 아래 표에 따라 배포 대상의 입력을 채운다.
+기본 설정은 [values.yaml](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values.yaml)에 있다. [mvp](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values-mvp.yaml) 또는 [split](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values-split.yaml)을 선택한 뒤 저장소 밖에 사이트별 values 파일을 작성해 마지막 `-f`로 적용한다. [렌더링 테스트 fixture](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/tests/site-values.yaml)에서 키 구조를 확인할 수 있다. 아래 표에 따라 배포 대상의 입력을 채운다.
 
 | Value | 설치 시 지정할 내용 |
 | --- | --- |
@@ -132,7 +132,7 @@ aws sqs create-queue --endpoint-url "$sqs_endpoint" --region "$aws_region" \
 | split | ingest a1, a2 | `role=ingest` + 해당 `jammy.io/ingest-instance=a1\|a2` | 기본 목록 비어 있음 |
 | split | processor, archiver, portal-publisher, plantsim | `role=ingest` | 기본 목록 비어 있음 |
 
-아래 변수에 배치 대상으로 정한 노드 이름을 넣고 선택한 프로필의 명령을 실행한다. split의 dispatcher 두 replica가 각각 배치되려면 hostname이 서로 다른 control 노드 두 대가 필요하다. main·ingest 노드에 추가 taint가 있다면 해당 서비스의 `tolerations`에 일치하는 항목을 지정한다. [mvp 배치](../../deploy/helm/jammy-platform/values-mvp.yaml) · [split 배치](../../deploy/helm/jammy-platform/values-split.yaml)
+아래 변수에 배치 대상으로 정한 노드 이름을 넣고 선택한 프로필의 명령을 실행한다. split의 dispatcher 두 replica가 각각 배치되려면 hostname이 서로 다른 control 노드 두 대가 필요하다. main·ingest 노드에 추가 taint가 있다면 해당 서비스의 `tolerations`에 일치하는 항목을 지정한다. [mvp 배치](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values-mvp.yaml) · [split 배치](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values-split.yaml)
 
 k3d 서버 1대와 에이전트 3대로 split을 구성하면 `server-0`과 `agent-0`을 control에, `agent-1`과 `agent-2`를 각각 ingest a1과 a2에 배정한다. 두 control 노드에 `NoSchedule` taint를 적용한다면 시스템 Pod와 클러스터 내 PostgreSQL·NATS 등 인프라 Pod가 배치될 수 있도록 두 ingest 노드를 taint 없이 두고 여유 자원을 확보한다. arm 전환 시 `--overwrite`로 기존 `role` 라벨을 바꾼다. 이전 control 노드를 main 또는 ingest로 재사용하고 `role=control:NoSchedule` taint가 남아 있다면 `kubectl taint node "$node" role=control:NoSchedule-`로 제거한다.
 
@@ -154,7 +154,7 @@ mvp의 a1은 PostgreSQL로 보낸다. split의 a1은 `raw-a1`, a2는 `raw-a2`를
 
 ## 5. Helm 설치와 migration
 
-Helm 대신 Kustomize로 배포한다면 migration Job과 앱 리소스를 따로 렌더링하는 절차(`make helm-render`, `kubectl kustomize deploy/helm/rendered/<arm>`)를 [chart README의 Kustomize 절](../../deploy/helm/jammy-platform/README.md)에서 따른다. Job이 끝난 뒤 앱 리소스를 적용한다.
+Helm 대신 Kustomize로 배포한다면 migration Job과 앱 리소스를 따로 렌더링하는 절차(`make helm-render`, `kubectl kustomize deploy/helm/rendered/<arm>`)를 [chart README의 Kustomize 절](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/README.md)에서 따른다. Job이 끝난 뒤 앱 리소스를 적용한다.
 
 `--wait=watcher`에는 Helm 4가 필요하다. `helm version --short`로 확인하고 [VERSIONS.md](VERSIONS.md)에 고정한 `v4.3.2`를 사용한다. 대상 클러스터의 context를 선택하고 아래 명령을 저장소 루트에서 실행한다. 예시는 `jammy` namespace와 `jammy-platform` release를 사용한다. namespace가 없으면 `kubectl create namespace jammy`로 만든 뒤 2절의 Secret을 준비한다. `site_values`는 해당 거점의 실제 values 파일 경로로 바꾼다.
 
@@ -175,15 +175,15 @@ helm install jammy-platform "$chart" -n jammy \
   -f "$chart/values-split.yaml" -f "$site_values" --wait=watcher
 ```
 
-Helm은 `jammy-platform-migrate`를 `pre-install` 및 `pre-upgrade` hook으로 실행한다. DB가 쓰기 가능하고 Secret과 이미지 pull이 준비돼 있어야 한다. Job은 DB 역할 이름이 `jammy`여도 `public.schema_migrations`에서 적용 버전을 읽고 기록한다. Job의 `up`이 성공하면 Helm이 앱 리소스를 적용하고 성공한 Job은 삭제한다. migration 실패 시 10절에서 로그와 재시도 절차를 확인한다. 동일 스키마를 별도로 관리하는 사이트는 앱에 필요한 migration 적용을 확인한 뒤 `migrate.enabled: false`를 사용한다. [migrate Job 템플릿](../../deploy/helm/jammy-platform/templates/job-migrate.yaml)
+Helm은 `jammy-platform-migrate`를 `pre-install` 및 `pre-upgrade` hook으로 실행한다. DB가 쓰기 가능하고 Secret과 이미지 pull이 준비돼 있어야 한다. Job은 DB 역할 이름이 `jammy`여도 `public.schema_migrations`에서 적용 버전을 읽고 기록한다. Job의 `up`이 성공하면 Helm이 앱 리소스를 적용하고 성공한 Job은 삭제한다. migration 실패 시 10절에서 로그와 재시도 절차를 확인한다. 동일 스키마를 별도로 관리하는 사이트는 앱에 필요한 migration 적용을 확인한 뒤 `migrate.enabled: false`를 사용한다. [migrate Job 템플릿](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/job-migrate.yaml)
 
 같은 namespace에서 arm을 바꿀 때는 `helm uninstall jammy-platform -n jammy --wait`를 실행해 기존 release의 리소스가 삭제될 때까지 기다린다. 4절에 따라 노드 라벨과 taint를 맞춘 뒤 새 프로필로 설치한다. 외부 PostgreSQL의 데이터와 migration 이력은 계속 사용하거나, 빈 상태로 시험해야 한다면 별도의 테스트 DB를 준비한다.
 
 ## 6. 포트, probe, 자원
 
 - 장기 실행 서비스의 컨테이너는 admin TCP 9090에서 `/livez`, `/readyz`, `/metrics`를 제공한다. 차트는 `/livez`를 liveness probe, `/readyz`를 readiness probe로 사용한다. Alloy의 Pod scrape용 annotation도 설정한다. 성공하면 종료하는 migrate Job에는 포트와 HTTP probe가 없다.
-- API TCP 8080은 instruction-api, operator-dashboard, ingest, plantsim에서 사용한다. 기본 Service는 ClusterIP다. 클러스터 외부에서 `instruction-api`나 ingest를 호출해야 하는 사이트는 해당 서비스(`instruction-api.service` 또는 ingest 인스턴스의 `service`)의 `type`을 `NodePort`로 설정할 수 있다. 이 경우 9090 probe와 scrape는 Pod 포트를 사용한다. [포트·probe 템플릿](../../deploy/helm/jammy-platform/templates/_helpers.tpl) · [Service 템플릿](../../deploy/helm/jammy-platform/templates/service.yaml)
-- CPU·메모리 요청과 한도는 [values.yaml](../../deploy/helm/jammy-platform/values.yaml)의 서비스별 `resources.requests`와 `resources.limits`를 확인한다. 사이트에서 덮어쓰는 경우 노드의 할당 가능 자원과 replica 수를 확인한다.
+- API TCP 8080은 instruction-api, operator-dashboard, ingest, plantsim에서 사용한다. 기본 Service는 ClusterIP다. 클러스터 외부에서 `instruction-api`나 ingest를 호출해야 하는 사이트는 해당 서비스(`instruction-api.service` 또는 ingest 인스턴스의 `service`)의 `type`을 `NodePort`로 설정할 수 있다. 이 경우 9090 probe와 scrape는 Pod 포트를 사용한다. [포트·probe 템플릿](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/_helpers.tpl) · [Service 템플릿](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/service.yaml)
+- CPU·메모리 요청과 한도는 [values.yaml](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values.yaml)의 서비스별 `resources.requests`와 `resources.limits`를 확인한다. 사이트에서 덮어쓰는 경우 노드의 할당 가능 자원과 replica 수를 확인한다.
 
 ### 운영자 대시보드
 

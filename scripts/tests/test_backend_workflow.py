@@ -343,12 +343,12 @@ def _run_plan(
 
 def test_check_jobs_run_in_parallel() -> None:
     gate = "    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'\n"
-    for name in ("contracts", "py", "go", "helm"):
+    for name in ("contracts", "py", "go"):
         job = _job(name)
         assert re.findall(r"^    needs: (.+)$", job, re.MULTILINE) == ["changes"], name
         assert gate in job, name
     images = _job("images")
-    assert "    needs: [changes, contracts, py, go, helm]\n" in images
+    assert "    needs: [changes, contracts, py, go]\n" in images
     assert "!cancelled() && needs.changes.result == 'success'" in images
     assert "!contains(needs.*.result, 'failure')" in images
     assert "!contains(needs.*.result, 'cancelled')" in images
@@ -400,7 +400,7 @@ def test_unchanged_images_are_retagged(tmp_path: Path) -> None:
     assert "retag: ${{ steps.plan.outputs.retag }}" in changes
     assert "services: ${{ steps.plan.outputs.build }}" in changes
     retag = _job("retag")
-    assert "    needs: [changes, contracts, py, go, helm, images, publish]\n" in retag
+    assert "    needs: [changes, contracts, py, go, images, publish]\n" in retag
     assert "needs.changes.outputs.release == 'true'" in retag
     assert "needs.changes.outputs.retag != '[]'" in retag
     assert "!contains(needs.*.result, 'failure')" in retag
@@ -492,7 +492,6 @@ EXISTING_CHECKS = (
     ("py", 'pytest "${paths[@]}"'),
     ("go", '/bin/golangci-lint" run ./...'),
     ("go", "run: go test -race ./..."),
-    ("helm", "run: make helm-test"),
     ("images", "name: Smoke-test the native image"),
     ("images", "name: Scan linux/amd64"),
     ("images", "name: Scan linux/arm64"),

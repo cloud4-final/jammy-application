@@ -1,7 +1,0 @@
-{{- range $service := list "instruction-api" "operator-dashboard" "dispatcher" "processor" "archiver" "portal-publisher" "plantsim" "evt-relay" }}
-  {{- $app := index $.Values $service }}
-  {{- if and $app.enabled (not (and (eq $service "archiver") $.Values.archiver.instances)) }}
----
-{{ include "jammy.workload" (dict "root" $ "service" $service "component" $service "app" $app "nodeSelector" $app.nodeSelector) }}
-  {{- end }}
-{{- end }}

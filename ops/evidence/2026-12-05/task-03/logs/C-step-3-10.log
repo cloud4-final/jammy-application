@@ -1,6 +1,0 @@
-ok  	github.com/cloud4-final/jammy-application/apps/instruction-api	17.652s
-ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	55.100s
-ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/hmacauth	2.699s
-ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/instruction	3.167s
-ok  	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo	7.707s
-exit=0

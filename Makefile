@@ -18,7 +18,7 @@ PY_PROTO_DIR := libs/py/jammy_common/pb
 E2E_PROTO_DIR := tests/e2e/pb
 
 .PHONY: proto contracts-check proto-lint proto-breaking proto-check migrations-check openapi-check
-.PHONY: py-test go-test up-mvp up-split down seed e2e helm-test
+.PHONY: py-test go-test up-mvp up-split down seed e2e
 
 proto:
 	$(BUF) generate --output "$(PROTO_OUT)"
@@ -195,39 +195,6 @@ py-test:
 			--with pytest==9.1.1 --with testcontainers==4.14.2 --with httpx==0.28.1 \
 			pytest $$paths; \
 	done
-
-HELM_CHART := deploy/helm/jammy-platform
-HELM_TEST_VALUES := $(HELM_CHART)/tests/site-values.yaml
-HELM_SCHEMA_URL := https://raw.githubusercontent.com/yannh/kubernetes-json-schema/0c4dd99d9873f7b4c2da24c008476f5841adbe2d/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json
-HELM_VALUES ?= deploy/helm/site-values.yaml
-
-.PHONY: helm-render
-
-helm-test:
-	helm unittest "$(HELM_CHART)"
-	@set -eu; \
-	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	for arm in mvp split; do \
-		echo "Validating $$arm"; \
-		helm lint --strict "$(HELM_CHART)" -f "$(HELM_CHART)/values-$$arm.yaml" -f "$(HELM_TEST_VALUES)"; \
-		helm template jammy-platform "$(HELM_CHART)" --namespace jammy \
-			-f "$(HELM_CHART)/values-$$arm.yaml" -f "$(HELM_TEST_VALUES)" > "$$tmp/$$arm.yaml"; \
-		kubeconform -strict -summary -kubernetes-version 1.37.2 \
-			-schema-location '$(HELM_SCHEMA_URL)' "$$tmp/$$arm.yaml"; \
-	done
-
-helm-render:
-	@set -eu; \
-	case "$(ARM)" in mvp|split) ;; *) echo 'Set ARM=mvp or ARM=split' >&2; exit 2;; esac; \
-	out="deploy/helm/rendered/$(ARM)"; \
-	mkdir -p "$$out"; \
-	tmp=$$(mktemp -d "$$out/.render.XXXXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
-	helm template jammy-platform "$(HELM_CHART)" --namespace jammy --no-hooks \
-		-f "$(HELM_CHART)/values-$(ARM).yaml" -f "$(HELM_VALUES)" > "$$tmp/manifests.yaml"; \
-	printf '%s\n' 'apiVersion: kustomize.config.k8s.io/v1beta1' 'kind: Kustomization' \
-		'resources:' '  - manifests.yaml' > "$$tmp/kustomization.yaml"; \
-	mv "$$tmp/manifests.yaml" "$$tmp/kustomization.yaml" "$$out/"; \
-	echo "Rendered $$out"
 
 e2e:
 	@case "$(IMPL)" in go|py) ;; *) echo "invalid IMPL=$(IMPL) (expected go or py)" >&2; exit 2;; esac

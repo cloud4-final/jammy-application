@@ -1,9 +1,0 @@
-Using CPython 3.14.10 interpreter at: /opt/homebrew/opt/python@3.14/bin/python3.14
-Creating virtual environment at: .venv
-   Building jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-ha/libs/py
-   Building operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-ha/apps/operator-dashboard
-      Built operator-dashboard @ file:///Users/yang/orca/workspaces/jammy-application/t07-ha/apps/operator-dashboard
-      Built jammy-common @ file:///Users/yang/orca/workspaces/jammy-application/t07-ha/libs/py
-Installed 60 packages in 194ms
-.....................................................                    [100%]
-53 passed in 29.64s

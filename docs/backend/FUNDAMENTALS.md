@@ -334,9 +334,9 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 이유: `:latest` 태그는 노드 캐시에 따라 서로 다른 버전이 섞여 롤백을 불가능하게 만든다.
   - 검증: `rg -n "jammy\.image|required |fail " deploy/helm/jammy-platform/templates/_helpers.tpl`.
   - 출처: [Helm Best Practices](https://helm.sh/docs/chart_best_practices/templates/)
-- [ ] **렌더링·유닛 테스트·스키마 검증 파이프라인**: CI `make helm-test`에서 `helm lint`, `helm-unittest`, `kubeconform -kubernetes-version 1.37.2 -strict`를 모두 실행해 API 스키마 오류를 사전 차단한다.
+- [ ] **렌더링·유닛 테스트·스키마 검증 파이프라인**: [jammy-k8s](https://github.com/cloud4-final/jammy-k8s) CI에서 `helm lint`, `helm-unittest`, `kubeconform -kubernetes-version 1.37.2 -strict`를 모두 실행해 API 스키마 오류를 사전 차단한다.
   - 이유: 템플릿 문법 오류나 폐기된 Kubernetes API 필드가 실제 클러스터 배포 시점에 발견되는 것을 막는다.
-  - 검증: `rg -n "helm-test|kubeconform|helm-unittest" Makefile .github/workflows/backend.yml`.
+  - 검증: [jammy-k8s `.github/workflows/ci.yml`](https://github.com/cloud4-final/jammy-k8s/blob/main/.github/workflows/ci.yml).
   - 출처: [Kubernetes Pod Resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
 
 ## 12. GitHub Actions 공급망 (`.github/workflows/backend.yml`)
@@ -417,7 +417,7 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 출처: [Buf Breaking Rules](https://buf.build/docs/breaking/rules/)
 - [ ] **테스트 피라미드와 계층별 실행 분리**: 빠른 단위·골든 픽스처 테스트(`gate_cases`, `env_cases`, `helm-unittest`)를 기본으로 두고, Testcontainers 기반 DB/NATS/S3 통합 테스트와 Compose/k3d E2E(`tests/e2e`)를 계층별로 분리해 유지한다.
   - 이유: 모든 검증을 무거운 E2E에만 의존하면 피드백 루프가 느려져 회귀 결함이 머지되기 쉽다.
-  - 검증: `ls tests/e2e/ libs/py/tests/ deploy/helm/jammy-platform/tests/`.
+  - 검증: `ls tests/e2e/ libs/py/tests/` (Helm 테스트는 [jammy-k8s](https://github.com/cloud4-final/jammy-k8s)에서 관리).
   - 출처: [Google Testing Blog: Just Say No to More End-to-End Tests](https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html)
 - [ ] **Go/Python 이중 구현 간 관측 완전성 패리티**: 동일 역할의 Go·Python 서비스(`ingest`, `processor`, `archiver`)가 동일한 메트릭 이름·라벨·히스토그램 버킷·JSON 로그 필드·트레이스 속성을 방출하는지 대조한다.
   - 이유: 구현체 전환(`impl: go` ↔ `py`)이나 비교 실험 시 대시보드와 알람이 깨지지 않아야 한다.
@@ -427,7 +427,7 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 이유: 영구 오류와 일시 오류를 구분하지 못하면 불필요한 재시도 폭풍이나 데이터 조용한 유실이 발생한다.
   - 검증: `rg -n "quarantine|stale_epoch|reason|HTTPError" contracts/METRICS.md libs/ apps/`.
   - 출처: [Google SRE Handling Overload](https://sre.google/sre-book/handling-overload/)
-- [ ] **런북 친화성과 안전 가드(Runbook-Friendliness)**: 기동 실패 시 명확한 1줄 원인 출력, `/readyz` 컴포넌트별 JSON 상태 반환, 거점 간 lease 이동은 AWS operator 스크립트(`lease_ctl.py`)만 허용, `HANDOVER.md`·`VERSIONS.md` 문서화를 유지한다.
+- [ ] **런북 친화성과 안전 가드(Runbook-Friendliness)**: 기동 실패 시 명확한 1줄 원인 출력, `/readyz` 컴포넌트별 JSON 상태 반환, 거점 간 lease 이동은 AWS operator 스크립트(`lease_ctl.py`)만 허용, [HANDOVER.md](./HANDOVER.md)·`VERSIONS.md` 문서화를 유지한다.
   - 이유: 온콜 엔지니어가 새벽 장애 시 소스 코드를 읽지 않고도 로그·프로브·런북만으로 즉시 진단·조치할 수 있어야 한다.
   - 검증: `ls docs/backend/ && rg -n "readyz" libs/go/admin/ libs/py/jammy_common/admin.py apps/dispatcher/`.
   - 출처: [Google SRE Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
@@ -439,7 +439,7 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 이유: 기한 없는 레거시 모드 방치는 테스트 매트릭스와 유지보수 비용을 기하급수적으로 늘린다.
   - 검증: `rg -n "EOL|deprecated|PIPELINE_MODE" docs/backend/VERSIONS.md contracts/ENV.md`.
   - 출처: [PostgreSQL Versioning Policy](https://www.postgresql.org/support/versioning/)
-- [ ] **코드 소유권 경계와 변경 영향 범위 통제**: `contracts/`, `libs/`, `deploy/helm/` 같은 공유 영역은 `.github/workflows/backend.yml`의 `paths-filter`(`shared`)와 명확한 소유권 경계(`CODEOWNERS` 등)로 보호해 양쪽 언어·전체 서비스 검증을 강제한다.
+- [ ] **코드 소유권 경계와 변경 영향 범위 통제**: `contracts/`, `libs/` 같은 공유 영역은 `.github/workflows/backend.yml`의 `paths-filter`(`shared`)와 명확한 소유권 경계(`CODEOWNERS` 등)로 보호해 양쪽 언어·전체 서비스 검증을 강제한다(Helm 차트는 [jammy-k8s](https://github.com/cloud4-final/jammy-k8s)로 분리).
   - 이유: 한쪽 서비스 편의로 공유 계약이나 라이브러리를 고쳤을 때 다른 서비스가 깨지는 일을 방지한다.
   - 검증: `rg -n "shared:|paths-filter" .github/workflows/backend.yml`.
   - 출처: [GitHub CODEOWNERS](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners)
