@@ -1,6 +1,6 @@
 JAMMY 백엔드의 런타임, 라이브러리, 도구, 서비스 이미지와 CI 버전 후보를 2026-11-23 기준으로 정한다. LTS를 우선하고, 최초 출시 후 약 60일이 지났고 .0 이후 패치가 나온 최신 계열의 마지막 패치를 선택하며, 조건을 못 채우면 이전 계열을 검토하고 EOL이 지났거나 6개월 이내인 계열은 제외한다.
 
-설계 [§2·3·6·7](../design/specs/2026-11-23-backend-platform-design.md)과 [구현 계획 Tech Stack](../design/plans/2026-11-23-backend-platform.md)을 기준으로 검토했다. 59일은 약 60일에 포함했고, 6개월 기준일은 2027-05-23이다. pre-release와 yanked 릴리스는 최신판 비교에서 제외했다. Python OTel의 upstream 동반 beta는 별도 표기했다. 날짜는 upstream 공개일을 우선하고, PyPI 최초 업로드 또는 Go module proxy의 태그 소스 시간만 확인한 경우 그 날짜를 썼다. 이하 **양쪽 이미지**는 해당 태그 또는 digest에서 `linux/amd64`와 `linux/arm64`를 확인했다는 뜻이다.
+설계 [§2·3·6·7](https://github.com/cloud4-final/jammy-application/blob/0f6b2d3cf5bb0bb239255e40fef4d760fe0664cd/docs/design/specs/2026-11-23-backend-platform-design.md)과 [구현 계획 Tech Stack](https://github.com/cloud4-final/jammy-application/blob/0f6b2d3cf5bb0bb239255e40fef4d760fe0664cd/docs/design/plans/2026-11-23-backend-platform.md)을 기준으로 검토했다. 59일은 약 60일에 포함했고, 6개월 기준일은 2027-05-23이다. pre-release와 yanked 릴리스는 최신판 비교에서 제외했다. Python OTel의 upstream 동반 beta는 별도 표기했다. 날짜는 upstream 공개일을 우선하고, PyPI 최초 업로드 또는 Go module proxy의 태그 소스 시간만 확인한 경우 그 날짜를 썼다. 이하 **양쪽 이미지**는 해당 태그 또는 digest에서 `linux/amd64`와 `linux/arm64`를 확인했다는 뜻이다.
 
 2026-11-23 사용자 결정으로 Python 3.14를 사용한다. 필요한 라이브러리가 대상 아키텍처 중 하나에서 CPython 3.14 호환 wheel을 제공하지 않으면 Python 3.13을 fallback으로 사용한다. 같은 날 Go 1.27.4, Helm 4.3.2, NATS 2.15.3, PostgreSQL 17.12, VictoriaMetrics Community v1.156.0과 Grafana 13.3.1·Tempo 3.1.1·Python OTel 1.45.2/0.66b2의 선택 예외를 사용자가 승인했다.
 
@@ -135,9 +135,9 @@ Trivy로 `0.1.0-secfix` 이미지의 `linux/arm64` Debian 13.8 런타임을 검�
 | k3d | `v5.8.3` | `v5.9.0` | 2025-02-15 | 상위 계열은 기간 또는 패치 조건 미달 · 2025-01-17 시작 | 기본 k3s 대신 `--image rancher/k3s:v1.37.2-k3s1`. 실제 조합 실행 확인 필요. | [릴리스](https://github.com/k3d-io/k3d/releases/tag/v5.8.3) |
 | k3d k3s node image | `rancher/k3s:v1.37.2-k3s1` | `v1.37.2+k3s1` | 2026-11-03 | 1.37.0+k3s1 2026-09-14 출시 · 패치 · 현장과 동일 | 양쪽 이미지. release tag의 `+`가 Docker tag에서는 `-`. | [릴리스](https://github.com/k3s-io/k3s/releases/tag/v1.37.2%2Bk3s1) · [이미지](https://hub.docker.com/r/rancher/k3s/tags?name=v1.37.2-k3s1) |
 | Trivy | `v0.76.2` | `v0.76.2` | 2026-11-05 | 예외 · 0.76.0은 40일 경과 · upstream 권고 보안 패치 | trivy-action의 `version`으로 고정. 선택적으로 `aquasec/trivy:0.76.2`도 양쪽 이미지. | [보안 릴리스](https://github.com/aquasecurity/trivy/releases/tag/v0.76.2) · [이미지](https://hub.docker.com/r/aquasec/trivy/tags?name=0.76.2) |
-| nats CLI (natscli) | `v0.5.2` | 확인 못 함 | 확인 못 함 | 예외 · 운영 `js-main`에 설치된 버전과 일치 | 운영 스트림 조회·`discard` 전환(`ops/nats/test-discard.sh`)과 격리 리허설. Mac은 `darwin-arm64` zip, SHA256 `90a38da1afe0927635c0dd3b61be915dd85cf1b31cf6ff4ea27281b2a60e0435`. | [릴리스](https://github.com/nats-io/natscli/releases/tag/v0.5.2) |
-| ShellCheck | `0.11.0` | 확인 못 함 | 확인 못 함 | 예외 · 작업 Mac 설치본 | `ops/` 셸 스크립트 정적 검사, 경고 0건 기준. | [릴리스](https://github.com/koalaman/shellcheck/releases/tag/v0.11.0) |
-| jq | `1.7.1` | 확인 못 함 | 확인 못 함 | 예외 · 작업 Mac 설치본 | `ops/` 수집·정규화(`walk`, `gsub` 대소문자 무시 플래그 사용). 운영 호스트에는 설치하지 않는다(Mac에서만 실행). | [릴리스](https://github.com/jqlang/jq/releases/tag/jq-1.7.1) |
+| nats CLI (natscli) | `v0.5.2` | 확인 못 함 | 확인 못 함 | 예외 · 운영 `js-main`에 설치된 버전과 일치 | 운영 스트림 조회·`discard` 전환(삭제된 jammy-k8s [`ops/nats/test-discard.sh`](https://github.com/cloud4-final/jammy-k8s/blob/9cbd337b3491c4bb63684f0bf6b5e78828367b1d/ops/nats/test-discard.sh))과 격리 리허설. Mac은 `darwin-arm64` zip, SHA256 `90a38da1afe0927635c0dd3b61be915dd85cf1b31cf6ff4ea27281b2a60e0435`. | [릴리스](https://github.com/nats-io/natscli/releases/tag/v0.5.2) |
+| ShellCheck | `0.11.0` | 확인 못 함 | 확인 못 함 | 예외 · 작업 Mac 설치본 | 삭제된 jammy-k8s `ops/` 셸 스크립트 정적 검사, 경고 0건 기준. | [릴리스](https://github.com/koalaman/shellcheck/releases/tag/v0.11.0) |
+| jq | `1.7.1` | 확인 못 함 | 확인 못 함 | 예외 · 작업 Mac 설치본 | 삭제된 jammy-k8s `ops/` 수집·정규화(`walk`, `gsub` 대소문자 무시 플래그 사용). 운영 호스트에는 설치하지 않는다(Mac에서만 실행). | [릴리스](https://github.com/jqlang/jq/releases/tag/jq-1.7.1) |
 | github.com/anchore/syft | `v1.51.1` | `v1.57.2` | 2026-08-27 | 상위 계열은 기간 또는 패치 조건 미달 · 2026-08-10 시작 | sbom-action의 `syft-version` 입력에 동일 값 지정. SPDX JSON. | [Go 모듈](https://pkg.go.dev/github.com/anchore/syft@v1.51.1) · [버전 목록](https://proxy.golang.org/github.com/anchore/syft/@v/list) |
 | github.com/sigstore/cosign/v3 | `v3.1.4` | `v3.1.4` | 2026-10-20 | 2026-06-05 시작 · 패치 | cosign-installer의 `cosign-release` 입력과 동일. keyless 서명에 GitHub OIDC 필요. | [Go 모듈](https://pkg.go.dev/github.com/sigstore/cosign/v3@v3.1.4) · [버전 목록](https://proxy.golang.org/github.com/sigstore/cosign/v3/@v/list) |
 | github.com/rhysd/actionlint | `v1.7.12` | `v1.7.12` | 2026-03-30 | 2024-05-08 시작 · 패치 | Actions YAML 정적 검사. runner/서비스 실행 검증은 별도. | [Go 모듈](https://pkg.go.dev/github.com/rhysd/actionlint@v1.7.12) · [버전 목록](https://proxy.golang.org/github.com/rhysd/actionlint/@v/list) |
@@ -147,9 +147,9 @@ Trivy로 `0.1.0-secfix` 이미지의 `linux/arm64` Debian 13.8 런타임을 검�
 
 - **2026-11-24 Helm 차트**. `jammy-platform`의 애플리케이션 버전 `appVersion`을 차트가 배포하는 JAMMY `0.1.0`으로 명시했다 (차트는 [jammy-k8s](https://github.com/cloud4-final/jammy-k8s)로 분리).
 
-## 운영 HA 실험 도구 (jammy-k8s `ops/db`, 2026-12-05)
+## 운영 HA 실험 도구 (삭제된 jammy-k8s `ops/db`, 2026-12-05)
 
-DB VM(Ubuntu 24.04, x86_64)에서만 쓰는 시험 도구다. apt 패키지는 쓰지 않고 `/opt/jammy-hadr-<port>/`에 설치하며 실험 후 삭제한다([jammy-k8s](https://github.com/cloud4-final/jammy-k8s) `ops/db/patroni/revert.sh`).
+DB VM(Ubuntu 24.04, x86_64)에서만 쓰는 시험 도구다. apt 패키지는 쓰지 않고 `/opt/jammy-hadr-<port>/`에 설치하며 실험 후 삭제한다(삭제된 jammy-k8s [`ops/db/patroni/revert.sh`](https://github.com/cloud4-final/jammy-k8s/blob/ea27dac7813ef4f28381975949e1a2f765355f95/ops/db/patroni/revert.sh)).
 
 | component | chosen version (exact) | newest available | chosen release date | why (rule clause) | compatibility notes | source URL |
 |---|---|---|---|---|---|---|

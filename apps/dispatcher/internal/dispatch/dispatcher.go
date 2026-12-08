@@ -146,10 +146,11 @@ type command struct {
 }
 
 // DispatchOne claims one instruction, allocates it once, and sends its pending commands.
-// ctx bounds the work; once stop is done no new command starts and the instruction
+// ctx bounds database work, while gateway carries the caller's lifetime for HTTP sends.
+// Once stop is done no new command starts and the instruction
 // is left for the next cycle or leader to finalize. claimed is true when an
 // instruction was claimed.
-func (d *Dispatcher) DispatchOne(ctx, stop context.Context) (bool, error) {
+func (d *Dispatcher) DispatchOne(ctx, stop, gateway context.Context) (bool, error) {
 	active := d.ActiveLease(ctx)
 	if !active.Active {
 		return false, nil
@@ -181,7 +182,7 @@ func (d *Dispatcher) DispatchOne(ctx, stop context.Context) (bool, error) {
 		}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			ok, err := d.send(ctx, inst, cmd, generation, active.Epoch)
+			ok, err := d.send(ctx, gateway, inst, cmd, generation, active.Epoch)
 			if err != nil {
 				failure.CompareAndSwap(nil, &err)
 			}
@@ -194,7 +195,7 @@ func (d *Dispatcher) DispatchOne(ctx, stop context.Context) (bool, error) {
 	if err := failure.Load(); err != nil {
 		return true, *err
 	}
-	if halt.Load() || stop.Err() != nil {
+	if halt.Load() || stop.Err() != nil || ctx.Err() != nil {
 		return true, nil
 	}
 	return true, d.finalize(ctx, inst.id, generation, active.Epoch)

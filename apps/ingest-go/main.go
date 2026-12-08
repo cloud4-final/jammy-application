@@ -54,6 +54,7 @@ func load() (settings, error) {
 	}{
 		{"INGEST_MAX_BODY_BYTES", "16MiB", &cfg.intake.MaxBody},
 		{"INGEST_MAX_DECOMPRESSED_BYTES", "64MiB", &cfg.intake.MaxDecoded},
+		{"INGEST_INFLIGHT_BYTES", "768MiB", &cfg.intake.InflightBytes},
 		{"JS_MAX_BYTES", "60GiB", &cfg.maxBytes},
 		{"QUARANTINE_MAX_BYTES", "1GiB", &cfg.quarantineBytes},
 	} {
@@ -65,6 +66,9 @@ func load() (settings, error) {
 		if err != nil || *setting.dest <= 0 {
 			return settings{}, fmt.Errorf("invalid %s", setting.name)
 		}
+	}
+	if err := cfg.intake.ValidateInflightBudget(); err != nil {
+		return settings{}, err
 	}
 	for _, setting := range []struct {
 		name, fallback string

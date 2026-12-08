@@ -117,3 +117,18 @@ func TestUpstreamRedirectIsNotAValidLogin(t *testing.T) {
 		t.Fatal("an upstream redirect created a session")
 	}
 }
+
+func TestListenAddresses(t *testing.T) {
+	vars := map[string]string{}
+	getenv := func(name string) string { return vars[name] }
+	base, err := parseArgs(nil, getenv)
+	if err != nil || base.dashboardAddr != "127.0.0.1:18081" || base.portalAddr != "127.0.0.1:18082" {
+		t.Fatalf("defaults=%+v, err=%v", base, err)
+	}
+	vars["SSH_LOGIN_DASHBOARD_ADDR"] = "127.0.0.1:19081"
+	vars["SSH_LOGIN_PORTAL_ADDR"] = "127.0.0.1:19082"
+	cfg, err := parseArgs([]string{"-portal-addr", "127.0.0.2:20082"}, getenv)
+	if err != nil || cfg.dashboardAddr != "127.0.0.1:19081" || cfg.portalAddr != "127.0.0.2:20082" {
+		t.Fatalf("overrides=%+v, err=%v", cfg, err)
+	}
+}

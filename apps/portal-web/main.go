@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -20,6 +21,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/cloud4-final/jammy-application/libs/go/config"
+	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/s3x"
 )
 
@@ -140,7 +143,41 @@ func (p portal) report(w http.ResponseWriter, r *http.Request, tenant string) {
 	_, _ = w.Write(doc.Report)
 }
 
-func run() error {
+type settings struct {
+	addr, statusPrefix string
+	shutdownTimeout    time.Duration
+}
+
+func load() (settings, error) {
+	var cfg settings
+	prefix, err := s3x.Prefix()
+	if err != nil {
+		return cfg, err
+	}
+	portalPrefix, err := config.Lookup("PORTAL_PREFIX", "portal")
+	if err != nil {
+		return cfg, err
+	}
+	cfg.statusPrefix = prefix + s3x.NormalizePrefix(portalPrefix)
+	cfg.addr, err = config.Lookup("PORTAL_LISTEN_ADDR", ":8080")
+	if err != nil {
+		return cfg, err
+	}
+	if cfg.addr == "" {
+		return cfg, errors.New("PORTAL_LISTEN_ADDR must not be empty")
+	}
+	timeout, err := config.Lookup("SHUTDOWN_TIMEOUT_SECONDS", "25")
+	if err != nil {
+		return cfg, err
+	}
+	cfg.shutdownTimeout, err = config.ParseDuration("SHUTDOWN_TIMEOUT_SECONDS", timeout)
+	if err != nil || cfg.shutdownTimeout <= 0 {
+		return cfg, errors.New("invalid SHUTDOWN_TIMEOUT_SECONDS")
+	}
+	return cfg, nil
+}
+
+func (cfg settings) run(ctx context.Context) error {
 	data, err := os.ReadFile(os.Getenv("PORTAL_USERS_FILE"))
 	if err != nil {
 		return fmt.Errorf("read portal accounts: %w", err)
@@ -159,11 +196,7 @@ func run() error {
 	if bucket == "" || os.Getenv("S3_ENDPOINT") == "" {
 		return errors.New("S3_BUCKET and S3_ENDPOINT are required")
 	}
-	client, err := s3x.New(context.Background())
-	if err != nil {
-		return err
-	}
-	prefix, err := s3x.Prefix()
+	client, err := s3x.New(ctx)
 	if err != nil {
 		return err
 	}
@@ -192,9 +225,37 @@ func run() error {
 	if reportPrefix != "" && reportBucket == "" {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
-	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: prefix + "portal/", reportBucket: reportBucket, reportPrefix: reportPrefix}
-	server := &http.Server{Addr: ":8080", Handler: p.handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
-	return server.ListenAndServe()
+	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: cfg.statusPrefix, reportBucket: reportBucket, reportPrefix: reportPrefix}
+	server := &http.Server{Handler: p.handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	listener, err := net.Listen("tcp", cfg.addr)
+	if err != nil {
+		return err
+	}
+	// Leave time for lifecycle.Run to observe the shutdown result.
+	drainTimeout := cfg.shutdownTimeout - min(time.Second, cfg.shutdownTimeout/2)
+	return serve(ctx, server, listener, drainTimeout)
 }
 
-func main() { log.Fatal(run()) }
+func serve(ctx context.Context, server *http.Server, listener net.Listener, timeout time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		drain, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		if err := server.Shutdown(drain); err != nil {
+			return errors.Join(err, server.Close())
+		}
+		return nil
+	}
+}
+
+func main() {
+	cfg, err := load()
+	if err != nil {
+		log.Fatal(err)
+	}
+	lifecycle.Run(cfg.run, cfg.shutdownTimeout)
+}

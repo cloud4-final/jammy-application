@@ -67,14 +67,14 @@ func nakDelay(numDelivered uint64) time.Duration {
 
 var errBatchID = errors.New("Nats-Msg-Id does not match batch_id")
 
-func Process(ctx context.Context, store Committer, messages []jetstream.Msg, maxDeliver int, recordPoison func(), recordDeadLetter func(n int)) ([]bool, time.Time, error) {
+func Process(ctx context.Context, store Committer, messages []jetstream.Msg, maxDeliver int, decodeLimit int64, retryBudget time.Duration, recordPoison func(), recordDeadLetter func(n int)) ([]bool, time.Time, error) {
 	batches := make([]state.Batch, 0, len(messages))
 	valid := make([]jetstream.Msg, 0, len(messages))
-	var receivedAt time.Time
+	receivedTimes := make([]time.Time, 0, len(messages))
 	var rejected error
 	var rejectedCount int
 	for _, message := range messages {
-		batch, received, err := decode(message)
+		batch, received, err := decode(message, decodeLimit)
 		if err != nil {
 			termErr := message.Term()
 			switch {
@@ -92,7 +92,7 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 		}
 		batches = append(batches, batch)
 		valid = append(valid, message)
-		receivedAt = received
+		receivedTimes = append(receivedTimes, received)
 	}
 	if len(valid) == 0 {
 		if rejected == nil {
@@ -100,39 +100,79 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 		}
 		return nil, time.Time{}, processError{failed: rejectedCount, cause: rejected}
 	}
-	duplicates, err := store.Commit(ctx, batches)
-	if err != nil {
-		dead := 0
-		// A fenced pod must not dead-letter messages another lease holder can still commit.
-		// Known limit: the server stops redelivery at consumer MaxDeliver even without Term.
-		fenced := errors.Is(err, leasefence.ErrFenced)
-		for i, message := range valid {
-			meta, metaErr := message.Metadata()
-			switch {
-			case metaErr != nil:
-				_ = message.NakWithDelay(nakDelay(1))
-			case !fenced && meta.NumDelivered >= uint64(maxDeliver):
-				dead++
-				if termErr := message.TermWithReason("max_deliver"); termErr != nil {
-					slog.WarnContext(ctx, "Processor message terminate failed", "stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "error", termErr)
-				}
-				slog.ErrorContext(ctx, "Processor message reached max deliveries",
-					"stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "num_delivered", meta.NumDelivered,
-					"batch_id", batches[i].ID, "error", err)
-			default:
-				_ = message.NakWithDelay(nakDelay(meta.NumDelivered))
-			}
-		}
-		if dead > 0 {
-			recordDeadLetter(dead)
-		}
-		return nil, time.Time{}, processError{failed: len(valid) - dead + rejectedCount, commit: true, cause: err}
-	}
-	for i, message := range valid {
+	ack := func(i int) {
 		// A failed ack is safe to retry because the DB claim is durable.
-		if err := message.Ack(); err != nil {
+		if err := valid[i].Ack(); err != nil {
 			slog.WarnContext(ctx, "Processor message ack failed", "batch_id", batches[i].ID, "error", err)
 		}
+	}
+	// retryBudget stays below ACK_WAIT: JetStream redelivers messages held longer.
+	budget, cancel := context.WithTimeout(ctx, retryBudget)
+	defer cancel()
+	duplicates, err := store.Commit(ctx, batches)
+	if err == nil {
+		for i := range valid {
+			ack(i)
+		}
+		if rejected != nil {
+			err = processError{failed: rejectedCount, cause: rejected}
+		}
+		return duplicates, receivedTimes[len(receivedTimes)-1], err
+	}
+
+	// Retry independently so a bad batch cannot exhaust a healthy batch's deliveries.
+	// A fenced or canceled worker, or a stalled database, cannot make progress by retrying.
+	retry := len(valid) > 1 && !errors.Is(err, leasefence.ErrFenced)
+	duplicates = nil
+	var receivedAt time.Time
+	var commitErr error
+	dead, failed := 0, 0
+	for i, message := range valid {
+		batchErr := err
+		// Only a batch that failed on its own may be dead-lettered.
+		judged := len(valid) == 1
+		if retry && budget.Err() == nil {
+			var result []bool
+			result, batchErr = store.Commit(budget, batches[i:i+1])
+			if batchErr == nil {
+				duplicates = append(duplicates, result...)
+				receivedAt = receivedTimes[i]
+				ack(i)
+				continue
+			}
+			if errors.Is(batchErr, leasefence.ErrFenced) {
+				retry, err = false, batchErr
+			}
+			judged = budget.Err() == nil
+		}
+		if commitErr == nil || errors.Is(batchErr, leasefence.ErrFenced) {
+			commitErr = batchErr
+		}
+		meta, metaErr := message.Metadata()
+		switch {
+		case metaErr != nil:
+			failed++
+			_ = message.NakWithDelay(nakDelay(1))
+		// A worker losing its lease or shutting down must not dead-letter messages
+		// another worker can still commit. MaxDeliver still applies on the server.
+		case judged && ctx.Err() == nil && !errors.Is(batchErr, leasefence.ErrFenced) && meta.NumDelivered >= uint64(maxDeliver):
+			dead++
+			if termErr := message.TermWithReason("max_deliver"); termErr != nil {
+				slog.WarnContext(ctx, "Processor message terminate failed", "stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "error", termErr)
+			}
+			slog.ErrorContext(ctx, "Processor message reached max deliveries",
+				"stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "num_delivered", meta.NumDelivered,
+				"batch_id", batches[i].ID, "error", batchErr)
+		default:
+			failed++
+			_ = message.NakWithDelay(nakDelay(meta.NumDelivered))
+		}
+	}
+	if dead > 0 {
+		recordDeadLetter(dead)
+	}
+	if commitErr != nil {
+		return duplicates, receivedAt, processError{failed: failed + rejectedCount, commit: true, cause: errors.Join(commitErr, rejected)}
 	}
 	if rejected != nil {
 		return duplicates, receivedAt, processError{failed: rejectedCount, cause: rejected}
@@ -140,11 +180,10 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 	return duplicates, receivedAt, nil
 }
 
-func decode(message jetstream.Msg) (state.Batch, time.Time, error) {
+func decode(message jetstream.Msg, limit int64) (state.Batch, time.Time, error) {
 	headers := message.Headers()
 	// Ingest can re-encode JSON and partially valid batches, so the
 	// consumer needs headroom above the HTTP wire limit.
-	const limit = 64 << 20
 	batch, _, err := codec.DecodeBatch(message.Data(), headers.Get("Content-Type"), headers.Get("Content-Encoding"), limit, limit)
 	if err != nil {
 		return state.Batch{}, time.Time{}, err

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -361,5 +362,33 @@ func TestCheckDependenciesLiveChecks(t *testing.T) {
 	}
 	if checkDependencies(t.Context(), true, true, sources, []string{"raw-a1"}, false, okStream, okPing) {
 		t.Fatal("expected unready when NATS is disconnected")
+	}
+}
+
+func TestLoadIngestDecodeLimit(t *testing.T) {
+	t.Setenv("SITE_ID", "test")
+	t.Setenv("PIPELINE_MODE", "jetstream")
+	t.Setenv("DATABASE_URL", "postgres://localhost/test")
+	t.Setenv("NATS_URL", "nats://localhost")
+	t.Setenv("NATS_STREAMS", "raw-a1")
+	t.Setenv("INGEST_MAX_DECOMPRESSED_BYTES_FILE", "")
+	for _, tc := range []struct {
+		value string
+		want  int64
+	}{{"", 64 << 20}, {"96MiB", 96 << 20}, {"0", 0}, {"invalid", 0}} {
+		t.Setenv("INGEST_MAX_DECOMPRESSED_BYTES", tc.value)
+		if tc.value == "" {
+			if err := os.Unsetenv("INGEST_MAX_DECOMPRESSED_BYTES"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg, err := load()
+		if tc.want == 0 {
+			if err == nil || !strings.Contains(err.Error(), "INGEST_MAX_DECOMPRESSED_BYTES") {
+				t.Fatalf("value %q: got %v", tc.value, err)
+			}
+		} else if err != nil || cfg.decodeLimit != tc.want {
+			t.Fatalf("value %q: limit=%d, error=%v", tc.value, cfg.decodeLimit, err)
+		}
 	}
 }

@@ -66,6 +66,11 @@ func Open(ctx context.Context) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	return OpenConfig(ctx, cfg)
+}
+
+// OpenConfig applies the shared transport defaults to a customized pool configuration.
+func OpenConfig(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
 	cfg.HealthCheckPeriod = healthCheckPeriod
 	cfg.MaxConnLifetime = maxConnLifetime
 	cfg.PingTimeout = pingTimeout

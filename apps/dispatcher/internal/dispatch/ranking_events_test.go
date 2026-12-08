@@ -80,10 +80,10 @@ func TestNoDuplicateCommandsOnLeaderSwitchRanking(t *testing.T) {
 		}
 		return http.StatusOK
 	})
-	if claimed, err := newDispatcher(t, rankingOptions(first, server.URL)).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, rankingOptions(first, server.URL)).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("first dispatch %v %v", claimed, err)
 	}
-	if claimed, err := newDispatcher(t, rankingOptions(second, server.URL)).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, rankingOptions(second, server.URL)).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("second dispatch %v %v", claimed, err)
 	}
 	seen := rec.all()
@@ -118,7 +118,7 @@ func TestRankedDispatchUsesRankAndRecordsInScopeExclusions(t *testing.T) {
 				return http.StatusOK
 			})
 			d := newDispatcher(t, rankingOptions(acquire(t, pool, "a"), server.URL))
-			if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 				t.Fatalf("dispatch %v %v", claimed, err)
 			}
 			var seen []string
@@ -168,10 +168,10 @@ func TestRankedDispatchWaitsForPreviousWindowAndRotatesAckedPlants(t *testing.T)
 				return http.StatusOK
 			})
 			d := newDispatcher(t, rankingOptions(acquire(t, pool, "a"), server.URL))
-			if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 				t.Fatalf("dispatch %v %v", claimed, err)
 			}
-			if claimed, err := d.DispatchOne(ctx, ctx); claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
 				t.Fatalf("claimed during the previous window: %v %v", claimed, err)
 			}
 			if commands, status := statuses(t, pool, second); len(commands) != 0 || status != "accepted" {
@@ -185,7 +185,7 @@ func TestRankedDispatchWaitsForPreviousWindowAndRotatesAckedPlants(t *testing.T)
 				t.Fatalf("waiting %v %s", commands, status)
 			}
 			exec(t, pool, "UPDATE jammy.instructions SET valid_until = now() WHERE instruction_id = $1", first)
-			if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 				t.Fatalf("dispatch %v %v", claimed, err)
 			}
 			var got []string
@@ -273,7 +273,7 @@ func TestRankedClaimRollsBackWhenFenced(t *testing.T) {
 					return d.checkRankingFence(ctx, tx, generation, epoch)
 				}
 			}
-			if claimed, err := d.DispatchOne(ctx, ctx); claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
 				t.Fatalf("dispatch %v %v", claimed, err)
 			}
 			if lost == "freshness" && clock.Now() != time.Unix(110, 0) {
@@ -349,7 +349,7 @@ func TestDispatchEvents(t *testing.T) {
 			id := insertInstruction(t, pool, "25.000", []byte("{}"))
 			ld := acquire(t, pool, "a")
 			server := gateway(t, func(sent, http.Header) int { return http.StatusOK })
-			if claimed, err := newDispatcher(t, eventOptions(ld, server.URL, enabled)).DispatchOne(ctx, ctx); !claimed || err != nil {
+			if claimed, err := newDispatcher(t, eventOptions(ld, server.URL, enabled)).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 				t.Fatalf("dispatch %v %v", claimed, err)
 			}
 			commands, status := statuses(t, pool, id)
@@ -397,7 +397,7 @@ func TestRankedAllocationEventListsExclusions(t *testing.T) {
 	server := gateway(t, func(sent, http.Header) int { return http.StatusOK })
 	opts := rankingOptions(acquire(t, pool, "a"), server.URL)
 	opts.ControlEvents = true
-	if claimed, err := newDispatcher(t, opts).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, opts).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	allocated := events(t, pool, "instruction.allocated")
@@ -425,7 +425,7 @@ func TestResumedDispatchReusesCommandWithoutSecondAllocation(t *testing.T) {
 		t.Fatalf("acquire %v %v", ok, err)
 	}
 	server := gateway(t, func(sent, http.Header) int { return http.StatusOK })
-	if claimed, err := newDispatcher(t, eventOptions(ld, server.URL, true)).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, eventOptions(ld, server.URL, true)).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	if n := len(events(t, pool, "instruction.allocated")); n != 1 {
@@ -445,7 +445,7 @@ func TestSupersededCommandResultWritesNoEvent(t *testing.T) {
 		exec(t, pool, "UPDATE jammy.commands SET generation = generation + 1")
 		return http.StatusOK
 	})
-	if claimed, err := newDispatcher(t, eventOptions(acquire(t, pool, "a"), server.URL, true)).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, eventOptions(acquire(t, pool, "a"), server.URL, true)).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	if r, s := events(t, pool, "command.result"), events(t, pool, "instruction.status"); len(r) != 0 || len(s) != 0 {
