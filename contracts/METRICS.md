@@ -31,7 +31,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
 | Archiver | `jammy_archiver_seal_conflicts_total` | — |
-| Archiver | `jammy_archiver_secondary_uploads_total` | `result` (`ok`, `retry`, `failed`, `skipped`); this and the metrics below are present only when `ARCHIVE_SECONDARY_ENABLED=true` |
+| Archiver | `jammy_archiver_secondary_uploads_total` | `result` per copy attempt (`ok`, `skipped` for an equal existing object, `retry` for a transient error, `failed` for a credential or bucket error that is retried, or an error that terminates the entry); this and the metrics below are present only when `ARCHIVE_SECONDARY_ENABLED=true` |
 | Archiver | `jammy_archiver_secondary_cache_hits_total` | — |
 | Archiver | `jammy_archiver_secondary_upload_seconds` | — (buckets `0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`) |
 | Archiver | `jammy_archiver_secondary_backlog_messages` | `stream_name` |

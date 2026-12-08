@@ -21,6 +21,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/pq"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/sourcejs"
@@ -253,6 +254,10 @@ func (u *secondaryUploader) process(ctx context.Context, msg jetstream.Msg) {
 	if ctx.Err() != nil {
 		return
 	}
+	var terminal bool
+	if err != nil {
+		result, terminal = replicaFailure(err)
+	}
 	switch {
 	case err == nil:
 		ack, cancel := context.WithTimeout(ctx, secondaryRequestTimeout)
@@ -264,15 +269,13 @@ func (u *secondaryUploader) process(ctx context.Context, msg jetstream.Msg) {
 		if err := u.stream.DeleteMsg(ack, meta.Sequence.Stream); err != nil && !errors.Is(err, jetstream.ErrMsgNotFound) {
 			slog.WarnContext(ctx, "Secondary archive backlog cleanup failed", "key", object.Key, "error", err)
 		}
-	case permanentReplicaError(err):
-		result = "failed"
+	case terminal:
 		slog.ErrorContext(ctx, "Secondary archive permanently failed", "key", object.Key, "error", err)
 		if err := msg.TermWithReason("permanent_archive_secondary_error"); err != nil {
 			slog.WarnContext(ctx, "Secondary archive terminate failed", "key", object.Key, "error", err)
 		}
 	default:
-		result = "retry"
-		slog.WarnContext(ctx, "Secondary archive will retry", "key", object.Key, "error", err)
+		slog.WarnContext(ctx, "Secondary archive will retry", "key", object.Key, "result", result, "error", err)
 		if err := msg.NakWithDelay(sourcejs.ArchiveNakDelay(meta.NumDelivered)); err != nil {
 			slog.WarnContext(ctx, "Secondary archive nak failed", "key", object.Key, "error", err)
 		}
@@ -351,8 +354,34 @@ func httpStatus(err error) int {
 	return 0
 }
 
-func permanentReplicaError(err error) bool {
-	status := httpStatus(err)
-	return errors.Is(err, errReplicaContent) ||
-		(status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests)
+// replicaFailure returns the metric result of a failed copy and whether the
+// entry is terminated. Only an error that no retry can fix is terminal.
+// Credential and bucket errors count as failed so that they alert, and are
+// still retried.
+func replicaFailure(err error) (string, bool) {
+	if errors.Is(err, errReplicaContent) {
+		return "failed", true
+	}
+	if credentialRefreshFailed(err) {
+		return "failed", false
+	}
+	switch sourcejs.RetryReason(err) {
+	case "auth", "bucket":
+		return "failed", false
+	}
+	if httpStatus(err) != http.StatusConflict && sourcejs.PermanentError(err) {
+		return "failed", true
+	}
+	return "retry", false
+}
+
+// credentialRefreshFailed reports an STS error, which says nothing about the
+// object even when its status is 400.
+func credentialRefreshFailed(err error) bool {
+	for ; err != nil; err = errors.Unwrap(err) {
+		if operation, ok := err.(*smithy.OperationError); ok && operation.Service() == "STS" {
+			return true
+		}
+	}
+	return false
 }

@@ -42,6 +42,7 @@ type fakeArchiveS3 struct {
 	objects     map[string]fakeObject
 	gets, puts  int
 	unavailable bool
+	denied      bool
 }
 
 func (s *fakeArchiveS3) serve(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +70,10 @@ func (s *fakeArchiveS3) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPut:
 		s.puts++
+		if s.denied {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if s.unavailable {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -409,4 +414,26 @@ func TestSecondaryRunWiresDualWrite(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestSecondaryAccessDeniedStaysInBacklog(t *testing.T) {
+	cfg, js, store, _, target := testSecondaryStores(t)
+	worker, err := cfg.startSecondary(t.Context(), js, store, noop.NewMeterProvider().Meter("test"))
+	check(t, err)
+	target.denied = true
+	_, raw := rawDelivery(t, js)
+	archiver := configuredArchive(cfg, store)
+	archiver.Archive.Enqueue = worker.Enqueue
+	check(t, archiver.Flush(t.Context(), []jetstream.Msg{raw}))
+	msg, err := worker.consumer.Next(jetstream.FetchMaxWait(2 * time.Second))
+	check(t, err)
+	worker.process(t.Context(), msg)
+	check(t, worker.refresh(t.Context()))
+	target.denied = false
+	msg, err = worker.consumer.Next(jetstream.FetchMaxWait(8 * time.Second))
+	check(t, err)
+	worker.process(t.Context(), msg)
+	if len(target.objects) != 1 {
+		t.Fatal("object was dropped after an access error")
+	}
 }
