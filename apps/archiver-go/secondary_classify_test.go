@@ -22,26 +22,42 @@ func TestSecondaryErrorOutcome(t *testing.T) {
 		result string
 		term   bool
 	}{
-		{400, "InvalidArgument", "failed", true},
+		{400, "BadDigest", "failed", true},
+		{400, "InvalidDigest", "failed", true},
 		{400, "EntityTooLarge", "failed", true},
-		{404, "NoSuchKey", "failed", true},
+		{400, "KeyTooLongError", "failed", true},
+		{400, "SomeUnknownCode", "failed", false},
+		{400, "", "failed", false},
 		{400, "ExpiredToken", "failed", false},
 		{400, "InvalidToken", "failed", false},
 		{400, "AuthorizationHeaderMalformed", "failed", false},
+		{400, "TokenRefreshRequired", "failed", false},
+		{400, "InvalidBucketName", "failed", false},
+		{400, "InvalidStorageClass", "failed", false},
+		{400, "KMS.DisabledException", "failed", false},
+		{400, "KMS.NotFoundException", "failed", false},
+		{400, "IncompleteBody", "failed", false},
+		{400, "InvalidRequest", "failed", false},
+		{400, "InvalidArgument", "failed", false},
+		{400, "RequestTimeout", "failed", false},
 		{401, "Unauthorized", "failed", false},
 		{403, "AccessDenied", "failed", false},
 		{403, "InvalidAccessKeyId", "failed", false},
+		{404, "", "failed", false},
+		{404, "NoSuchKey", "failed", false},
 		{404, "NoSuchBucket", "failed", false},
-		{400, "RequestTimeout", "retry", false},
+		{405, "MethodNotAllowed", "failed", false},
+		{409, "ConditionalRequestConflict", "failed", false},
 		{408, "RequestTimeout", "retry", false},
-		{409, "ConditionalRequestConflict", "retry", false},
 		{429, "TooManyRequests", "retry", false},
 		{500, "InternalError", "retry", false},
 		{503, "SlowDown", "retry", false},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(c.status)
-			_, _ = io.WriteString(w, "<Error><Code>"+c.code+"</Code></Error>")
+			if c.code != "" {
+				_, _ = io.WriteString(w, "<Error><Code>"+c.code+"</Code></Error>")
+			}
 		}))
 		client := s3.New(s3.Options{Region: "us-east-1", BaseEndpoint: &server.URL, UsePathStyle: true,
 			Retryer: aws.NopRetryer{}, Credentials: credentials.NewStaticCredentialsProvider("key", "secret", "")})

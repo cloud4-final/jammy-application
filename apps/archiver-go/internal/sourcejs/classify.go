@@ -52,10 +52,6 @@ func permanentFlushError(err error) bool {
 	}
 }
 
-// PermanentError reports whether an S3 error fails the same way on every retry,
-// as classified for archive flushes.
-func PermanentError(err error) bool { return permanentFlushError(err) }
-
 // RetryReason classifies a transient flush error for retry metrics.
 func RetryReason(err error) string {
 	status, code := s3Failure(err)

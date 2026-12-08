@@ -355,41 +355,23 @@ func httpStatus(err error) int {
 }
 
 // replicaFailure returns the metric result of a failed copy and whether the
-// entry is terminated. Only an error that no retry can fix is terminal.
-// Credential and bucket errors count as failed so that they alert, and are
-// still retried.
+// entry is terminated. Only the listed object errors are terminal, because an
+// unknown error may be a configuration fault and there is no backfill. A 4xx
+// counts as failed so that it alerts, even though it is retried.
 func replicaFailure(err error) (string, bool) {
 	if errors.Is(err, errReplicaContent) {
 		return "failed", true
 	}
-	if credentialRefreshFailed(err) {
-		return "failed", false
-	}
 	var api smithy.APIError
-	if httpStatus(err) == http.StatusBadRequest && errors.As(err, &api) {
-		// A bad session token or a wrong region is fixed in the configuration.
+	if errors.As(err, &api) {
 		switch api.ErrorCode() {
-		case "InvalidToken", "AuthorizationHeaderMalformed":
-			return "failed", false
+		case "BadDigest", "InvalidDigest", "EntityTooLarge", "KeyTooLongError":
+			return "failed", true
 		}
 	}
-	switch sourcejs.RetryReason(err) {
-	case "auth", "bucket":
+	status := httpStatus(err)
+	if status >= 400 && status < 500 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests {
 		return "failed", false
-	}
-	if httpStatus(err) != http.StatusConflict && sourcejs.PermanentError(err) {
-		return "failed", true
 	}
 	return "retry", false
-}
-
-// credentialRefreshFailed reports an STS error, which says nothing about the
-// object even when its status is 400.
-func credentialRefreshFailed(err error) bool {
-	for ; err != nil; err = errors.Unwrap(err) {
-		if operation, ok := err.(*smithy.OperationError); ok && operation.Service() == "STS" {
-			return true
-		}
-	}
-	return false
 }

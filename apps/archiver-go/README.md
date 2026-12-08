@@ -35,13 +35,16 @@ Replicas share the durable consumer `archive-secondary`. It uploads from the
 in-memory cache, or reads the object from the primary and checks its SHA-256.
 Uploads use `If-None-Match: *`; an existing equal object counts as `skipped`.
 A failed copy is NAKed with the archive backoff and retried without limit. Network
-errors, timeouts, HTTP 408, 409, 429, 5xx and 400 `RequestTimeout` count as
-`retry`. HTTP 401, 403, 400 `ExpiredToken`, `InvalidToken` and `AuthorizationHeaderMalformed` (wrong region), 404 `NoSuchBucket` and failed STS
-credential refreshes count as `failed`, so that they alert, and are also retried.
-Fix the credentials or the bucket and the backlog drains. Only an error that no
-retry can fix terminates the entry (`failed`): a size or checksum mismatch, an
-invalid entry, or another HTTP 4xx about the request or object. That object is
-then missing from the secondary until it is copied by hand (the log has its key).
+errors, timeouts, HTTP 408, 429 and 5xx count as `retry`. Every other HTTP 4xx,
+including unknown codes, responses without a code and failed STS credential
+refreshes, counts as `failed`, so that it alerts, and is also retried. Fix the
+credentials or the configuration and the backlog drains.
+
+Only these errors terminate the entry (`failed`): a size or checksum mismatch, an
+invalid entry, and the codes `BadDigest`, `InvalidDigest`, `EntityTooLarge` and
+`KeyTooLongError`. That object is then missing from the secondary until it is
+copied by hand (the log has its key). An object that was deleted from the primary
+before it was copied is retried until its backlog entry is removed by hand.
 
 Credentials: the primary uses `S3_PRIMARY_ACCESS_KEY_ID` and
 `S3_PRIMARY_SECRET_ACCESS_KEY`; the secondary uses the AWS SDK default chain
