@@ -91,6 +91,9 @@ func Wait(ctx context.Context, ports map[string]int, timeout time.Duration) erro
 			})
 		}
 		probes.Wait()
+		if ctx.Err() != nil {
+			break // the deadline cancelled these probes; keep the last full result
+		}
 		unready = nil
 		for i, name := range names {
 			if !results[i] {
