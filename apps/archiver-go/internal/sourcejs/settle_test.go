@@ -143,9 +143,9 @@ func TestArchiveNakDelay(t *testing.T) {
 		1: 5 * time.Second, 2: 10 * time.Second, 3: 20 * time.Second, 4: 40 * time.Second, 5: 60 * time.Second, 9: 60 * time.Second,
 	} {
 		for range 50 {
-			got := archiveNakDelay(delivered)
+			got := ArchiveNakDelay(delivered)
 			if got < want*8/10 || got > want*12/10 {
-				t.Fatalf("archiveNakDelay(%d) = %s, want %s +/-20%%", delivered, got, want)
+				t.Fatalf("ArchiveNakDelay(%d) = %s, want %s +/-20%%", delivered, got, want)
 			}
 		}
 	}

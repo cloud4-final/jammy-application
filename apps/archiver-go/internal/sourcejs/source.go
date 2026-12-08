@@ -92,6 +92,9 @@ type Archiver struct {
 	// SealConflict is called with the ingest owner when an existing seal
 	// manifest differs and is kept.
 	SealConflict func(context.Context, string)
+	// EnqueueRecovered, when set, records an object that an earlier process
+	// uploaded without a manifest, before the manifest is rebuilt.
+	EnqueueRecovered func(ctx context.Context, key, sha256 string) error
 }
 
 var errBatchID = errors.New("Nats-Msg-Id does not match batch_id")

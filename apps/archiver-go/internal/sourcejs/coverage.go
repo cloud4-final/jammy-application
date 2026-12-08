@@ -34,6 +34,12 @@ func (a *Archiver) covered(ctx context.Context, key group, seq uint64) (bool, er
 				continue
 			}
 			m.FirstSeq, m.LastSeq = &first, &last
+			if a.EnqueueRecovered != nil {
+				// Inspect fills the digest only for objects with coverage metadata.
+				if err := a.EnqueueRecovered(ctx, object, m.SHA256); err != nil {
+					return false, err
+				}
+			}
 			if _, err := pq.PutJSON(ctx, a.Archive.Objects, pq.ManifestKey(object), &m, nil); err != nil {
 				return false, err
 			}
