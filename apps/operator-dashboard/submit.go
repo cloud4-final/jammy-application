@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
+	"github.com/cloud4-final/jammy-application/libs/go/instruction"
+)
+
+const (
+	submissionPath = "/v1/instructions"
+	maxBody        = 64 * 1024
+	submitTimeout  = 5 * time.Second
+)
+
+type submitProxy struct {
+	upstream string
+	secret   []byte
+	client   *http.Client
+	now      func() time.Time
+}
+
+func newUpstreamClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func problem(w http.ResponseWriter, status int, code, title string) {
+	writeJSON(w, status, "application/problem+json", map[string]any{
+		"type": "https://jammy.dev/problems/" + code, "title": title, "status": status,
+	})
+}
+
+func sameOrigin(r *http.Request) bool {
+	values := r.Header.Values("Origin")
+	if len(values) != 1 || r.Host == "" {
+		return false
+	}
+	origin, err := url.Parse(values[0])
+	return err == nil && origin.User == nil && origin.Host == r.Host &&
+		(origin.Scheme == "http" || origin.Scheme == "https")
+}
+
+func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	if !strings.EqualFold(strings.TrimSpace(mediaType), "application/json") {
+		problem(w, 415, "unsupported_media_type", "Content-Type must be application/json")
+		return
+	}
+	if !sameOrigin(r) {
+		problem(w, 403, "invalid_origin", "A matching Origin is required")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if len(body) > maxBody {
+		problem(w, 413, "payload_too_large", "Payload exceeds 64 KiB")
+		return
+	}
+	if err != nil {
+		problem(w, 400, "bad_request", "The request could not be processed")
+		return
+	}
+	if err := instruction.ValidateDashboard(body); err != nil {
+		problem(w, 422, "invalid_body", "The body does not match the instruction contract")
+		return
+	}
+	status, data := p.forward(r.Context(), body)
+	if data == nil {
+		problem(w, 502, "upstream_unavailable", "Instruction API unavailable")
+		return
+	}
+	contentType := "application/json"
+	if status >= 400 {
+		contentType = "application/problem+json"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte) {
+	ctx, cancel := context.WithTimeout(ctx, submitTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.upstream+submissionPath, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil
+	}
+	ts := p.now().Unix()
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Jammy-Key-Id", "dashboard")
+	req.Header.Set("X-Jammy-Timestamp", strconv.FormatInt(ts, 10))
+	req.Header.Set("X-Jammy-Signature", hmacauth.Sign(p.secret, ts, http.MethodPost, submissionPath, body))
+	response, err := p.client.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	defer func() { _ = response.Body.Close() }()
+	data, err := io.ReadAll(response.Body)
+	if err != nil || !json.Valid(data) {
+		return 0, nil
+	}
+	return response.StatusCode, data
+}

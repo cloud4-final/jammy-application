@@ -187,7 +187,7 @@ func TestSmokeTestMatchesIngestGoAndAllConfigErrors(t *testing.T) {
 }
 
 func TestPythonDockerfileManifests(t *testing.T) {
-	for _, name := range []string{"operator-dashboard", "ingest-py", "processor-py", "archiver-py"} {
+	for _, name := range []string{"ingest-py", "processor-py", "archiver-py"} {
 		t.Run(name, func(t *testing.T) {
 			body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
 			for _, marker := range []string{"AS manifests", "COPY --from=manifests /manifests/ ./",
@@ -203,7 +203,7 @@ func TestPythonDockerfileManifests(t *testing.T) {
 }
 
 func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
-	for _, name := range []string{"instruction-api", "dispatcher", "portal-publisher", "evt-relay"} {
+	for _, name := range []string{"instruction-api", "operator-dashboard", "dispatcher", "portal-publisher", "evt-relay"} {
 		t.Run(name, func(t *testing.T) {
 			body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
 			for _, marker := range []string{"go build -trimpath -o /out/" + name + " ./apps/" + name,
@@ -422,7 +422,7 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 }
 
 func TestGoImagesSkipQEMU(t *testing.T) {
-	python := []string{"operator-dashboard", "ingest-py", "processor-py", "archiver-py"}
+	python := []string{"ingest-py", "processor-py", "archiver-py"}
 	for _, svc := range services {
 		if svc.Name == "portal-web" {
 			continue

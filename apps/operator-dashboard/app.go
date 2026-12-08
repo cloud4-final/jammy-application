@@ -1,0 +1,256 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const assetsPath = "src/operator_dashboard/static/"
+
+//go:embed src/operator_dashboard/static/index.html src/operator_dashboard/static/app.js src/operator_dashboard/static/app.css
+var assets embed.FS
+
+var assetTime = func() time.Time {
+	if exe, err := os.Executable(); err == nil {
+		if info, err := os.Stat(exe); err == nil {
+			return info.ModTime()
+		}
+	}
+	return time.Time{}
+}()
+
+type app struct {
+	pool *pgxpool.Pool
+	cfg  settings
+	post submitProxy
+}
+
+func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handler {
+	return &app{pool: pool, cfg: cfg, post: submitProxy{cfg.upstream, cfg.secret, upstream, time.Now}}
+}
+
+func writeJSON(w http.ResponseWriter, status int, contentType string, body any) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+func detail(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, "application/json", map[string]string{"detail": message})
+}
+
+func queryResponse(w http.ResponseWriter, data any, err error) {
+	switch {
+	case errors.Is(err, errStoredInstruction):
+		slog.Error("query failed", "error", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	case err != nil:
+		detail(w, 503, "Database unavailable")
+	case data == nil:
+		detail(w, 404, "Resource not found")
+	default:
+		writeJSON(w, 200, "application/json", data)
+	}
+}
+
+// Match the Python path converters: IDs can contain slashes, dot segments, and
+// even an empty string. The decoded URL path goes directly to the SQL parameter.
+func route(p string) string {
+	switch p {
+	case "/", "/api/overview", "/api/instructions", "/api/ranking", "/api/anomalies":
+		return p
+	}
+	for _, prefix := range []string{"/static/", "/api/instructions/", "/api/plants/"} {
+		if strings.HasPrefix(p, prefix) {
+			return prefix
+		}
+	}
+	return ""
+}
+
+func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	p := strings.ToValidUTF8(r.URL.Path, "\uFFFD")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.HasPrefix(p, "/api/") {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	if !a.cfg.users.accepts(r.Header.Get("Authorization")) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="jammy-dashboard"`)
+		detail(w, 401, "Valid Basic authentication is required")
+		return
+	}
+	matched := route(p)
+	if matched == "" {
+		if p != "/" {
+			alternate := p + "/"
+			if strings.HasSuffix(p, "/") {
+				alternate = strings.TrimRight(p, "/")
+			}
+			if route(alternate) != "" {
+				redirectSlash(w, r, alternate)
+				return
+			}
+		}
+		detail(w, 404, "Not Found")
+		return
+	}
+	if matched == "/api/instructions" && r.Method == http.MethodPost {
+		a.post.serveHTTP(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && (matched != "/static/" || r.Method != http.MethodHead) {
+		if matched != "/static/" {
+			w.Header().Set("Allow", http.MethodGet)
+		}
+		detail(w, 405, "Method Not Allowed")
+		return
+	}
+
+	ctx := r.Context()
+	switch matched {
+	case "/":
+		serveAsset(w, r, "index.html")
+	case "/static/":
+		serveAsset(w, r, path.Clean(strings.TrimLeft(strings.TrimPrefix(p, matched), "/")))
+	case "/api/overview":
+		data, err := overview(ctx, a.pool, a.cfg.stateMaxAge)
+		queryResponse(w, data, err)
+	case "/api/instructions":
+		if limit, ok := integerQuery(w, r, "limit", 50, 200); ok {
+			data, err := instructions(ctx, a.pool, limit)
+			queryResponse(w, data, err)
+		}
+	case "/api/instructions/":
+		id := strings.TrimPrefix(p, matched)
+		if strings.ContainsRune(id, 0) {
+			detail(w, 404, "Resource not found")
+			return
+		}
+		data, err := instructionDetail(ctx, a.pool, id)
+		queryResponse(w, data, err)
+	case "/api/ranking":
+		data, err := ranking(ctx, a.pool, a.cfg.stateMaxAge)
+		queryResponse(w, data, err)
+	case "/api/anomalies":
+		if minutes, ok := integerQuery(w, r, "minutes", 60, 1440); ok {
+			data, err := anomalies(ctx, a.pool, minutes)
+			queryResponse(w, data, err)
+		}
+	case "/api/plants/":
+		id := strings.TrimPrefix(p, matched)
+		selected, present := lastQuery(r.URL.RawQuery, "instruction_id")
+		if strings.ContainsRune(id, 0) || strings.ContainsRune(selected, 0) {
+			detail(w, 404, "Resource not found")
+			return
+		}
+		var instructionID *string
+		if present {
+			instructionID = &selected
+		}
+		data, err := plantDetail(ctx, a.pool, id, instructionID, a.cfg.stateMaxAge, a.cfg.graceSeconds)
+		queryResponse(w, data, err)
+	}
+}
+
+func redirectSlash(w http.ResponseWriter, r *http.Request, newPath string) {
+	scheme := r.URL.Scheme
+	if scheme == "" {
+		scheme = "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+	}
+	location := url.URL{Scheme: scheme, Host: r.Host, Path: newPath, RawQuery: r.URL.RawQuery}
+	w.Header().Set("Location", location.String())
+	w.WriteHeader(http.StatusTemporaryRedirect)
+}
+
+func serveAsset(w http.ResponseWriter, r *http.Request, name string) {
+	data, err := assets.ReadFile(assetsPath + name)
+	if err != nil {
+		detail(w, 404, "Not Found")
+		return
+	}
+	contentType := map[string]string{
+		"index.html": "text/html; charset=utf-8", "app.css": "text/css; charset=utf-8",
+		"app.js": "text/javascript; charset=utf-8",
+	}
+	w.Header().Set("Content-Type", contentType[name])
+	w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(data)))
+	http.ServeContent(w, r, name, assetTime, bytes.NewReader(data))
+}
+
+func lastQuery(query, name string) (string, bool) {
+	var value string
+	var found bool
+	for _, pair := range strings.Split(query, "&") {
+		key, field, _ := strings.Cut(pair, "=")
+		key, err := url.QueryUnescape(key)
+		if err == nil && key == name {
+			value, err = url.QueryUnescape(field)
+			if err != nil {
+				value = field
+			}
+			value = strings.ToValidUTF8(value, "\uFFFD")
+			found = true
+		}
+	}
+	return value, found
+}
+
+var queryInteger = regexp.MustCompile(`^[+-]?[0-9](?:_?[0-9])*(?:\.0+)?$`)
+
+func integerQuery(w http.ResponseWriter, r *http.Request, name string, fallback, maxValue int) (int, bool) {
+	input, found := lastQuery(r.URL.RawQuery, name)
+	if !found {
+		return fallback, true
+	}
+	value := strings.TrimSpace(input)
+	issue := map[string]any{"loc": []string{"query", name}, "input": input}
+	digits, _, _ := strings.Cut(value, ".")
+	switch {
+	case !queryInteger.MatchString(value):
+		issue["type"] = "int_parsing"
+		issue["msg"] = "Input should be a valid integer, unable to parse string as an integer"
+	case len(digits) > 4300:
+		issue["type"] = "int_parsing_size"
+		issue["msg"] = "Unable to parse input string as an integer, exceeded maximum size"
+	default:
+		n, _ := new(big.Int).SetString(strings.ReplaceAll(digits, "_", ""), 10)
+		switch {
+		case n.Sign() < 1:
+			issue["type"] = "greater_than_equal"
+			issue["msg"] = "Input should be greater than or equal to 1"
+			issue["ctx"] = map[string]int{"ge": 1}
+		case n.Cmp(big.NewInt(int64(maxValue))) > 0:
+			issue["type"] = "less_than_equal"
+			issue["msg"] = fmt.Sprintf("Input should be less than or equal to %d", maxValue)
+			issue["ctx"] = map[string]int{"le": maxValue}
+		default:
+			return int(n.Int64()), true
+		}
+	}
+	writeJSON(w, 422, "application/json", map[string]any{"detail": []any{issue}})
+	return 0, false
+}

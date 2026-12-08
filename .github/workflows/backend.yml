@@ -408,7 +408,7 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}
       # Python images run RUN steps in their arm64 stage and need QEMU. Go images
       # cross-compile on the build platform and copy the binary into distroless.
-      PYTHON_IMAGE: ${{ contains(fromJSON('["operator-dashboard","ingest-py","processor-py","archiver-py"]'), matrix.service) }}
+      PYTHON_IMAGE: ${{ contains(fromJSON('["ingest-py","processor-py","archiver-py"]'), matrix.service) }}
       RELEASE_BUILD: ${{ needs.changes.outputs.release == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

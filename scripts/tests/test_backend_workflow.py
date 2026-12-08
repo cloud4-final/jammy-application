@@ -155,7 +155,6 @@ def test_smoke_test_matches_ingest_go_and_all_config_errors() -> None:
 
 def test_python_dockerfiles_use_conditional_manifests_pattern() -> None:
     for pkg in (
-        "operator-dashboard",
         "ingest-py",
         "processor-py",
         "archiver-py",
@@ -171,7 +170,7 @@ def test_python_dockerfiles_use_conditional_manifests_pattern() -> None:
 
 
 def test_control_dockerfiles_build_go_binaries() -> None:
-    for pkg in ("instruction-api", "dispatcher", "portal-publisher", "evt-relay"):
+    for pkg in ("instruction-api", "operator-dashboard", "dispatcher", "portal-publisher", "evt-relay"):
         text = (REPO_ROOT / "apps" / pkg / "Dockerfile").read_text(encoding="utf-8")
         assert f"go build -trimpath -o /out/{pkg} ./apps/{pkg}" in text, pkg
         assert "FROM gcr.io/distroless/static-debian13:nonroot" in text, pkg
@@ -208,6 +207,7 @@ def test_python_matrix_excludes_control_services() -> None:
 
 GO_SERVICES = (
     "instruction-api",
+    "operator-dashboard",
     "dispatcher",
     "portal-publisher",
     "ingest-go",
@@ -217,7 +217,7 @@ GO_SERVICES = (
     "migrate",
     "plantsim",
 )
-PYTHON_SERVICES = ("operator-dashboard", "ingest-py", "processor-py", "archiver-py")
+PYTHON_SERVICES = ("ingest-py", "processor-py", "archiver-py")
 LEGACY_SERVICES = ("ingest-py", "processor-py", "archiver-py", "evt-relay")
 DOCKERFILES = {
     "instruction-api": "apps/instruction-api/Dockerfile",
