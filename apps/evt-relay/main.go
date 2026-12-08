@@ -66,7 +66,7 @@ func load() (settings, error) {
 		return value
 	}
 
-	site := lookup("EVT_SUBJECT_SITE", "a")
+	site := lookup("EVT_SUBJECT_SITE", "")
 	name := lookup("EVT_RELAY_NAME", service)
 	tableList := lookup("EVT_TABLES", "instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents")
 	startMode := lookup("EVT_START_MODE", "all")
@@ -75,6 +75,9 @@ func load() (settings, error) {
 	replicas := lookup("EVT_STREAM_REPLICAS", "3")
 	if err != nil {
 		return cfg, err
+	}
+	if site == "" {
+		return cfg, errors.New("EVT_SUBJECT_SITE is required")
 	}
 	if !siteToken.MatchString(site) {
 		return cfg, errors.New("EVT_SUBJECT_SITE must match ^[a-z0-9][a-z0-9-]*$")

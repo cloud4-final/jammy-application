@@ -40,6 +40,7 @@ type settings struct {
 	consumer                      string
 	ackWait, stateFlush, lookback time.Duration
 	maxPending, maxDeliver, fetch int
+	decodeLimit                   int64
 	ratio                         float64
 	fence                         *leasefence.Fence
 }
@@ -105,6 +106,14 @@ func load() (settings, error) {
 		return cfg, errors.New("invalid ANOMALY_DROP_RATIO")
 	}
 	if cfg.PipelineMode == "jetstream" {
+		value, err := config.Lookup("INGEST_MAX_DECOMPRESSED_BYTES", "64MiB")
+		if err != nil {
+			return cfg, err
+		}
+		cfg.decodeLimit, err = config.ParseSize(value)
+		if err != nil || cfg.decodeLimit <= 0 {
+			return cfg, errors.New("invalid INGEST_MAX_DECOMPRESSED_BYTES")
+		}
 		streams, err := config.Lookup("NATS_STREAMS", "")
 		if err != nil {
 			return cfg, err
@@ -389,7 +398,7 @@ func (cfg settings) run(ctx context.Context) error {
 				if len(fetched) > 0 {
 					work, span := startBatchSpan(work, tracer, cfg.streams[i], fetched)
 					start := time.Now()
-					duplicates, lastReceived, err := sourcejs.Process(work, store, fetched, cfg.maxDeliver,
+					duplicates, lastReceived, err := sourcejs.Process(work, store, fetched, cfg.maxDeliver, cfg.decodeLimit,
 						func() { record(work, "poison", 1) },
 						func(n int) { record(work, "dead_letter", n) })
 					if len(duplicates) > 0 {

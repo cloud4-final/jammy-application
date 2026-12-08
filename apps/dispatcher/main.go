@@ -51,6 +51,9 @@ type settings struct {
 	config.Common
 	gatewayURL       string
 	commandTimeout   time.Duration
+	cycleTimeout     time.Duration
+	statementTimeout time.Duration
+	lockTimeout      time.Duration
 	poll             time.Duration
 	graceSeconds     int64
 	maxAge           time.Duration
@@ -94,6 +97,18 @@ func load() (settings, error) {
 	}
 	if cfg.poll, err = seconds("DISPATCH_POLL_SECONDS", "1", 1); err != nil {
 		return settings{}, err
+	}
+	for _, item := range []struct {
+		name, fallback string
+		dest           *time.Duration
+	}{
+		{"DISPATCH_CYCLE_TIMEOUT_SECONDS", "60", &cfg.cycleTimeout},
+		{"DISPATCH_DB_STATEMENT_TIMEOUT_SECONDS", "15", &cfg.statementTimeout},
+		{"DISPATCH_DB_LOCK_TIMEOUT_SECONDS", "3", &cfg.lockTimeout},
+	} {
+		if *item.dest, err = seconds(item.name, item.fallback, 1); err != nil {
+			return settings{}, err
+		}
 	}
 	grace, err := seconds("COMPLIANCE_GRACE_SECONDS", "120", 0)
 	if err != nil {
@@ -263,6 +278,16 @@ func newSQS(awsCfg aws.Config, endpoint string) (*sqs.Client, *sqs.Client) {
 	return sqs.NewFromConfig(awsCfg, options), sqs.NewFromConfig(receiverCfg, options)
 }
 
+func (cfg settings) poolConfig() (*pgxpool.Config, error) {
+	pool, err := dbx.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	pool.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(cfg.statementTimeout.Milliseconds(), 10)
+	pool.ConnConfig.RuntimeParams["lock_timeout"] = strconv.FormatInt(cfg.lockTimeout.Milliseconds(), 10)
+	return pool, nil
+}
+
 func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup(service, cfg.Common); err != nil {
 		return err
@@ -276,7 +301,11 @@ func (cfg settings) run(ctx context.Context) error {
 		defer cancel()
 		_ = shutdownObs(flush)
 	}()
-	pool, err := dbx.Open(ctx)
+	poolConfig, err := cfg.poolConfig()
+	if err != nil {
+		return err
+	}
+	pool, err := dbx.OpenConfig(ctx, poolConfig)
 	if err != nil {
 		return err
 	}
@@ -567,19 +596,20 @@ type cycleLeader interface {
 
 type cycleDispatcher interface {
 	ActiveLease(ctx context.Context) lease.State
-	DispatchOne(ctx, stop context.Context) (bool, error)
+	DispatchOne(ctx, stop, gateway context.Context) (bool, error)
 	Expire(ctx context.Context) error
 	RefreshRanking(ctx context.Context) error
 }
 
 type loop struct {
-	leader      cycleLeader
-	dispatcher  cycleDispatcher
-	compliance  func(context.Context, leader.DB) error
-	renew       chan struct{}
-	poll        time.Duration
-	isLeader    metric.Int64Gauge
-	leaseActive metric.Int64Gauge
+	leader       cycleLeader
+	dispatcher   cycleDispatcher
+	compliance   func(context.Context, leader.DB) error
+	renew        chan struct{}
+	poll         time.Duration
+	cycleTimeout time.Duration
+	isLeader     metric.Int64Gauge
+	leaseActive  metric.Int64Gauge
 }
 
 func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter) (*loop, error) {
@@ -592,7 +622,7 @@ func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter
 		return nil, err
 	}
 	l := &loop{
-		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll,
+		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll, cycleTimeout: cfg.cycleTimeout,
 		isLeader: isLeader, leaseActive: leaseActive,
 		compliance: func(ctx context.Context, tx leader.DB) error {
 			return compliance.Check(ctx, tx, cfg.graceSeconds, cfg.tolerance)
@@ -620,8 +650,10 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 	delay := l.poll
 	isLeader, leaseActive := false, false
 	err := func() error {
+		db, cancel := context.WithTimeout(work, l.cycleTimeout)
+		defer cancel()
 		previous := l.leader.Generation()
-		generation, ok, err := l.leader.TryAcquire(work)
+		generation, ok, err := l.leader.TryAcquire(db)
 		if err != nil || !ok {
 			return err
 		}
@@ -632,15 +664,18 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 			default:
 			}
 		}
-		leaseActive = l.dispatcher.ActiveLease(work).Active && stop.Err() == nil
+		leaseActive = l.dispatcher.ActiveLease(db).Active && stop.Err() == nil
 		if !leaseActive {
 			return nil
 		}
 		for range maxInstructionsPerCycle {
+			if db.Err() != nil {
+				return db.Err()
+			}
 			if stop.Err() != nil {
 				break
 			}
-			claimed, err := l.dispatcher.DispatchOne(work, stop)
+			claimed, err := l.dispatcher.DispatchOne(db, stop, work)
 			if err != nil {
 				return err
 			}
@@ -648,17 +683,17 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 				break
 			}
 		}
-		leaseActive = l.dispatcher.ActiveLease(work).Active
+		leaseActive = l.dispatcher.ActiveLease(db).Active
 		if !leaseActive {
 			return nil
 		}
-		if err := l.dispatcher.Expire(work); err != nil {
+		if err := l.dispatcher.Expire(db); err != nil {
 			return err
 		}
-		if err := l.dispatcher.RefreshRanking(work); err != nil {
+		if err := l.dispatcher.RefreshRanking(db); err != nil {
 			return err
 		}
-		return l.leader.Tx(work, func(tx leader.DB) error { return l.compliance(work, tx) })
+		return l.leader.Tx(db, func(tx leader.DB) error { return l.compliance(db, tx) })
 	}()
 	if err != nil {
 		slog.WarnContext(work, "Dispatch cycle failed", "error_type", fmt.Sprintf("%T", err))

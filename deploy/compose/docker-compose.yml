@@ -262,7 +262,11 @@ services:
   plantsim:
     <<: *app
     profiles: [mvp, split]
-    image: ghcr.io/cloud4-final/jammy-application/plantsim:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
+    build:
+      context: ../..
+      dockerfile: tools/plantsim/Dockerfile
+    image: jammy-local/plantsim:${JAMMY_LOCAL_TAG:-0.1.0}
+    pull_policy: build
     environment:
       <<: *common-env
     ports:

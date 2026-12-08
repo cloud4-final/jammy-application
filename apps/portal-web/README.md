@@ -1,7 +1,7 @@
 # Tenant portal
 
 The portal reads the Site A publisher's minute aggregates from Garage
-`jammy-meter` at `${S3_PREFIX}portal/<tenant>/latest.json` or
+`jammy-meter` at `${S3_PREFIX}portal/<tenant>/latest.json` (`portal` follows `PORTAL_PREFIX`) or
 `${S3_PREFIX}portal/<tenant>/1m/<YYYYMMDDHHMM>.json`. The `minute` query
 parameter selects a UTC minute. Basic authentication selects the tenant from
 the account mapping. The portal also checks the tenant ID inside the object.

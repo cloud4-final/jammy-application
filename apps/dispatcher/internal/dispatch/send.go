@@ -19,6 +19,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+const recordTimeout = 15 * time.Second
+
 type commandBody struct {
 	CommandID     string `json:"command_id"`
 	InstructionID string `json:"instruction_id"`
@@ -40,7 +42,7 @@ func isoformat(t time.Time) string {
 
 // send delivers one command and records its result. It returns false when the
 // leader or lease fence forbids further sends for this instruction.
-func (d *Dispatcher) send(ctx context.Context, inst *claimed, cmd command, generation, epoch int64) (bool, error) {
+func (d *Dispatcher) send(ctx, gateway context.Context, inst *claimed, cmd command, generation, epoch int64) (bool, error) {
 	active := d.ActiveLease(ctx)
 	if !active.Active || active.Epoch != epoch || generation != d.leader.Generation() || !inst.validUntil.After(time.Now()) {
 		return false, nil
@@ -59,11 +61,19 @@ func (d *Dispatcher) send(ctx context.Context, inst *claimed, cmd command, gener
 		return false, nil
 	}
 
-	result := d.post(ctx, commandBody{
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	result := d.post(gateway, commandBody{
 		CommandID: cmd.id, InstructionID: inst.id, AssetID: cmd.assetID, ReductionKW: cmd.reductionKW,
 		Generation: generation, Epoch: epoch, ValidUntil: isoformat(inst.validUntil),
 	})
 	d.commands.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+
+	// The cycle deadline can expire during the send. An unrecorded result means a
+	// resend, so recording gets its own bound.
+	ctx, cancel := context.WithTimeout(gateway, recordTimeout)
+	defer cancel()
 
 	if !d.leader.IsHeld(ctx) || d.leader.Generation() != generation {
 		return false, nil

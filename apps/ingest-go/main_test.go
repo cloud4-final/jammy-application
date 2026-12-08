@@ -202,3 +202,19 @@ func TestReplicaEnv(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadInflightBudget(t *testing.T) {
+	t.Setenv("SITE_ID", "test")
+	t.Setenv("PIPELINE_MODE", "direct-db")
+	t.Setenv("DATABASE_URL", "postgres://localhost/test")
+	t.Setenv("INGEST_MAX_INFLIGHT", "7")
+	t.Setenv("INGEST_INFLIGHT_BYTES", "768MiB")
+	cfg, err := load()
+	if err != nil || cfg.intake.Inflight != 7 || cfg.intake.InflightBytes != 768<<20 {
+		t.Fatalf("inflight config = %+v, error = %v", cfg.intake, err)
+	}
+	t.Setenv("INGEST_INFLIGHT_BYTES", "1MiB")
+	if _, err := load(); err == nil || !strings.Contains(err.Error(), "INGEST_INFLIGHT_BYTES") {
+		t.Fatalf("expected insufficient budget error, got %v", err)
+	}
+}

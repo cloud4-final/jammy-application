@@ -49,7 +49,8 @@ var envNames = []string{
 	"LEASE_TTL_SECONDS", "LEASE_RENEW_SECONDS", "LEASE_FENCE_SECONDS", "DYNAMODB_ENDPOINT", "SQS_QUEUE_URL",
 	"SQS_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT", "ALLOCATION_MODE", "RANKING_ABNORMAL_LOOKBACK",
 	"CONTROL_EVENTS_ENABLED", "CONTROL_EVENTS_STREAM", "CONTROL_EVENTS_MAX_AGE", "CONTROL_EVENTS_MAX_BYTES",
-	"NATS_URL", "LEASE_LIVENESS_SECONDS",
+	"NATS_URL", "LEASE_LIVENESS_SECONDS", "DISPATCH_CYCLE_TIMEOUT_SECONDS",
+	"DISPATCH_DB_STATEMENT_TIMEOUT_SECONDS", "DISPATCH_DB_LOCK_TIMEOUT_SECONDS",
 }
 
 // clearEnv unsets every dispatcher setting for the test.
@@ -431,7 +432,7 @@ type fakeDispatcher struct {
 func (d *fakeDispatcher) ActiveLease(context.Context) lease.State {
 	return lease.State{Active: d.active()}
 }
-func (d *fakeDispatcher) DispatchOne(context.Context, context.Context) (bool, error) {
+func (d *fakeDispatcher) DispatchOne(context.Context, context.Context, context.Context) (bool, error) {
 	return d.dispatch()
 }
 func (d *fakeDispatcher) Expire(context.Context) error { d.expired++; return nil }
@@ -444,7 +445,7 @@ func testLoop(t *testing.T, ld cycleLeader, d cycleDispatcher) (*loop, *sdkmetri
 	t.Helper()
 	reader := sdkmetric.NewManualReader()
 	meter := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test")
-	l, err := newLoop(ld, d, settings{poll: 60 * time.Second, tolerance: "0.05"}, meter)
+	l, err := newLoop(ld, d, settings{cycleTimeout: time.Minute, poll: 60 * time.Second, tolerance: "0.05"}, meter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +613,7 @@ func realLoop(t *testing.T, pool *pgxpool.Pool, gatewayURL string, meter *sdkmet
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := newLoop(ld, d, settings{poll: time.Second, graceSeconds: 120, tolerance: "0.05"}, m)
+	l, err := newLoop(ld, d, settings{cycleTimeout: time.Minute, poll: time.Second, graceSeconds: 120, tolerance: "0.05"}, m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -723,7 +724,7 @@ func TestMetricsNamesLabelsBuckets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, err := newLoop(ld, d, settings{poll: time.Second, graceSeconds: 120, tolerance: "0.05"}, meter)
+	l, err := newLoop(ld, d, settings{cycleTimeout: time.Minute, poll: time.Second, graceSeconds: 120, tolerance: "0.05"}, meter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1018,5 +1019,52 @@ func TestRunWithControlEventsAndUnreachableNATS(t *testing.T) {
 				t.Fatalf("command.result events %d", results)
 			}
 		})
+	}
+}
+
+type deadlineLeader struct {
+	fakeLeader
+	deadlineSeen bool
+}
+
+func (l *deadlineLeader) TryAcquire(ctx context.Context) (int64, bool, error) {
+	_, l.deadlineSeen = ctx.Deadline()
+	if !l.deadlineSeen {
+		return 0, false, errors.New("missing cycle deadline")
+	}
+	<-ctx.Done()
+	return 0, false, ctx.Err()
+}
+
+func TestCycleBoundsDBWork(t *testing.T) {
+	ld := &deadlineLeader{}
+	l, _ := testLoop(t, ld, &fakeDispatcher{})
+	l.cycleTimeout = 10 * time.Millisecond
+	if delay := l.cycle(t.Context(), t.Context()); delay != errorBackoff || !ld.deadlineSeen || ld.releases != 1 {
+		t.Fatalf("retry=%v deadline=%v releases=%d", delay, ld.deadlineSeen, ld.releases)
+	}
+}
+
+func TestDispatcherPoolTimeouts(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("SITE_ID", "test")
+	t.Setenv("PLANT_GATEWAY_URL", "http://plant")
+	t.Setenv("LEASE_MODE", "disabled")
+	t.Setenv("DATABASE_URL", "postgres://localhost/test?application_name=dispatcher")
+	t.Setenv("DISPATCH_CYCLE_TIMEOUT_SECONDS", "70")
+	t.Setenv("DISPATCH_DB_STATEMENT_TIMEOUT_SECONDS", "8")
+	t.Setenv("DISPATCH_DB_LOCK_TIMEOUT_SECONDS", "2")
+	cfg, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := cfg.poolConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := pool.ConnConfig.RuntimeParams
+	if cfg.cycleTimeout != 70*time.Second || params["statement_timeout"] != "8000" ||
+		params["lock_timeout"] != "2000" || params["application_name"] != "dispatcher" {
+		t.Fatalf("cycle timeout=%v, runtime params=%v", cfg.cycleTimeout, params)
 	}
 }

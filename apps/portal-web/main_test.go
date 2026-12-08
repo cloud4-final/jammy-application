@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPortalReadsOnlyAuthenticatedTenant(t *testing.T) {
@@ -80,5 +83,83 @@ func TestPortalRejectsMislabeledDataAndHandlesMissingReport(t *testing.T) {
 				t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestPortalSettings(t *testing.T) {
+	t.Setenv("S3_PREFIX", "/site-b/")
+	for _, name := range []string{"PORTAL_PREFIX", "PORTAL_LISTEN_ADDR"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := load()
+	if err != nil || cfg.statusPrefix != "site-b/portal/" || cfg.addr != ":8080" {
+		t.Fatalf("defaults = %+v, err=%v", cfg, err)
+	}
+	t.Setenv("PORTAL_PREFIX", "/custom/")
+	t.Setenv("PORTAL_LISTEN_ADDR", "127.0.0.1:9000")
+	cfg, err = load()
+	if err != nil || cfg.statusPrefix != "site-b/custom/" || cfg.addr != "127.0.0.1:9000" {
+		t.Fatalf("overrides = %+v, err=%v", cfg, err)
+	}
+}
+
+func TestPortalServerDrainsActiveRequest(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered, release, shuttingDown := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	})}
+	server.RegisterOnShutdown(func() { close(shuttingDown) })
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, server, listener, 2*time.Second) }()
+	result := make(chan int, 1)
+	go func() {
+		client := &http.Client{Timeout: 3 * time.Second}
+		response, err := client.Get("http://" + listener.Addr().String())
+		if err != nil {
+			result <- 0
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		result <- response.StatusCode
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("request never entered")
+	}
+	cancel()
+	select {
+	case <-shuttingDown:
+	case <-time.After(time.Second):
+		t.Error("shutdown never started")
+	}
+	select {
+	case err := <-done:
+		t.Errorf("server returned before request drained: %v", err)
+	default:
+	}
+	close(release)
+	if status := <-result; status != http.StatusNoContent {
+		t.Errorf("request status = %d", status)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not return")
 	}
 }

@@ -138,7 +138,7 @@ func TestDispatchSendsAndRecordsAck(t *testing.T) {
 		return http.StatusOK
 	})
 	d := newDispatcher(t, Options{GatewayURL: server.URL + "/", Leader: ld, CommandTimeout: 10 * time.Second, MaxAge: 120 * time.Second})
-	if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	seen := rec.all()
@@ -155,7 +155,7 @@ func TestDispatchSendsAndRecordsAck(t *testing.T) {
 	if fmt.Sprint(seen[0]) != fmt.Sprint(want) {
 		t.Fatalf("sent %v, want %v", seen[0], want)
 	}
-	if claimed, err := d.DispatchOne(ctx, ctx); claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
 		t.Fatalf("second dispatch %v %v", claimed, err)
 	}
 }
@@ -180,10 +180,10 @@ func TestTerminalStatuses(t *testing.T) {
 				return tc.code
 			})
 			d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: ld, CommandTimeout: 500 * time.Millisecond, MaxAge: 120 * time.Second})
-			if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 				t.Fatalf("dispatch %v %v", claimed, err)
 			}
-			if claimed, err := d.DispatchOne(ctx, ctx); claimed || err != nil {
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
 				t.Fatalf("second dispatch %v %v", claimed, err)
 			}
 			commands, status := statuses(t, pool, id)
@@ -213,11 +213,11 @@ func TestNoDuplicateCommandsOnLeaderSwitch(t *testing.T) {
 	})
 	opts := Options{GatewayURL: server.URL, CommandTimeout: 10 * time.Second, MaxAge: 120 * time.Second}
 	opts.Leader = first
-	if claimed, err := newDispatcher(t, opts).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, opts).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("first dispatch %v %v", claimed, err)
 	}
 	opts.Leader = second
-	if claimed, err := newDispatcher(t, opts).DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := newDispatcher(t, opts).DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("second dispatch %v %v", claimed, err)
 	}
 	seen := rec.all()
@@ -241,7 +241,7 @@ func TestLeaseLostStopsSending(t *testing.T) {
 	})
 	l := lease.New(&leasetest.Table{}, leaseOptions("site-a", newClock(100)))
 	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: ld, Lease: l, CommandTimeout: time.Second})
-	if claimed, err := d.DispatchOne(ctx, ctx); claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	if commands, status := statuses(t, pool, id); len(commands) != 0 || status != "accepted" {
@@ -283,7 +283,7 @@ func TestAllocationIgnoresStaleState(t *testing.T) {
 		return http.StatusOK
 	})
 	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: acquire(t, pool, "a"), CommandTimeout: time.Second, MaxAge: 120 * time.Second})
-	if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	if commands, status := statuses(t, pool, id); len(commands) != 0 || status != "partially_dispatched" {
@@ -300,7 +300,7 @@ func TestAllocationSplitsAcrossRoutingKeys(t *testing.T) {
 	rec := &recorder{}
 	server := gateway(t, func(body sent, _ http.Header) int { rec.add(body); return http.StatusOK })
 	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: acquire(t, pool, "a"), CommandTimeout: time.Second, MaxAge: 120 * time.Second})
-	if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("dispatch %v %v", claimed, err)
 	}
 	// 0.29 kW must become exactly 290 milli-kW, not 289 from float rounding.
@@ -323,7 +323,7 @@ func TestNulRoutingKeyRowDoesNotBlockLoop(t *testing.T) {
 	server := gateway(t, func(body sent, _ http.Header) int { rec.add(body); return http.StatusOK })
 	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: acquire(t, pool, "a"), CommandTimeout: time.Second, MaxAge: 120 * time.Second})
 	for range 3 {
-		if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+		if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 			t.Fatalf("dispatch %v %v", claimed, err)
 		}
 	}
@@ -381,7 +381,7 @@ func TestConcurrentSendStopsOnFence(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := d.DispatchOne(ctx, ctx)
+		_, err := d.DispatchOne(ctx, ctx, ctx)
 		done <- err
 	}()
 	for range sendConcurrency {
@@ -420,7 +420,7 @@ func TestStopFinishesInflightSends(t *testing.T) {
 	stop, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		_, err := d.DispatchOne(ctx, stop)
+		_, err := d.DispatchOne(ctx, stop, ctx)
 		done <- err
 	}()
 	for range sendConcurrency {
@@ -442,7 +442,7 @@ func TestStopFinishesInflightSends(t *testing.T) {
 		t.Fatalf("calls %d acked %d status %s", calls.Load(), acked, status)
 	}
 	// The next leader cycle sends the rest and finalizes.
-	if claimed, err := d.DispatchOne(ctx, ctx); !claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
 		t.Fatalf("resume %v %v", claimed, err)
 	}
 	if _, status := statuses(t, pool, id); status != "dispatched" || calls.Load() != 10 {
@@ -473,7 +473,7 @@ func TestSendClientSpanTraceparent(t *testing.T) {
 	inst := &claimed{id: uuid.NewString(), validUntil: time.Now().Add(5 * time.Minute)}
 	cmd := command{id: uuid.NewString(), assetID: "solar-1", reductionKW: "12.500"}
 	for range 2 {
-		if ok, err := d.send(ctx, inst, cmd, 1, 0); !ok || err != nil {
+		if ok, err := d.send(ctx, ctx, inst, cmd, 1, 0); !ok || err != nil {
 			t.Fatalf("send %v %v", ok, err)
 		}
 	}
@@ -512,5 +512,26 @@ func TestIsoformat(t *testing.T) {
 		if got := isoformat(in); got != want {
 			t.Fatalf("isoformat(%v)=%q want %q", in, got, want)
 		}
+	}
+}
+
+// A cycle deadline that expires while the gateway is answering must not lose the
+// result, because an unrecorded command is sent again.
+func TestResultRecordedAfterCycleDeadline(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(t)
+	id := insertInstruction(t, pool, "25.000", []byte("{}"))
+	ld := acquire(t, pool, "a")
+	server := gateway(t, func(sent, http.Header) int {
+		time.Sleep(1500 * time.Millisecond)
+		return http.StatusOK
+	})
+	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: ld, CommandTimeout: 10 * time.Second, MaxAge: 120 * time.Second})
+	cycle, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, _ = d.DispatchOne(cycle, ctx, ctx)
+	commands, _ := statuses(t, pool, id)
+	if len(commands) != 1 || commands[0].status != "acked" {
+		t.Fatalf("commands %v", commands)
 	}
 }
