@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server"
@@ -36,13 +37,15 @@ const (
 )
 
 type Sink struct {
-	js                jetstream.JetStream
-	connected         func() bool
-	raw               jetstream.StreamConfig
-	rejected          jetstream.StreamConfig
-	failures          metric.Int64Counter
-	encoder           *zstd.Encoder
-	publishRetryTotal time.Duration
+	js                  jetstream.JetStream
+	connected           func() bool
+	raw                 jetstream.StreamConfig
+	rejected            jetstream.StreamConfig
+	failures            metric.Int64Counter
+	interestCheckErrors metric.Int64Counter
+	encoder             *zstd.Encoder
+	publishRetryTotal   time.Duration
+	lastRawReady        atomic.Bool
 }
 
 func New(
@@ -54,9 +57,14 @@ func New(
 	raw.Retention, raw.Discard = retention, discard
 	rejected := streamConfig("quarantine-"+name, "jammy.quarantine."+name, quarantineAge, quarantineBytes, quarantineReplicas)
 	failures, err := meter.Int64Counter("jammy_ingest_quarantine_failures")
+	interestCheckErrors, checkErr := meter.Int64Counter("jammy_ingest_interest_check_errors")
 	// Shared for the process lifetime; EncodeAll is safe for concurrent use.
 	encoder, encoderErr := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(1)))
-	return &Sink{js: js, connected: connected, raw: raw, rejected: rejected, failures: failures, encoder: encoder, publishRetryTotal: publishRetryTotal}, errors.Join(err, encoderErr)
+	return &Sink{
+		js: js, connected: connected, raw: raw, rejected: rejected,
+		failures: failures, interestCheckErrors: interestCheckErrors,
+		encoder: encoder, publishRetryTotal: publishRetryTotal,
+	}, errors.Join(err, checkErr, encoderErr)
 }
 
 func streamConfig(name, subject string, maxAge time.Duration, maxBytes int64, replicas int) jetstream.StreamConfig {
@@ -75,8 +83,12 @@ func (s *Sink) Prepare(ctx context.Context) error {
 		return errors.New("NATS unavailable")
 	}
 	if err := s.ensure(ctx, s.raw); err != nil {
+		if isDefinitiveCheckError(err) {
+			s.lastRawReady.Store(false)
+		}
 		return fmt.Errorf("stream %s: %w", s.raw.Name, err)
 	}
+	s.lastRawReady.Store(true)
 	if err := s.ensure(ctx, s.rejected); err != nil {
 		slog.WarnContext(ctx, "Quarantine stream prepare failed", "stream", s.rejected.Name, "error", err)
 	}
@@ -87,7 +99,7 @@ func (s *Sink) ensure(ctx context.Context, cfg jetstream.StreamConfig) error {
 	stream, err := s.js.Stream(ctx, cfg.Name)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
 		if cfg.Retention == jetstream.InterestPolicy {
-			return errors.New("owner must provision the Interest stream and its archiver and processor durables before ingest can publish")
+			return fmt.Errorf("owner must provision the Interest stream and its archiver and processor durables before ingest can publish: %w", jetstream.ErrStreamNotFound)
 		}
 		_, err = s.js.CreateStream(ctx, cfg)
 		if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
@@ -127,35 +139,127 @@ func (s *Sink) ensure(ctx context.Context, cfg jetstream.StreamConfig) error {
 	return nil
 }
 
-// checkInterestConsumers verifies the durable pull consumers used by the raw
+// Durable names follow the contracts/ENV.md CONSUMER_NAME defaults ("archiver"
+// and "processor"); Site A does not override CONSUMER_NAME.
+var interestDurables = []string{"archiver", "processor"}
+
+var errIncompatibleConsumer = errors.New("incompatible durable pull consumer")
+
+// checkInterestConsumer verifies one durable pull consumer used by the raw
 // pipeline. JetStream can acknowledge publishes even when there is no interest.
+func checkInterestConsumer(ctx context.Context, stream jetstream.Stream, name, subject string) error {
+	consumer, err := stream.Consumer(ctx, name)
+	if err != nil {
+		return fmt.Errorf("interest stream requires %s durable: %w", name, err)
+	}
+	cfg := consumer.CachedInfo().Config
+	captures := cfg.FilterSubject == subject || slices.Contains(cfg.FilterSubjects, subject) ||
+		(cfg.FilterSubject == "" && len(cfg.FilterSubjects) == 0)
+	if cfg.Durable != name || cfg.AckPolicy != jetstream.AckExplicitPolicy || cfg.DeliverSubject != "" || !captures {
+		return fmt.Errorf("interest stream requires %s durable pull consumer with explicit ACK and either no filter or an exact filter for %s: %w", name, subject, errIncompatibleConsumer)
+	}
+	return nil
+}
+
 func checkInterestConsumers(ctx context.Context, stream jetstream.Stream, subject string) error {
-	for _, name := range []string{"archiver", "processor"} {
-		consumer, err := stream.Consumer(ctx, name)
-		if err != nil {
-			return fmt.Errorf("interest stream requires %s durable: %w", name, err)
-		}
-		cfg := consumer.CachedInfo().Config
-		captures := cfg.FilterSubject == subject || slices.Contains(cfg.FilterSubjects, subject) ||
-			(cfg.FilterSubject == "" && len(cfg.FilterSubjects) == 0)
-		if cfg.Durable != name || cfg.AckPolicy != jetstream.AckExplicitPolicy || cfg.DeliverSubject != "" || !captures {
-			return fmt.Errorf("interest stream requires %s durable pull consumer with explicit ACK and either no filter or an exact filter for %s", name, subject)
+	for _, name := range interestDurables {
+		if err := checkInterestConsumer(ctx, stream, name, subject); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+func isDefinitiveCheckError(err error) bool {
+	return errors.Is(err, jetstream.ErrStreamNotFound) ||
+		errors.Is(err, jetstream.ErrConsumerNotFound) ||
+		errors.Is(err, errIncompatibleConsumer)
+}
+
+func checkErrorReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, nats.ErrTimeout):
+		return "timeout"
+	case errors.Is(err, jetstream.ErrNoStreamResponse), errors.Is(err, nats.ErrNoResponders):
+		return "no_responders"
+	case isAuthError(err):
+		return "auth"
+	case errors.Is(err, nats.ErrConnectionClosed),
+		errors.Is(err, nats.ErrConnectionReconnecting),
+		errors.Is(err, nats.ErrDisconnected),
+		errors.Is(err, nats.ErrConnectionDraining):
+		return "disconnected"
+	default:
+		return "error"
+	}
+}
+
+func isAuthError(err error) bool {
+	if errors.Is(err, nats.ErrAuthorization) ||
+		errors.Is(err, nats.ErrPermissionViolation) ||
+		errors.Is(err, nats.ErrAuthExpired) ||
+		errors.Is(err, nats.ErrAuthRevoked) ||
+		errors.Is(err, nats.ErrAccountAuthExpired) {
+		return true
+	}
+	var apiErr *jetstream.APIError
+	return errors.As(err, &apiErr) && (apiErr.Code == 401 || apiErr.Code == 403)
+}
+
+func (s *Sink) recordCheckError(ctx context.Context, target, durable string, err error) {
+	reason := checkErrorReason(err)
+	s.interestCheckErrors.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
+	attrs := []any{"target", target, "stream", s.raw.Name, "reason", reason, "error", err}
+	if durable != "" {
+		attrs = append(attrs, "durable", durable)
+	}
+	slog.WarnContext(ctx, "Readiness check error; keeping last good state", attrs...)
+}
+
 // Check verifies raw-stream reachability and, for Interest, both durables.
+// Readiness fails only on definitive results (disconnected, stream not found,
+// durable not found, or incompatible durable config). Other lookup errors
+// (timeouts, no responders, permission errors) are logged and counted without
+// flipping the last good state.
 func (s *Sink) Check(ctx context.Context) bool {
 	if !s.connected() {
 		return false
 	}
 	stream, err := s.js.Stream(ctx, s.raw.Name)
 	if err != nil {
-		return false
+		if isDefinitiveCheckError(err) {
+			s.lastRawReady.Store(false)
+			return false
+		}
+		s.recordCheckError(ctx, "stream", "", err)
+		return s.lastRawReady.Load()
 	}
-	return stream.CachedInfo().Config.Retention != jetstream.InterestPolicy ||
-		checkInterestConsumers(ctx, stream, s.raw.Subjects[0]) == nil
+	if stream.CachedInfo().Config.Retention != jetstream.InterestPolicy {
+		s.lastRawReady.Store(true)
+		return true
+	}
+	var (
+		transientErr     error
+		transientDurable string
+	)
+	for _, name := range interestDurables {
+		if err := checkInterestConsumer(ctx, stream, name, s.raw.Subjects[0]); err != nil {
+			if isDefinitiveCheckError(err) {
+				s.lastRawReady.Store(false)
+				return false
+			}
+			if transientErr == nil {
+				transientErr = err
+				transientDurable = name
+			}
+		}
+	}
+	if transientErr != nil {
+		s.recordCheckError(ctx, "consumer", transientDurable, transientErr)
+		return s.lastRawReady.Load()
+	}
+	s.lastRawReady.Store(true)
+	return true
 }
 
 func (s *Sink) Store(ctx context.Context, req server.Batch) (bool, error) {

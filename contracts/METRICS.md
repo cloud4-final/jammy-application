@@ -21,6 +21,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Ingest | `jammy_ingest_inflight_requests` | — |
 | Ingest | `jammy_ingest_inflight_limit` | — |
 | Ingest | `jammy_ingest_quarantine_failures_total` | `reason` (gate reason code of rejected events whose quarantine publish failed) |
+| Ingest | `jammy_ingest_interest_check_errors_total` | `reason` (`timeout`, `no_responders`, `auth`, `disconnected`, `error`; non-definitive readiness lookup error) |
 | Processor | `jammy_processor_batches_total` | `result` (`ok`, `duplicate`, `error`, `poison`, `fenced` for processing attempts blocked by the writer fence, `dead_letter` for messages terminated on their last delivery after a failed commit) |
 | Processor | `jammy_processor_commit_duration_seconds` | — |
 | Processor | `jammy_processor_consumer_pending` | — |
