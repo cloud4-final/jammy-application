@@ -445,3 +445,24 @@ tests:
         documentSelector:
           path: metadata.name
           value: postgres-exporter
+
+  - it: sets alloy external site label from values.site
+    template: alloy-logs.yaml
+    set:
+      site: jammy-b
+    asserts:
+      - matchRegex:
+          path: data["config.alloy"]
+          pattern: 'site = "jammy-b"'
+        documentSelector:
+          path: kind
+          value: ConfigMap
+
+  - it: sends directly to obs.metricsURL when configured
+    template: vmagent-a1.yaml
+    set:
+      obs.metricsURL: http://obs.example.invalid:8428/api/v1/write
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: -remoteWrite.url=http://obs.example.invalid:8428/api/v1/write
