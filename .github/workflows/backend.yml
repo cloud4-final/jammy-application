@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       include_legacy:
-        description: Also build the legacy ingest-py, processor-py, archiver-py and evt-relay images
+        description: Also build the legacy evt-relay image
         type: boolean
         default: false
 
@@ -35,7 +35,6 @@ jobs:
       pull-requests: read # List changed files through the pull request API.
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
-      paths: ${{ steps.filter.outputs.changes }}
       # Services whose images this run builds and scans (not every discovered service).
       services: ${{ steps.plan.outputs.build }}
       retag: ${{ steps.plan.outputs.retag }}
@@ -56,11 +55,8 @@ jobs:
               portal-publisher:apps/portal-publisher/Dockerfile \
               portal-web:apps/portal-web/Dockerfile \
               ingest-go:apps/ingest-go/Dockerfile \
-              ingest-py:apps/ingest-py/Dockerfile \
               processor-go:apps/processor-go/Dockerfile \
-              processor-py:apps/processor-py/Dockerfile \
               archiver-go:apps/archiver-go/Dockerfile \
-              archiver-py:apps/archiver-py/Dockerfile \
               evt-relay:apps/evt-relay/Dockerfile \
               migrate:apps/migrate/Dockerfile \
               plantsim:tools/plantsim/Dockerfile; do
@@ -90,8 +86,6 @@ jobs:
               - 'Makefile'
               - 'buf*.yaml'
               - 'go.*'
-              - 'pyproject.toml'
-              - 'uv.lock'
               - '.dockerignore'
               - '.github/tests/**'
               - '.github/workflows/backend.yml'
@@ -101,8 +95,6 @@ jobs:
               - 'Makefile'
               - 'buf*.yaml'
               - 'go.*'
-              - 'pyproject.toml'
-              - 'uv.lock'
               - 'scripts/image-tag.sh'
               - 'scripts/tests/test_image_tag.sh'
               - 'docs/backend/VERSIONS.md'
@@ -114,11 +106,8 @@ jobs:
             portal-publisher: 'apps/portal-publisher/**'
             portal-web: 'apps/portal-web/**'
             ingest-go: 'apps/ingest-go/**'
-            ingest-py: 'apps/ingest-py/**'
             processor-go: 'apps/processor-go/**'
-            processor-py: 'apps/processor-py/**'
             archiver-go: 'apps/archiver-go/**'
-            archiver-py: 'apps/archiver-py/**'
             evt-relay: 'apps/evt-relay/**'
             migrate: 'apps/migrate/**'
             plantsim: 'tools/plantsim/**'
@@ -134,10 +123,10 @@ jobs:
           INCLUDE_LEGACY: ${{ github.event_name == 'workflow_dispatch' && inputs.include_legacy }}
           IMAGE_PREFIX: ghcr.io/${{ github.repository }}
         run: |
-          legacy='["ingest-py","processor-py","archiver-py","evt-relay"]'
+          legacy=evt-relay
           # Same paths as the shared filter above: a change here rebuilds every non-legacy image.
           shared_paths=(
-            libs contracts Makefile 'buf*.yaml' 'go.*' pyproject.toml uv.lock
+            libs contracts Makefile 'buf*.yaml' 'go.*'
             scripts/image-tag.sh scripts/tests/test_image_tag.sh docs/backend/VERSIONS.md
             .dockerignore .github/workflows/backend.yml
           )
@@ -167,8 +156,7 @@ jobs:
           build='[]'
           retag='[]'
           while IFS=$'\t' read -r service dockerfile; do
-            is_legacy=$(jq -r --arg s "$service" 'index($s) != null' <<< "$legacy")
-            if [[ $is_legacy == true ]]; then
+            if [[ $service == "$legacy" ]]; then
               if [[ ${INCLUDE_LEGACY:-false} == true ]]; then
                 action=build
               elif [[ $release == true ]]; then
@@ -191,12 +179,12 @@ jobs:
             if [[ $action == retag ]]; then
               source=$(find_source "$service")
               if [[ -z $source ]]; then
-                if [[ $is_legacy == true ]]; then
+                if [[ $service == "$legacy" ]]; then
                   echo "::error::No earlier image of legacy service $service. Run this workflow on main with include_legacy=true." >&2
                   exit 1
                 fi
                 action=build
-              elif [[ $is_legacy == false ]] &&
+              elif [[ $service != "$legacy" ]] &&
                   ! git diff --quiet "${source#* }" HEAD -- "$(dirname "$dockerfile")" "${shared_paths[@]}"; then
                 action=build
               fi
@@ -257,64 +245,6 @@ jobs:
           if [[ -f scripts/tests/test_image_tag.sh ]]; then
             scripts/tests/test_image_tag.sh
           fi
-
-  py:
-    name: Python / ${{ matrix.package }}
-    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-    needs: changes
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {package: jammy-common, dir: libs/py}
-          - {package: operator-dashboard, dir: apps/operator-dashboard}
-          - {package: ingest-py, dir: apps/ingest-py}
-          - {package: processor-py, dir: apps/processor-py}
-          - {package: archiver-py, dir: apps/archiver-py}
-    env:
-      PACKAGE: ${{ matrix.package }}
-      PACKAGE_DIR: ${{ matrix.dir }}
-      SHOULD_TEST: ${{ github.event_name != 'pull_request' ||
-        contains(fromJSON(needs.changes.outputs.paths), 'shared') ||
-        contains(fromJSON(needs.changes.outputs.paths), matrix.package) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.SHOULD_TEST == 'true'
-        with:
-          persist-credentials: false
-      - name: Check package presence
-        id: check
-        if: env.SHOULD_TEST == 'true'
-        run: |
-          if [[ -f "$PACKAGE_DIR/pyproject.toml" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.check.outputs.run == 'true'
-        with:
-          python-version: '3.14.10'
-      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        if: steps.check.outputs.run == 'true'
-        with:
-          version: '0.12.24'
-      - name: Lint and test
-        if: steps.check.outputs.run == 'true'
-        run: |
-          paths=("$PACKAGE_DIR")
-          lock_flag=--locked
-          for member_dir in libs/py apps/operator-dashboard apps/ingest-py apps/processor-py apps/archiver-py tests/e2e; do
-            if [[ ! -f "$member_dir/pyproject.toml" ]]; then
-              lock_flag=--frozen
-              break
-            fi
-          done
-          uvx --python 3.14.10 ruff@0.16.10 check --target-version py314 "${paths[@]}"
-          uv run "$lock_flag" --python 3.14.10 --package "$PACKAGE" \
-            --with pytest==9.1.1 --with testcontainers==4.14.2 --with httpx==0.28.1 \
-            pytest "${paths[@]}"
 
   go:
     name: Lint and test Go
@@ -397,7 +327,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.services != '[]' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    needs: [changes, contracts, py, go]
+    needs: [changes, contracts, go]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -406,9 +336,6 @@ jobs:
     env:
       SERVICE: ${{ matrix.service }}
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.service }}
-      # Python images run RUN steps in their arm64 stage and need QEMU. Go images
-      # cross-compile on the build platform and copy the binary into distroless.
-      PYTHON_IMAGE: ${{ contains(fromJSON('["ingest-py","processor-py","archiver-py"]'), matrix.service) }}
       RELEASE_BUILD: ${{ needs.changes.outputs.release == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -431,8 +358,6 @@ jobs:
           printf '%s\n' "$tags" > "$RUNNER_TEMP/image-tags.txt"
           printf 'primary=%s\n' "${tags%%$'\n'*}" >> "$GITHUB_OUTPUT"
           printf 'SOURCE_DATE_EPOCH=%s\n' "$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        if: steps.check.outputs.run == 'true' && env.PYTHON_IMAGE == 'true'
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.check.outputs.run == 'true'
       - name: Build both platforms locally
@@ -448,10 +373,6 @@ jobs:
             SOURCE_DATE_EPOCH=${{ env.SOURCE_DATE_EPOCH }}
             IMAGE_VERSION=${{ steps.input.outputs.primary }}
             IMAGE_REVISION=${{ github.sha }}
-          # Exporting the Go build stage (golang base layers) to the GHA cache took
-          # about 5 minutes per Go image; a cold Go build takes under a minute.
-          cache-from: ${{ env.PYTHON_IMAGE == 'true' && format('type=gha,scope={0}', matrix.service) || '' }}
-          cache-to: ${{ env.PYTHON_IMAGE == 'true' && format('type=gha,scope={0},mode=max', matrix.service) || '' }}
           provenance: ${{ env.RELEASE_BUILD == 'true' && 'mode=min' || 'false' }}
           labels: |
             org.opencontainers.image.source=https://github.com/cloud4-final/jammy-application
@@ -515,7 +436,7 @@ jobs:
                 --retry-connrefused --retry-delay 1 "http://$address/healthz"
               exit 0
               ;;
-            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|ingest-py|processor-go|processor-py|archiver-go|archiver-py|evt-relay)
+            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|processor-go|archiver-go|evt-relay)
               ;;
             *) echo "Smoke test missing for $SERVICE" >&2; exit 1 ;;
           esac
@@ -654,7 +575,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.release == 'true' && needs.changes.outputs.retag != '[]' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    needs: [changes, contracts, py, go, images, publish]
+    needs: [changes, contracts, go, images, publish]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

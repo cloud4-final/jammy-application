@@ -3,15 +3,6 @@
 *.out
 coverage/
 bin/
-
-# Python and uv
-.venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.ruff_cache/
-.coverage
 dist/
 build/
 

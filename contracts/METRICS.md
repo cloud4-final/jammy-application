@@ -1,6 +1,6 @@
 # Metrics and logs
 
-Services expose metrics at `/metrics` on the admin port. Site, instance and service identify the emitting service. Go and Python implementations use the same metric names, labels and buckets. Alloy scrapes the admin endpoint and forwards to VictoriaMetrics. Experiment labels `run_id`, `arm` and `profile` are added at scrape time.
+Services expose metrics at `/metrics` on the admin port. Site, instance and service identify the emitting service. Alloy scrapes the admin endpoint and forwards to VictoriaMetrics. Experiment labels `run_id`, `arm` and `profile` are added at scrape time.
 
 ## HTTP duration
 

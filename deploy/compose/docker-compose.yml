@@ -166,7 +166,7 @@ services:
   ingest-a1:
     <<: *app
     profiles: [mvp, split]
-    image: ghcr.io/cloud4-final/jammy-application/ingest-${IMPL:-go}:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
+    image: ghcr.io/cloud4-final/jammy-application/ingest-go:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
     environment:
       <<: *writer-env
       INSTANCE_ID: ingest-a1
@@ -180,7 +180,7 @@ services:
   ingest-a2:
     <<: *app
     profiles: [split]
-    image: ghcr.io/cloud4-final/jammy-application/ingest-${IMPL:-go}:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
+    image: ghcr.io/cloud4-final/jammy-application/ingest-go:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
     environment:
       <<: *writer-env
       PIPELINE_MODE: jetstream
@@ -233,7 +233,7 @@ services:
   processor:
     <<: *app
     profiles: [mvp, split]
-    image: ghcr.io/cloud4-final/jammy-application/processor-${IMPL:-go}:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
+    image: ghcr.io/cloud4-final/jammy-application/processor-go:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
     environment:
       <<: *writer-env
       NATS_STREAMS: raw-a1,raw-a2
@@ -243,7 +243,7 @@ services:
   archiver:
     <<: *app
     profiles: [mvp, split]
-    image: ghcr.io/cloud4-final/jammy-application/archiver-${IMPL:-go}:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
+    image: ghcr.io/cloud4-final/jammy-application/archiver-go:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
     environment:
       <<: [*pipeline-env, *s3-env]
       NATS_STREAMS: raw-a1,raw-a2

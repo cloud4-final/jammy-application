@@ -20,9 +20,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const assetsPath = "src/operator_dashboard/static/"
+const assetsPath = "static/"
 
-//go:embed src/operator_dashboard/static/index.html src/operator_dashboard/static/app.js src/operator_dashboard/static/app.css
+//go:embed static/index.html static/app.js static/app.css
 var assets embed.FS
 
 var assetTime = func() time.Time {

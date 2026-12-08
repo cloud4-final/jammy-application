@@ -37,7 +37,7 @@ const testdata = "../../contracts/testdata"
 const protobuf = "application/x-protobuf"
 
 type config struct {
-	impl, arm, composeFile                                                     string
+	arm, composeFile                                                           string
 	ingest, ingestA2, instruction, plantsim, database, nats                    string
 	bucket, s3Endpoint, region, accessKey, secretKey, ddbEndpoint, sqsEndpoint string
 	table, keyName, keyValue, siteID, hmacID, hmacSecret                       string
@@ -56,7 +56,6 @@ func env(fallback string, names ...string) string {
 func loadConfig(t *testing.T) config {
 	t.Helper()
 	c := config{
-		impl:        strings.ToLower(strings.TrimSpace(env("go", "E2E_IMPL", "IMPL"))),
 		arm:         strings.ToLower(strings.TrimSpace(env("mvp", "E2E_ARM", "ARM"))),
 		composeFile: env("../../deploy/compose/docker-compose.yml", "E2E_COMPOSE_FILE"),
 		ingest:      strings.TrimRight(env("http://127.0.0.1:18081", "E2E_INGEST_A1_URL"), "/"),
@@ -127,7 +126,6 @@ func newStack(t *testing.T, arm string, control bool) *stack {
 		t.Skip("run with make e2e against a local Compose stack")
 	}
 	c := loadConfig(t)
-	check(t, c.impl == "go" || c.impl == "py", "invalid E2E_IMPL=%q", c.impl)
 	check(t, c.arm == "mvp" || c.arm == "split", "invalid E2E_ARM=%q", c.arm)
 	if arm != "" && c.arm != arm {
 		t.Skipf("requires ARM=%s (current ARM=%s)", arm, c.arm)
@@ -161,7 +159,7 @@ func checkStack(c config) error {
 		err = ready.Wait(ctx, ports, 90*time.Second)
 	}
 	if err != nil {
-		return fmt.Errorf("%w (ARM=%s, IMPL=%s); start with make up-%s APPS=1 IMPL=%s", err, c.arm, c.impl, c.arm, c.impl)
+		return fmt.Errorf("%w (ARM=%s); start with make up-%s APPS=1", err, c.arm, c.arm)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

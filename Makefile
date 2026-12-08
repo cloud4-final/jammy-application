@@ -14,18 +14,12 @@ PROTO_OUT ?= .
 PROTO_BASE ?= main
 
 GO_PROTO_DIR := libs/go/pb/jammyv1
-PY_PROTO_DIR := libs/py/jammy_common/pb
-E2E_PROTO_DIR := tests/e2e/pb
 
 .PHONY: proto contracts-check proto-lint proto-breaking proto-check migrations-check openapi-check
-.PHONY: py-test go-test up-mvp up-split down seed e2e
+.PHONY: go-test up-mvp up-split down seed e2e
 
 proto:
 	$(BUF) generate --output "$(PROTO_OUT)"
-	@mv "$(PROTO_OUT)/$(PY_PROTO_DIR)"/jammy/v1/*_pb2.py "$(PROTO_OUT)/$(PY_PROTO_DIR)/"
-	@rmdir "$(PROTO_OUT)/$(PY_PROTO_DIR)"/jammy/v1 "$(PROTO_OUT)/$(PY_PROTO_DIR)"/jammy
-	@mkdir -p "$(PROTO_OUT)/$(E2E_PROTO_DIR)"
-	@cp "$(PROTO_OUT)/$(PY_PROTO_DIR)"/*_pb2.py "$(PROTO_OUT)/$(E2E_PROTO_DIR)/"
 
 contracts-check:
 	$(MAKE) proto-lint
@@ -57,18 +51,11 @@ proto-check:
 	tmp=$$(mktemp -d .proto-check.XXXXXXXX); \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	$(MAKE) proto PROTO_OUT="$$tmp"; \
-	for output in "$(GO_PROTO_DIR):*.pb.go:libs/go" \
-		"$(PY_PROTO_DIR):*_pb2.py:libs/py/jammy_common" \
-		"$(E2E_PROTO_DIR):*_pb2.py:tests/e2e/conftest.py"; do \
-		dir=$${output%%:*}; consumer=$${output##*:}; \
-		pattern=$${output#*:}; pattern=$${pattern%:*}; \
-		[ -d "$$dir" ] || [ -e "$$consumer" ] || continue; \
-		for file in "$$tmp"/"$$dir"/$$pattern; do \
-			diff -u "$${file#"$$tmp"/}" "$$file"; \
-		done; \
-		for file in "$$dir"/$$pattern; do \
-			test -f "$$tmp/$$file" || { echo "Stale generated file: $$file" >&2; exit 1; }; \
-		done; \
+	for file in "$$tmp/$(GO_PROTO_DIR)"/*.pb.go; do \
+		diff -u "$${file#"$$tmp"/}" "$$file"; \
+	done; \
+	for file in "$(GO_PROTO_DIR)"/*.pb.go; do \
+		test -f "$$tmp/$$file" || { echo "Stale generated file: $$file" >&2; exit 1; }; \
 	done
 
 migrations-check:
@@ -166,33 +153,15 @@ seed:
 		'exec psql -X -v ON_ERROR_STOP=1 --single-transaction -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -f -' \
 		< "$(SEED_SQL)"
 
-IMPL ?= go
 ARM ?= mvp
 
 go-test:
 	@pkgs=$$(go list ./...); \
 	if [ -n "$$pkgs" ]; then go test -race ./...; fi
 
-py-test:
-	@set -eu; \
-	for entry in \
-		"jammy-common:libs/py" \
-		"operator-dashboard:apps/operator-dashboard" \
-		"ingest-py:apps/ingest-py" \
-		"processor-py:apps/processor-py" \
-		"archiver-py:apps/archiver-py"; do \
-		pkg=$${entry%%:*}; paths=$${entry#*:}; \
-		[ -f "$$paths/pyproject.toml" ] || continue; \
-		uvx --python 3.14.10 ruff@0.16.10 check --target-version py314 $$paths; \
-		uv run --frozen --python 3.14.10 --package "$$pkg" \
-			--with pytest==9.1.1 --with testcontainers==4.14.2 --with httpx==0.28.1 \
-			pytest $$paths; \
-	done
-
 e2e:
-	@case "$(IMPL)" in go|py) ;; *) echo "invalid IMPL=$(IMPL) (expected go or py)" >&2; exit 2;; esac
 	@case "$(ARM)" in mvp|split) ;; *) echo "invalid ARM=$(ARM) (expected mvp or split)" >&2; exit 2;; esac
-	E2E_RUN=1 E2E_IMPL="$(IMPL)" E2E_ARM="$(ARM)" go test -count=1 -v -timeout=20m ./tests/e2e $(GO_TEST_ARGS)
+	E2E_RUN=1 E2E_ARM="$(ARM)" go test -count=1 -v -timeout=20m ./tests/e2e $(GO_TEST_ARGS)
 
 .PHONY: fixtures
 fixtures:

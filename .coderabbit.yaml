@@ -55,7 +55,7 @@ reviews:
     - path: "contracts/**"
       instructions: |
         환경 변수명, 메트릭명, protobuf 필드, API 경로, DB 스키마, S3 키의 호환성을 깨는 변경을 breaking change로 표시한다.
-        ingest, processor, archiver의 Go와 Python 구현 모두에 대응 변경을 요구한다.
+        계약 변경 시 영향을 받는 Go 서비스에 대응 변경을 요구한다.
 knowledge_base:
   code_guidelines:
     enabled: true
