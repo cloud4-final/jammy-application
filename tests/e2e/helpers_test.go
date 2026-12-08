@@ -249,7 +249,7 @@ func event(t *testing.T, id, routingKey, profile string, ms int64, value float64
 }
 
 var zstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
-	return zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest))
+	return zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderCRC(false))
 })
 
 func compress(t *testing.T, b []byte) []byte {

@@ -218,10 +218,16 @@ func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
 func TestPathsFilterListsEveryDiscoveredService(t *testing.T) {
 	script := step(t, "Discover service Dockerfiles")
 	w := workflow(t)
-	for _, svc := range services {
-		contains(t, script, svc.Name+":"+svc.Dockerfile)
-		pattern := regexp.MustCompile("(?m)^            " + regexp.QuoteMeta(svc.Name) + ": '\\S+/\\*\\*'$")
-		check(t, pattern.MatchString(w), "missing filter for %s", svc.Name)
+	var discovered []string
+	for _, m := range regexp.MustCompile(`(?m)^\s+([\w-]+):\S+/Dockerfile(?: \\|; do)$`).FindAllStringSubmatch(script, -1) {
+		discovered = append(discovered, m[1])
+	}
+	for _, name := range []string{"operator-dashboard", "evt-relay", "plantsim"} {
+		check(t, slices.Contains(discovered, name), "%s not discovered in %v", name, discovered)
+	}
+	for _, name := range discovered {
+		pattern := regexp.MustCompile("(?m)^            " + regexp.QuoteMeta(name) + ": '\\S+/\\*\\*'$")
+		check(t, pattern.MatchString(w), "missing filter for %s", name)
 	}
 }
 
