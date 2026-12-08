@@ -51,9 +51,9 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 이유: 동시 트랜잭션이 커밋되는 순서와 `received_at` 타임스탬프 순서는 어긋날 수 있어 타임스탬프 커서는 행을 영구 누락하며, `pg_snapshot_xmin(pg_current_snapshot())` 상한 없이 커서를 전진시키면 아직 커밋되지 않은 더 작은 `xid` 트랜잭션의 행을 건너뛴다.
   - 검증: `rg -n "xid8|pg_current_xact_id|pg_snapshot_xmin|ingest_xid|last_xid" contracts/db/migrations/ apps/`.
   - 출처: [PostgreSQL 17 Snapshot Functions](https://www.postgresql.org/docs/17/functions-info.html#FUNCTIONS-PG-SNAPSHOT)
-- [ ] **대량 적재에 `COPY` 프로토콜 사용**: 원시 이벤트와 격리 행 적재는 단건 `INSERT` 루프 대신 `pgx.CopyFrom` / `psycopg` `copy()`를 단일 트랜잭션에서 사용한다.
+- [ ] **대량 적재에 `COPY` 프로토콜 사용**: 원시 이벤트와 격리 행 적재는 단건 `INSERT` 루프 대신 `pgx.CopyFrom`를 단일 트랜잭션에서 사용한다.
   - 이유: 배치당 수천 건을 단건 `INSERT`로 왕복하면 네트워크·WAL 플러시 지연으로 인제스트 처리량이 급락한다.
-  - 검증: `rg -n "CopyFrom|copy\(" apps/ingest-go/ apps/ingest-py/`.
+  - 검증: `rg -n "CopyFrom" apps/ingest-go/`.
   - 출처: [PostgreSQL 17 `COPY`](https://www.postgresql.org/docs/17/sql-copy.html)
 - [ ] **트랜잭션 범위 Advisory Lock 사용**: 파티션 생성·단일 리더 조율처럼 세션 경계를 넘지 않아야 하는 잠금은 `pg_advisory_lock` 대신 커밋/롤백 시 자동 해제되는 `pg_advisory_xact_lock`을 쓴다.
   - 이유: 커넥션 풀 환경에서 세션 단위 advisory lock은 반환 후에도 남아 다른 요청을 영구 차단한다.
@@ -76,15 +76,15 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
 
 - [ ] **스트림 보존 상한과 `DiscardNew` 백프레셔**: 모든 스트림에 `FileStorage`, `MaxAge`(`JS_MAX_AGE`), `MaxBytes`(`JS_MAX_BYTES`), `DiscardNew`를 설정해 디스크 상한 초과 시 조용한 유실 대신 게시자에게 거절 오류를 반환한다.
   - 이유: 기본 `DiscardOld`나 무제한 스트림은 장애 중 데이터를 조용히 덮어쓰거나 노드의 디스크를 100% 채워 브로커를 멈춘다.
-  - 검증: `rg -n "DiscardNew|MaxAge|MaxBytes|FileStorage" apps/ingest-go/ apps/ingest-py/ deploy/compose/nats/`.
+  - 검증: `rg -n "DiscardNew|MaxAge|MaxBytes|FileStorage" apps/ingest-go/ deploy/compose/nats/`.
   - 출처: [NATS JetStream Streams](https://docs.nats.io/nats-concepts/jetstream/streams)
 - [ ] **중복 제거 윈도우(`Duplicates`)와 결정적 `MsgID`**: 스트림의 `Duplicates`(2분)와 퍼블리시 시 결정적 `Nats-Msg-Id`(`batch_id` 기반)를 함께 사용해 재시도 중복 저장을 막는다.
   - 이유: `Duplicates`가 설정돼도 퍼블리셔가 매번 새 ID를 만들거나 헤더를 빼면 중복 제거가 전혀 동작하지 않는다.
-  - 검증: `rg -n "Duplicates|WithMsgID|Nats-Msg-Id|msg_id" apps/ingest-go/ apps/ingest-py/`.
+  - 검증: `rg -n "Duplicates|WithMsgID|Nats-Msg-Id|msg_id" apps/ingest-go/`.
   - 출처: [NATS JetStream Model](https://docs.nats.io/using-nats/developer/develop_jetstream/model_deep_dive)
 - [ ] **내구성 Pull Consumer와 배치 Fetch**: 워커는 `Durable` 이름을 지정한 Pull Consumer로 `Fetch(FETCH_BATCH)`를 호출해 처리 속도에 맞춰 메시지를 당겨온다.
   - 이유: 무제한 Push 구독은 느린 소비자(DB/S3 지연)에게 메시지를 폭주시켜 클라이언트 메모리 OOM을 유발한다.
-  - 검증: `rg -n "Durable|CreateOrUpdateConsumer|Fetch\(|pull_subscribe" apps/processor-go/ apps/processor-py/ apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "Durable|CreateOrUpdateConsumer|Fetch\(" apps/processor-go/ apps/archiver-go/`.
   - 출처: [NATS JetStream Consumers](https://docs.nats.io/nats-concepts/jetstream/consumers)
 - [ ] **`MaxAckPending`과 `AckWait`의 파이프라인 정합성**: `MaxAckPending`(`1000`)으로 미확인 인플라이트 수를 묶고, `AckWait`는 최소 `3 * flush_interval + margin`(archiver 기본 90s) 이상으로 잡아 정상 플러시 도중 재전송되지 않게 한다.
   - 이유: `AckWait`가 플러시·S3 업로드 시간보다 짧으면 동일 배치 중복 처리와 재전송 폭풍이 발생한다.
@@ -92,7 +92,7 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 출처: [JetStream Consumer Tuning](https://docs.nats.io/using-nats/developer/develop_jetstream/consumers)
 - [ ] **영속 쓰기 완료 후에만 Ack(`AckSync`) 수행**: 퍼블리셔는 JetStream `Publish` ack(`AckSync`) 후 HTTP 202를 반환하고, 컨슈머는 PostgreSQL 커밋 또는 S3 Parquet + manifest 업로드 검증이 끝난 뒤에만 `msg.Ack()`를 호출한다.
   - 이유: 버퍼에 넣자마자 먼저 Ack하면 프로세스 크래시 시 해당 배치가 영구 유실된다.
-  - 검증: `rg -n "\.Ack\(|\.AckSync\(" apps/processor-go/ apps/processor-py/ apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "\.Ack\(|\.AckSync\(" apps/processor-go/ apps/archiver-go/`.
   - 출처: [JetStream Consumers Dev](https://docs.nats.io/using-nats/developer/develop_jetstream/consumers)
 - [ ] **`Nak` vs `Term`과 `MaxDeliver` 독성 메시지 차단**: 일시 오류(DB/S3 타임아웃)는 `Nak`(또는 백오프 `NakWithDelay`)로 재시도하고, 영구 역직렬화/스키마 불량 독성 메시지는 `Term` 또는 `MaxDeliver` + 알림으로 격리한다.
   - 이유: 파싱 불가 메시지를 무한 `Nak`하면 소비자 슬롯(`MaxAckPending`)이 독성 메시지로 가득 차 파이프라인이 멈춘다.
@@ -100,30 +100,30 @@ JAMMY 백엔드 코드·인프라·CI 리뷰 시 프로덕션 장애(리소스 �
   - 출처: [JetStream Consumers Dev](https://docs.nats.io/using-nats/developer/develop_jetstream/consumers)
 - [ ] **이중 압축 회피와 `max_payload` 일치**: 페이로드가 이미 zstd로 압축된 경우 스트림 압축(`NoCompression`)을 끄고, 브로커 `max_payload`(`64MB`)가 인제스트 상한(`INGEST_MAX_DECOMPRESSED_BYTES`) 이상인지 확인한다.
   - 이유: 이미 압축된 데이터 재압축은 CPU만 낭비하고, 브로커 `max_payload`보다 큰 메시지는 퍼블리시 단계에서 거절된다.
-  - 검증: `rg -n "max_payload|Compression|NoCompression" deploy/compose/nats/ apps/ingest-go/ apps/ingest-py/`.
+  - 검증: `rg -n "max_payload|Compression|NoCompression" deploy/compose/nats/ apps/ingest-go/`.
   - 출처: [NATS Resource Management](https://docs.nats.io/running-a-nats-service/configuration/resource_management)
 
 ## 4. S3 + Parquet (`s3 v1.113.4`, `SeaweedFS 4.54`)
 
 - [ ] **충돌 없는 결정적 객체 키와 Manifest 쌍**: 객체 키를 `<profile>/<YYYY>/<MM>/<DD>/<HH>/<stream>-<first_seq>-<last_seq>.parquet`처럼 소스·시퀀스 범위로 결정하고, 동반 `.manifest.json`으로 봉인(seal) 완결성을 추적한다.
   - 이유: 랜덤 UUID 키는 재시도 시 동일 데이터 중복 업로드를 만들고, 시퀀스 기반 키는 멱등 재실행을 가능하게 한다.
-  - 검증: `rg -n "manifest\.json|seal\.Prefix|\.parquet" apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "manifest\.json|seal\.Prefix|\.parquet" apps/archiver-go/`.
   - 출처: [Amazon S3 Prefixes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-prefixes.html)
 - [ ] **중복 키·동시 export 차단으로 아카이브 덮어쓰기 방지**: Go `PutJSON`의 기존 매니페스트 일치 검사(`ErrManifestConflict`), PostgreSQL `archive_exports` advisory lock으로 기존 Parquet/Manifest 덮어쓰기를 막는다(`portal-publisher`의 `latest.json`은 의도된 최신 상태 갱신).
   - 이유: 아카이버 재시작이나 이중 실행 시 동일 키를 덮어쓰면 이미 참조 중인 SHA-256·행 수 정합성이 깨진다.
-  - 검증: `rg -n "ErrManifestConflict|has_object|archive_exports" apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "ErrManifestConflict|archive_exports" apps/archiver-go/`.
   - 출처: [S3 Conditional Writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
 - [ ] **멀티파트 파트 수 제한과 실패 시 `AbortMultipartUpload`**: 파일 크기에 따라 파트 크기를 `max(64MiB, ceil(size/10000))`로 계산해 10,000 파트 한도를 넘기지 않고, 오류 시 반드시 `AbortMultipartUpload`를 실행한다.
   - 이유: 중단되지 않은 미완료 멀티파트 업로드는 버킷에 숨은 스토리지 비용과 고아 파트를 계속 누적시킨다.
-  - 검증: `rg -n "CreateMultipartUpload|AbortMultipartUpload|CompleteMultipartUpload" apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "CreateMultipartUpload|AbortMultipartUpload|CompleteMultipartUpload" apps/archiver-go/`.
   - 출처: [S3 Multipart Upload](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)
-- [ ] **로컬 스테이징 SHA-256 계산 및 업로드 전 파켓 검증**: `io.MultiWriter`로 스테이징 파일과 SHA-256 해시를 동시에 계산하고, 업로드 직전 `parquet.OpenFile` / `pq.ParquetFile`로 footer·컬럼 스키마를 열어 손상 여부를 확인한다.
+- [ ] **로컬 스테이징 SHA-256 계산 및 업로드 전 파켓 검증**: `io.MultiWriter`로 스테이징 파일과 SHA-256 해시를 동시에 계산하고, 업로드 직전 `parquet.OpenFile`로 footer·컬럼 스키마를 열어 손상 여부를 확인한다.
   - 이유: 디스크 오류나 버퍼 절단으로 손상된 Parquet를 S3에 올린 뒤 NATS를 Ack하면 복구가 불가능하다.
-  - 검증: `rg -n "MultiWriter|OpenFile|ParquetFile|sha256" apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "MultiWriter|OpenFile|sha256" apps/archiver-go/`.
   - 출처: [S3 Object Integrity](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity.html)
 - [ ] **Parquet 먼저, Manifest 나중 커밋과 고아 파일 탐지**: `.parquet` 객체 업로드가 성공한 뒤에만 `.manifest.json`을 쓰고, `seal` 작업에서 `.manifest.json` 없는 고아 `.parquet`를 탐지한다.
   - 이유: Manifest가 먼저 쓰이면 아직 존재하지 않거나 불완전한 Parquet를 다운스트림 리더가 정상 봉인된 데이터로 오인한다.
-  - 검증: `rg -n "ManifestKey|manifest_key|manifest\.json" apps/archiver-go/ apps/archiver-py/`.
+  - 검증: `rg -n "ManifestKey|manifest\.json" apps/archiver-go/`.
   - 출처: [Parquet Format Configurations](https://parquet.apache.org/docs/file-format/configurations/)
 - [ ] **S3 엔드포인트 및 Path-Style 설정 일관성**: `S3_ENDPOINT`, `S3_REGION`, `S3_FORCE_PATH_STYLE`를 `s3x`에서 공통 설정으로 읽어 AWS S3와 SeaweedFS를 코드 변경 없이 전환한다.
   - 이유: 가상 호스팅 스타일 기본값은 사내/로컬 S3 호환 서버에서 DNS 해석 실패를 일으킨다.
