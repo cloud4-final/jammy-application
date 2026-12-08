@@ -53,6 +53,14 @@ Each R3 stream is stored on every NATS server. With two ingest instances, keep `
 
 Go pipeline services set `GOMEMLIMIT` from `goMemLimit` (ingest `1800MiB` with a `2Gi` limit, processor and archiver `900MiB` with a `1Gi` limit). Keep it below the container memory limit when resizing.
 
+### Site A raw Interest retention
+
+Site A expects `raw-a1` and `raw-a2` to use Interest retention with discard-old, 6 GiB and 6 hours per stream. The chart passes these settings to ingest-go and the stream owner applies them in JetStream. Ingest reports mismatches on existing streams and requires the owner to provision a missing Interest stream.
+
+Before switching retention or recreating either stream, pause publishing and verify both `archiver` and `processor` durable pull consumers on that stream. For a new stream, the owner must provision it, then provision both durables before allowing ingest to publish. Use `nats stream info <stream> --json` to verify the stream configuration and `nats consumer info <stream> <durable> --json` for each durable. Use explicit ACK and the matching raw subject (`jammy.raw.raw-a1` or `jammy.raw.raw-a2`). When switching an existing stream, verify the durable ACK positions and pending backlog before and after the switch, and keep a verified recovery point.
+
+With Interest, JetStream can acknowledge a publish even when no durable matches the subject and the message is immediately discarded. A matching message is eligible for removal after all interested consumers acknowledge it. The 6 GiB discard-old and 6-hour limits can also remove unacknowledged records. Keep both durables across consumer restarts. Ingest checks both at startup and during readiness checks, so its NATS credentials must be allowed to query consumer info. The checks are periodic. Pause producer traffic before deleting or recreating any stream or durable.
+
 ## Per-stream archiver instances
 
 By default (`archiver.instances: []`), the chart runs a single `archiver` Deployment subscribed to all `ingest.instances` streams. In `jetstream` mode, set `archiver.instances` (each entry with `name`, `stream`, and optional `nodeSelector` merged over `archiver.nodeSelector`) to run one `archiver-<name>` Deployment (`strategy: Recreate`), Service, and PDB per stream. Every `ingest.instances` stream must be covered exactly once.

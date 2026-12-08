@@ -45,8 +45,13 @@ type Sink struct {
 	publishRetryTotal time.Duration
 }
 
-func New(js jetstream.JetStream, connected func() bool, name string, maxAge time.Duration, maxBytes int64, quarantineAge time.Duration, quarantineBytes int64, replicas, quarantineReplicas int, publishRetryTotal time.Duration, meter metric.Meter) (*Sink, error) {
+func New(
+	js jetstream.JetStream, connected func() bool, name string, maxAge time.Duration, maxBytes int64,
+	quarantineAge time.Duration, quarantineBytes int64, replicas, quarantineReplicas int,
+	retention jetstream.RetentionPolicy, discard jetstream.DiscardPolicy, publishRetryTotal time.Duration, meter metric.Meter,
+) (*Sink, error) {
 	raw := streamConfig(name, "jammy.raw."+name, maxAge, maxBytes, replicas)
+	raw.Retention, raw.Discard = retention, discard
 	rejected := streamConfig("quarantine-"+name, "jammy.quarantine."+name, quarantineAge, quarantineBytes, quarantineReplicas)
 	failures, err := meter.Int64Counter("jammy_ingest_quarantine_failures")
 	// Shared for the process lifetime; EncodeAll is safe for concurrent use.
@@ -57,14 +62,14 @@ func New(js jetstream.JetStream, connected func() bool, name string, maxAge time
 func streamConfig(name, subject string, maxAge time.Duration, maxBytes int64, replicas int) jetstream.StreamConfig {
 	return jetstream.StreamConfig{
 		Name: name, Subjects: []string{subject}, MaxAge: maxAge, MaxBytes: maxBytes,
-		Discard: jetstream.DiscardNew, Storage: jetstream.FileStorage,
+		Retention: jetstream.LimitsPolicy, Discard: jetstream.DiscardNew, Storage: jetstream.FileStorage,
 		Compression: jetstream.NoCompression, Replicas: replicas, Duplicates: 2 * time.Minute,
 	}
 }
 
-// Prepare creates missing streams and never modifies existing ones. Only the
-// raw stream is required. A quarantine stream failure is logged; rejected events
-// then count in jammy_ingest_quarantine_failures instead of failing batches.
+// Prepare creates missing Limits streams and never modifies existing streams.
+// Interest streams require owner provisioning. Quarantine failures are logged
+// and counted in jammy_ingest_quarantine_failures without failing batches.
 func (s *Sink) Prepare(ctx context.Context) error {
 	if !s.connected() {
 		return errors.New("NATS unavailable")
@@ -81,11 +86,14 @@ func (s *Sink) Prepare(ctx context.Context) error {
 func (s *Sink) ensure(ctx context.Context, cfg jetstream.StreamConfig) error {
 	stream, err := s.js.Stream(ctx, cfg.Name)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
-		_, err = s.js.CreateStream(ctx, cfg)
-		if errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
-			return nil
+		if cfg.Retention == jetstream.InterestPolicy {
+			return errors.New("owner must provision the Interest stream and its archiver and processor durables before ingest can publish")
 		}
-		return err
+		_, err = s.js.CreateStream(ctx, cfg)
+		if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+			return err
+		}
+		stream, err = s.js.Stream(ctx, cfg.Name)
 	}
 	if err != nil {
 		return err
@@ -108,21 +116,46 @@ func (s *Sink) ensure(ctx context.Context, cfg jetstream.StreamConfig) error {
 	differs("max_bytes", actual.MaxBytes, cfg.MaxBytes)
 	differs("max_age", actual.MaxAge, cfg.MaxAge)
 	differs("discard", actual.Discard, cfg.Discard)
+	differs("retention", actual.Retention, cfg.Retention)
 	if len(fields) > 0 {
-		slog.Warn("Stream config differs from desired; not modified", "stream", cfg.Name,
+		slog.WarnContext(ctx, "Stream config differs from desired; not modified", "stream", cfg.Name,
 			"field", strings.Join(fields, ","), "actual", strings.Join(have, ","), "desired", strings.Join(want, ","))
+	}
+	if cfg.Name == s.raw.Name && actual.Retention == jetstream.InterestPolicy {
+		return checkInterestConsumers(ctx, stream, s.raw.Subjects[0])
 	}
 	return nil
 }
 
-// Check reports whether the ingest's own raw stream is reachable. The quarantine
-// stream is not checked: its failures are counted and logged per batch.
+// checkInterestConsumers verifies the durable pull consumers used by the raw
+// pipeline. JetStream can acknowledge publishes even when there is no interest.
+func checkInterestConsumers(ctx context.Context, stream jetstream.Stream, subject string) error {
+	for _, name := range []string{"archiver", "processor"} {
+		consumer, err := stream.Consumer(ctx, name)
+		if err != nil {
+			return fmt.Errorf("interest stream requires %s durable: %w", name, err)
+		}
+		cfg := consumer.CachedInfo().Config
+		captures := cfg.FilterSubject == subject || slices.Contains(cfg.FilterSubjects, subject) ||
+			(cfg.FilterSubject == "" && len(cfg.FilterSubjects) == 0)
+		if cfg.Durable != name || cfg.AckPolicy != jetstream.AckExplicitPolicy || cfg.DeliverSubject != "" || !captures {
+			return fmt.Errorf("interest stream requires %s durable pull consumer with explicit ACK and either no filter or an exact filter for %s", name, subject)
+		}
+	}
+	return nil
+}
+
+// Check verifies raw-stream reachability and, for Interest, both durables.
 func (s *Sink) Check(ctx context.Context) bool {
 	if !s.connected() {
 		return false
 	}
-	_, err := s.js.Stream(ctx, s.raw.Name)
-	return err == nil
+	stream, err := s.js.Stream(ctx, s.raw.Name)
+	if err != nil {
+		return false
+	}
+	return stream.CachedInfo().Config.Retention != jetstream.InterestPolicy ||
+		checkInterestConsumers(ctx, stream, s.raw.Subjects[0]) == nil
 }
 
 func (s *Sink) Store(ctx context.Context, req server.Batch) (bool, error) {

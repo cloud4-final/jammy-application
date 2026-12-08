@@ -137,7 +137,7 @@ tolerations:
   {{- fail (printf "%s.env.SHUTDOWN_TIMEOUT_SECONDS must be an integer from 0 to 29" $svc) -}}
 {{- end -}}
 {{- if eq $svc "ingest" }}
-  {{- range $key := list "JS_REPLICAS" "QUARANTINE_REPLICAS" "QUARANTINE_MAX_AGE" "QUARANTINE_MAX_BYTES" }}
+  {{- range $key := list "JS_REPLICAS" "JS_RETENTION" "JS_DISCARD" "QUARANTINE_REPLICAS" "QUARANTINE_MAX_AGE" "QUARANTINE_MAX_BYTES" }}
     {{- if hasKey $env $key }}
       {{- fail (printf "set %s through ingest.jetstream, not ingest.env" $key) }}
     {{- end }}
@@ -164,6 +164,15 @@ tolerations:
     {{- $_ := set $env "INGEST_STREAM" (required "each ingest instance needs a stream in jetstream mode" .stream) }}
     {{- $js := $app.jetstream }}
     {{- $_ := set $env "JS_REPLICAS" $js.replicas }}
+    {{- if and (or $js.retention $js.discard) (ne $app.impl "go") }}
+      {{- fail "ingest.jetstream retention and discard require ingest.impl=go" }}
+    {{- end }}
+    {{- with $js.retention }}
+      {{- $_ := set $env "JS_RETENTION" . }}
+    {{- end }}
+    {{- with $js.discard }}
+      {{- $_ := set $env "JS_DISCARD" . }}
+    {{- end }}
     {{- with $js.maxAge }}
       {{- if not (hasKey $env "JS_MAX_AGE") }}
         {{- $_ := set $env "JS_MAX_AGE" . }}

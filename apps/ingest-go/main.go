@@ -32,6 +32,8 @@ type settings struct {
 	stream            string
 	maxAge            time.Duration
 	maxBytes          int64
+	retention         jetstream.RetentionPolicy
+	discard           jetstream.DiscardPolicy
 	quarantineAge     time.Duration
 	quarantineBytes   int64
 	replicas          int
@@ -105,6 +107,30 @@ func load() (settings, error) {
 		return settings{}, err
 	}
 	if common.PipelineMode == "jetstream" {
+		retention, err := config.Lookup("JS_RETENTION", "limits")
+		if err != nil {
+			return settings{}, err
+		}
+		switch retention {
+		case "limits":
+			cfg.retention = jetstream.LimitsPolicy
+		case "interest":
+			cfg.retention = jetstream.InterestPolicy
+		default:
+			return settings{}, errors.New("invalid JS_RETENTION: expected limits or interest")
+		}
+		discard, err := config.Lookup("JS_DISCARD", "new")
+		if err != nil {
+			return settings{}, err
+		}
+		switch discard {
+		case "new":
+			cfg.discard = jetstream.DiscardNew
+		case "old":
+			cfg.discard = jetstream.DiscardOld
+		default:
+			return settings{}, errors.New("invalid JS_DISCARD: expected new or old")
+		}
 		natsURL, err := config.Lookup("NATS_URL", "")
 		if err != nil {
 			return settings{}, err
@@ -165,7 +191,8 @@ func (cfg settings) backend(ctx context.Context, meter metric.Meter) (server.Bac
 		return nil, nil, err
 	}
 	sink, err := sinkjs.New(js, nc.IsConnected, cfg.stream, cfg.maxAge, cfg.maxBytes,
-		cfg.quarantineAge, cfg.quarantineBytes, cfg.replicas, cfg.quarantineReps, cfg.publishRetryTotal, meter)
+		cfg.quarantineAge, cfg.quarantineBytes, cfg.replicas, cfg.quarantineReps,
+		cfg.retention, cfg.discard, cfg.publishRetryTotal, meter)
 	if err != nil {
 		nc.Close()
 		return nil, nil, err

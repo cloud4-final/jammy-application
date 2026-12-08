@@ -2,7 +2,7 @@ suite: site-a jetstream values
 templates:
   - deployment-ingest.yaml
 tests:
-  - it: site-a values set JS_REPLICAS 3
+  - it: site-a sets the raw Interest policy and limits on both ingest instances
     values:
       - ../../site-values/site-a.yaml
     set:
@@ -37,11 +37,27 @@ tests:
         documentIndex: 1
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: JS_MAX_BYTES, value: 5GiB}
+          content: {name: JS_MAX_BYTES, value: 6GiB}
         documentIndex: 0
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: JS_MAX_BYTES, value: 5GiB}
+          content: {name: JS_MAX_BYTES, value: 6GiB}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_RETENTION, value: interest}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_RETENTION, value: interest}
+        documentIndex: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_DISCARD, value: old}
+        documentIndex: 0
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: JS_DISCARD, value: old}
         documentIndex: 1
       - contains:
           path: spec.template.spec.containers[0].env

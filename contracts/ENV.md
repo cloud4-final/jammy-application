@@ -128,6 +128,8 @@ instruction-api does not connect to NATS.
 | `GATE_MAX_FUTURE` | `5m` | No | Latest acceptable event time. |
 | `JS_MAX_AGE` | `45m` | No | Raw stream retention age. |
 | `JS_MAX_BYTES` | `60GiB` | No | Raw stream storage limit. |
+| `JS_RETENTION` | `limits` | No | Ingest-go in JetStream mode. Expected raw retention, `limits` or `interest`. The stream owner provisions Interest streams and both durables before ingest publishes. |
+| `JS_DISCARD` | `new` | No | Ingest-go in JetStream mode. Expected raw discard policy, `new` or `old`. |
 | `JS_REPLICAS` | `1` | No | Raw stream replica count, 1 to 5. Read by ingest-go; ingest-py always creates 1-replica streams. |
 | `QUARANTINE_MAX_AGE` | `168h` | No | Quarantine stream retention age. |
 | `QUARANTINE_MAX_BYTES` | `1GiB` | No | Quarantine stream storage limit. |
@@ -135,7 +137,7 @@ instruction-api does not connect to NATS.
 | `PUBLISH_RETRY_TOTAL` | `3s` | No | Ingest-go, `jetstream` mode. Total time to retry one raw-stream publish while the stream has no responder or a 1-second attempt times out (JetStream leader change). Whole number with `s`, `m` or `h`. When it runs out, ingest answers 503 with `Retry-After: 2`. |
 | `WEB_CONCURRENCY` | CPU count | No | Uvicorn worker count for ingest-py. In direct-db mode, Python ingest splits the per-pod `DB_POOL_MAX` across workers and refuses to start when `WEB_CONCURRENCY > DB_POOL_MAX`. |
 
-JetStream uses file storage, discard-new, no stream compression, and a 2-minute duplicate window. Direct-db ingest claims `processed_batches('ingest', batch_id)` in the same transaction as its raw and quarantine writes. A conflict skips both writes. The same event ID in different batches is outside batch deduplication. Each owner deletes only its own claim rows older than one day every 10 minutes.
+JetStream uses file storage, no stream compression, and a 2-minute duplicate window. Quarantine uses Limits retention and discard-new. Ingest-go reports policy drift on existing streams and leaves configuration changes to the stream owner. Direct-db ingest claims `processed_batches('ingest', batch_id)` in the same transaction as its raw and quarantine writes. A conflict skips both writes. The same event ID in different batches is outside batch deduplication. Each owner deletes only its own claim rows older than one day every 10 minutes.
 
 ## processor
 
