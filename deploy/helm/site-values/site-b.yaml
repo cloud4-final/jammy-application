@@ -52,7 +52,7 @@ dispatcher:
     PLANT_GATEWAY_URL: http://192.168.30.30:8080
 
 plantsim:
-  enabled: true
+  enabled: false
   replicas: 1
   priorityClassName: jammy-data
   nodeSelector:

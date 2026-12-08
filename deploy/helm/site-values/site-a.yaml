@@ -10,7 +10,7 @@ global:
   pipelineMode: jetstream
   existingSecret: jammy-platform-secrets
   imagePullSecrets: []
-  monitoringNamespace: jammy-exp-obs
+  monitoringNamespace: monitoring
   controlEvents:
     enabled: true
     replicas: 3
@@ -127,7 +127,7 @@ portal-publisher:
     DB_POOL_MAX: "1"
 
 plantsim:
-  enabled: true
+  enabled: false
   replicas: 2
   spread: true
   nodeSelector:
