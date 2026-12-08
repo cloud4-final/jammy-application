@@ -119,3 +119,26 @@ data:
             target_label: target
           - target_label: site
             replacement: {{ .Values.site | quote }}
+      {{- if .Values.dataVmExporter.targets }}
+      - job_name: node_datavm
+        scrape_interval: 15s
+        static_configs:
+          {{- range .Values.dataVmExporter.targets }}
+          - targets: [{{ .address | quote }}]
+            labels:
+              site: {{ $.Values.site | quote }}
+              node: {{ .name | quote }}
+              target: {{ .name | quote }}
+          {{- end }}
+      {{- end }}
+      {{- if .Values.garageExporter.targets }}
+      - job_name: garage
+        scrape_interval: 15s
+        static_configs:
+          {{- range .Values.garageExporter.targets }}
+          - targets: [{{ .address | quote }}]
+            labels:
+              site: {{ $.Values.site | quote }}
+              target: {{ .name | quote }}
+          {{- end }}
+      {{- end }}

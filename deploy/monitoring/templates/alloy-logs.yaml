@@ -45,6 +45,38 @@ data:
 
       forward_to = [loki.write.victorialogs.receiver]
     }
+    {{- if .Values.alloyLogs.journald.enabled }}
+
+    loki.relabel "journal" {
+      forward_to = []
+
+      rule {
+        source_labels = ["__journal__systemd_unit"]
+        target_label  = "unit"
+      }
+
+      rule {
+        target_label = "job"
+        replacement  = "systemd-journal"
+      }
+    }
+
+    loki.source.journal "k3s" {
+      path          = "/var/log/journal"
+      max_age       = "12h"
+      matches       = "_SYSTEMD_UNIT=k3s.service"
+      relabel_rules = loki.relabel.journal.rules
+      forward_to    = [loki.write.victorialogs.receiver]
+    }
+
+    loki.source.journal "k3s_agent" {
+      path          = "/var/log/journal"
+      max_age       = "12h"
+      matches       = "_SYSTEMD_UNIT=k3s-agent.service"
+      relabel_rules = loki.relabel.journal.rules
+      forward_to    = [loki.write.victorialogs.receiver]
+    }
+    {{- end }}
 
     loki.write "victorialogs" {
       endpoint {

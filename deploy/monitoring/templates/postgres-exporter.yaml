@@ -49,6 +49,10 @@ spec:
         - name: postgres-exporter
           image: {{ .Values.postgresExporter.image | quote }}
           imagePullPolicy: IfNotPresent
+          {{- if .Values.postgresExporter.customQueries.enabled }}
+          args:
+            - --extend.query-path=/etc/postgres-exporter/queries.yaml
+          {{- end }}
           env:
             - name: DATA_SOURCE_NAME
               valueFrom:
@@ -59,6 +63,12 @@ spec:
             - name: http
               containerPort: 9187
               protocol: TCP
+          {{- if .Values.postgresExporter.customQueries.enabled }}
+          volumeMounts:
+            - name: custom-queries
+              mountPath: /etc/postgres-exporter
+              readOnly: true
+          {{- end }}
           resources:
             requests:
               cpu: 20m
@@ -84,3 +94,9 @@ spec:
               cpu: 20m
               memory: 64Mi
         {{- end }}
+      {{- if .Values.postgresExporter.customQueries.enabled }}
+      volumes:
+        - name: custom-queries
+          configMap:
+            name: postgres-exporter-queries
+      {{- end }}
