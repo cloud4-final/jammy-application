@@ -1,12 +1,12 @@
 # 애플리케이션 운영 상태
 
-기준 시각 2026-12-07 KST, 12-05~07 시험·작업 결과가 가장 최신이다. 옛 측정(11-26/27)과 다르면 이 문서를 따른다.
+기준 시각 2026-12-08 KST, 12-05~08 시험·정리·작업 결과가 가장 최신이다. 옛 측정(11-26/27)과 다르면 이 문서를 따른다.
 
 ## 1. 요약
 
 - 운영 HA/DR은 부분 자동화 상태다. k3s 노드 장애 감지와 스케줄링 가능한 Pod 재생성, Site A NATS R3 리더 선출, VM 자동 시작은 자동이다.
 - 운영 DB 승격과 Site A↔B 전환은 수동이다. Site B는 전환에 필요한 서비스와 자격 증명이 부족하다.
-- DB 자동 승격과 사이트 간 전환은 격리 시험에서 확인했다. 운영 앱에는 Task 3·4·6·7 개선 코드가 아직 배포되지 않았다.
+- DB 자동 승격과 사이트 간 전환은 격리 시험에서 확인했다. 운영 `archiver-a1`/`archiver-a2`에는 Task 4 S3 재시도 수정 digest가 반영됐고, 나머지 운영 앱에는 Task 3·6·7 개선 코드가 아직 배포되지 않았다.
 
 ## 2. 구성
 
@@ -15,7 +15,7 @@
 | 인프라 | 하이퍼바이저 3대, k3s 서버 `cp-main`, `cp-a1`, `cp-a2`, 앱 노드 `app-main`, `app-a1`, `app-a2` | 앱 노드 `app-b1`, `app-b2`, k3s 서버 `cp-b2` |
 | NATS JetStream | `js-a1`, `js-a2`, `js-main`. R3 | `js-b1` 1대. R1 |
 | PostgreSQL | `db-main` primary. `db-a1`, `db-a2` 중 1대의 확인을 기다리는 quorum sync `ANY 1` | `db-b1`, `db-b2`. `db-b2`는 Site A primary의 async replica |
-| 운영 앱 | ingest, dispatcher, processor, archiver, instruction-api, operator-dashboard, plantsim, portal-publisher, portal-web | instruction-api, operator-dashboard, plantsim만 실행 |
+| 운영 앱 | ingest, dispatcher, processor, archiver, instruction-api, operator-dashboard, portal-publisher, portal-web (`plantsim` 제거) | instruction-api, operator-dashboard만 실행 (`plantsim` 제거) |
 
 ## 3. 되는 것
 
@@ -41,24 +41,25 @@
 | NATS 리더 부하 | D23에서 `js-a2`가 타깃당 20 MB/s 리더 부하를 감당하지 못했다. 해당 리더들을 `js-a2`에서 옮긴 배치에서 타깃당 10 MB/s까지 확인했다. 메모리 증설과 다른 리더 배치는 미시험이다. |
 | NATS hard kill | Task 10의 로컬 R3 Compose에서 raw-a1 리더를 SIGKILL했을 때 `ingest-a1`의 HTTP 202 응답 공백은 6.358~7.523초로 목표인 5초 미만을 넘었다. 재시험은 타깃당 10 MB/s였다. Raft 선출·heartbeat, `PUBLISH_RETRY_TOTAL` 변경, 정상 종료, 다른 부하와 Kubernetes는 미시험이다. |
 | NATS meta leader | 운영 NATS에 system account가 없어 meta leader를 수동 이동할 수 없다. |
-| 사이트 간 쓰기와 전환 | 운영 `LEASE_MODE=disabled` 상태여서 사이트 간 쓰기 가드가 없다. `wg-aws`는 복구되지 않았고, 운영 Site B에서 `promote-b.sh`를 실행한 이력은 없다. |
+| 사이트 간 쓰기와 전환 | 운영 `LEASE_MODE=disabled` 상태여서 사이트 간 쓰기 가드가 없다. `wg-aws`는 복구되지 않았고, 운영 Site B 수동 승격 이력은 없다(`ops/dr` 자동화 스크립트는 2026-12-08 정리로 삭제됨). |
 | Site B 전환 준비 | Site B에 ingest, dispatcher, processor, archiver, portal 배포와 S3 Secret, AWS 자격 증명, PriorityClass 적용이 없다. `js-b2`는 미설치 상태라 JetStream은 `js-b1` 단독 R1이다. |
 | 스트림 보존 | `raw-a1`, `raw-a2`의 `discard: old`는 Task 13까지 사용하는 시험 설정이다. |
 | 복구 사본 | VM 디스크 스냅샷을 찾지 못했다. 백업의 외부 사이트 사본은 확인되지 않았다. |
 
 ## 5. 서버와 main이 다른 곳
 
-운영 값은 2026-12-07 읽기 전용 점검 결과를 기준으로 한다. 비교 기준은 `main`의 `253c1a9`다.
+운영 값은 2026-12-08 읽기 전용 점검 결과를 기준으로 한다. 비교 기준은 `main`의 `aef6f27` 이후다.
 
 | 항목 | 운영 | `main` |
 | --- | --- | --- |
-| 이미지 | 앱 `0.1.0-2c9501c`(PR #38). `portal-web`은 `0.1.0-253c1a9`의 GHCR digest 사용 | `2c9501c` 이후 259커밋. Task 3·4·6·7 코드는 `main`과 GHCR에 있고 운영 미배포 |
-| Dispatcher `PLANT_GATEWAY_URL` | `jammy-platform` Helm rev 12 값은 plantsim. 실행 환경 변수는 `jammy-load`로 수동 설정 | Site A values는 `jammy-load` |
-| Plantsim | replica 1 | replica 2 |
-| Portal publisher | replica 1, `DB_POOL_MAX=2` | replica 2, `DB_POOL_MAX=1` |
-| Ingest Helm 값 | JetStream replica, quarantine, `NATS_DONT_RANDOMIZE` 값이 릴리스에 없음 | Site A values에 JetStream 및 quarantine R3, `NATS_DONT_RANDOMIZE=true` |
-| Dashboard / portal | Dashboard NodePort `30081`과 `portalWeb` 수동 적용. Helm 릴리스에는 반영되지 않음 | Chart에서 설정 가능. 별도 Site A portal values 파일이 있음 |
+| 이미지 | 대부분 `0.1.0-2c9501c`(PR #38). `archiver-a1`/`a2`는 S3 재시도 수정 digest(`@sha256:99e43faf...`) 반영, `portal-web`은 `0.1.0-253c1a9`의 GHCR digest 사용 | `2c9501c` 이후 Task 3·4·6·7 코드 포함. `global.image.tag`로 일괄 배포 |
+| Dispatcher `PLANT_GATEWAY_URL` | `jammy-platform` Helm rev 12 값은 plantsim. 실행 환경 변수는 `jammy-load`로 수동 설정 | `site-a.yaml`/`site-b.yaml`에서 내부 IP 제거, `--set-string dispatcher.env.PLANT_GATEWAY_URL=...`로 주입 |
+| Plantsim | Site A·B 모두 live k8s에서 제거(Helm rev 12/rev 1에는 잔존) | `site-a.yaml`, `site-b.yaml`에서 `plantsim.enabled: false` (D33) |
+| Portal publisher | replica 1, `DB_POOL_MAX=2` | replica 2, `DB_POOL_MAX=1`, leader election RBAC |
+| Ingest Helm 값 | `JS_REPLICAS=3` 수동 설정, `JS_MAX_BYTES=5GiB`, `JS_MAX_AGE=6h` (live NATS는 `Interest`/`6GiB`/`DiscardOld`/`6h`/`R3`) | `site-a.yaml`에 `Interest`/`6GiB`/`DiscardOld`/`6h`/`R3`, quarantine R3, `NATS_DONT_RANDOMIZE=true` 반영 |
+| Dashboard / portal | Dashboard NodePort `30081`과 `portalWeb` 수동 적용. Helm 릴리스에는 반영되지 않음 | `site-a.yaml`에 NodePort `30081`, `site-a-portal.yaml`에 `portalWeb` 설정 |
 | Node selector | 기존 control 배치에 `role: control` 사용 | Site A values의 해당 앱 배치에 `jammy.io/role: app` 사용. 일부 워크로드는 `role: ingest` 사용 |
+| 모니터링 | `monitoring` namespace 직접 수집 전환(`jammy-exp-obs` 제거) | `site-a.yaml`, `site-b.yaml` 모두 `monitoringNamespace: monitoring` |
 
 수동 설정과 리소스를 Helm 관리로 편입하기 전에 `helm upgrade`를 하면 운영 설정이 되돌아갈 수 있다. Task 12 롤아웃은 이 편입부터 진행한다. [Site A values](../../deploy/helm/site-values/site-a.yaml) · [Site A portal values](../../deploy/helm/site-values/site-a-portal.yaml)
 
@@ -69,10 +70,9 @@
 3. **Task 13** — 최종 장애 훈련을 진행하고 `raw-a1`, `raw-a2`의 `discard: old`를 원복한다.
 4. **Site B 선행 작업** — 미배포 앱, S3 Secret, AWS 자격 증명, PriorityClass와 JetStream 구성을 준비한다.
 5. **`wg-aws`와 lease** — `wg-aws`를 복구하고 사이트 간 쓰기 가드를 적용한다.
-6. **장애 감지 자동화** — 자동 감지에서 사이트 전환으로 이어지는 운영 절차는 별도 설계 범위다.
+6. **장애 감지 자동화** — 자동 감지에서 사이트 전환으로 이어지는 운영 절차는 별도 설계 범위다(`ops/dr` 스크립트는 2026-12-08 정리로 삭제됨).
 7. **백업** — 외부 사이트 사본을 확보하고 복원 여부를 검증한다.
-8. **Plantsim** — D33 결정에 따라 운영 site values(`site-a.yaml`, `site-b.yaml`)에서 `plantsim.enabled: false`로 비활성화했다.
-9. **Namespace 정리** — `jammy-exp`와 이전 관측 namespace는 제거했다. 현재 운영 관측은 `monitoring`을 사용한다. `vpp-rx-test`는 별도 소유자 범위다.
+8. **2026-12-08 정리 반영** — `plantsim` 제거(A·B live 삭제 및 `site-a.yaml`/`site-b.yaml` `plantsim.enabled: false`), `archiver` S3 재시도 수정 digest 반영, 실험 DB(`jammy_exp`, role `jammy_exp`/`jammy_exp_mon`) 및 HMAC `site-lab` 삭제, 모니터링 직접 수집 전환(`monitoring` namespace, `jammy-exp-obs` 제거)을 완료했다. `vpp-rx-test`는 별도 소유자 범위다.
 
 ## 7. 어디서 확인하나
 
@@ -84,5 +84,5 @@ nats stream ls
 ```
 
 - Task별 시험 기록은 [`ops/evidence/2026-12-05/`](../../ops/evidence/2026-12-05)의 `task-NN/`에서, Task 14 시험 자산 SQL 검증 기록은 [`ops/evidence/2026-12-06/task-14/`](../../ops/evidence/2026-12-06/task-14)에서 확인한다. Task 14의 운영 흐름과 최신 서버 상태는 전달된 운영 점검 결과를 반영했다.
-- 현재 Kubernetes 운영 범위는 기본 Helm 배포와 사이트별 운영 values다. 기존 거점 전환·복귀 절차와 시험 스크립트는 기준 커밋 `ecf17a3`에서 열람할 수 있다. 현행 k3s 설정 적용과 원복은 [`ops/k3s/README.md`](../../ops/k3s/README.md)를 본다. DB의 `ops/db/patroni/README.md`와 Task 8 근거는 PR #59 브랜치에 있다.
+- 현재 Kubernetes 운영 범위는 기본 Helm 배포와 사이트별 운영 values다. 삭제된 `ops/dr` 전환·복귀 절차와 시험 스크립트는 기준 커밋 `ecf17a3`에서 열람할 수 있다. 현행 k3s 설정 적용과 원복은 [`ops/k3s/README.md`](../../ops/k3s/README.md), Patroni 시험 절차는 [`ops/db/patroni/README.md`](../../ops/db/patroni/README.md)를 본다.
 - 작업 이력은 PR #40~#59를 본다. [PR #40](https://github.com/cloud4-final/jammy-application/pull/40) · [HA/DR 통합 #56](https://github.com/cloud4-final/jammy-application/pull/56) · [Task 14 운영 설정 #57](https://github.com/cloud4-final/jammy-application/pull/57) · [portal-web 이미지 #58](https://github.com/cloud4-final/jammy-application/pull/58) · [Patroni #59](https://github.com/cloud4-final/jammy-application/pull/59)

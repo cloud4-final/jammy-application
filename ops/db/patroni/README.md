@@ -23,7 +23,7 @@ bootstrap:
       primary_slot_name: db_b2
       create_replica_methods: [basebackup]
 ```
-B 전용 DCS가 필요하고 Task 11 `promote-b.sh`(수동 승격)와 함께 쓰려면 B 승격 절차를 `patronictl edit-config`(standby_cluster 제거)로 바꿔야 한다. 오늘은 db_b2를 일반 streaming standby로 두고 A 쪽 permanent slot + 다중 호스트 conninfo로 같은 효과를 낸다.
+B 전용 DCS가 필요하고 B 수동 승격과 함께 쓰려면 B 승격 절차를 `patronictl edit-config`(standby_cluster 제거)로 바꿔야 한다(기존 `ops/dr/promote-b.sh`는 2026-12-08 정리로 삭제됨). 오늘은 db_b2를 일반 streaming standby로 두고 A 쪽 permanent slot + 다중 호스트 conninfo로 같은 효과를 낸다.
 
 ## 확인 명령
 - `ssh db-main "sudo -u postgres /opt/jammy-hadr-PORT/venv/bin/patronictl -c /etc/jammy-hadr-PORT/patroni.yml list"`
