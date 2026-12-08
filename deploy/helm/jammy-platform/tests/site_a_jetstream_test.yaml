@@ -8,6 +8,7 @@ tests:
     set:
       global.image.tag: 0.1.0-1234567
       global.s3.endpoint: https://s3.test.invalid
+      dispatcher.env.PLANT_GATEWAY_URL: http://gateway.test.invalid:8080
     asserts:
       - hasDocuments:
           count: 2

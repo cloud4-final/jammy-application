@@ -4,6 +4,8 @@
 # Supply on the command line, never in git:
 #   --set-string global.image.tag=<version-sha7>
 #   --set-string global.s3.endpoint=<live value of global.s3.endpoint>
+#   --set-string dispatcher.env.PLANT_GATEWAY_URL=<live value of PLANT_GATEWAY_URL>
+#   --set-string portalWeb.image=<portal-web image@digest or tag>  # when using site-a-portal.yaml
 global:
   siteId: jammy-a
   environment: production
@@ -58,7 +60,7 @@ dispatcher:
     ALLOCATION_MODE: ranking
     DB_POOL_MAX: "4"
     LEASE_MODE: disabled
-    PLANT_GATEWAY_URL: http://192.168.10.30:8080
+    PLANT_GATEWAY_URL: ""
 
 ingest:
   impl: go

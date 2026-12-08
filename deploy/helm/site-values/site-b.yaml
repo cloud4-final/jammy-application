@@ -3,6 +3,7 @@
 # Secrets stay in Kubernetes: global.existingSecret jammy-platform-secrets.
 # Supply on the command line, never in git:
 #   --set-string global.image.tag=<version-sha7>
+#   --set-string dispatcher.env.PLANT_GATEWAY_URL=<live value of PLANT_GATEWAY_URL>
 global:
   siteId: jammy-b
   pipelineMode: jetstream
@@ -49,7 +50,7 @@ dispatcher:
     LEASE_HOLDER: B
     LEASE_MODE: dynamodb
     LEASE_TABLE: jammy-lease
-    PLANT_GATEWAY_URL: http://192.168.30.30:8080
+    PLANT_GATEWAY_URL: ""
 
 plantsim:
   enabled: false
