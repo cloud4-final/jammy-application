@@ -8,6 +8,7 @@ values:
 set:
   global.image.tag: 0.1.0-1234567
   global.s3.endpoint: https://s3.test.invalid
+  dispatcher.env.PLANT_GATEWAY_URL: http://gateway.test.invalid:8080
 tests:
   - it: omits plantsim workloads and keeps dispatcher PLANT_GATEWAY_URL
     asserts:
@@ -25,7 +26,7 @@ tests:
         template: pdb.yaml
       - contains:
           path: spec.template.spec.containers[0].env
-          content: {name: PLANT_GATEWAY_URL, value: "http://192.168.10.30:8080"}
+          content: {name: PLANT_GATEWAY_URL, value: "http://gateway.test.invalid:8080"}
         template: deployment-app.yaml
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
