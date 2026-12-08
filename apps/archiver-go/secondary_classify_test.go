@@ -26,6 +26,8 @@ func TestSecondaryErrorOutcome(t *testing.T) {
 		{400, "EntityTooLarge", "failed", true},
 		{404, "NoSuchKey", "failed", true},
 		{400, "ExpiredToken", "failed", false},
+		{400, "InvalidToken", "failed", false},
+		{400, "AuthorizationHeaderMalformed", "failed", false},
 		{401, "Unauthorized", "failed", false},
 		{403, "AccessDenied", "failed", false},
 		{403, "InvalidAccessKeyId", "failed", false},

@@ -365,6 +365,14 @@ func replicaFailure(err error) (string, bool) {
 	if credentialRefreshFailed(err) {
 		return "failed", false
 	}
+	var api smithy.APIError
+	if httpStatus(err) == http.StatusBadRequest && errors.As(err, &api) {
+		// A bad session token or a wrong region is fixed in the configuration.
+		switch api.ErrorCode() {
+		case "InvalidToken", "AuthorizationHeaderMalformed":
+			return "failed", false
+		}
+	}
 	switch sourcejs.RetryReason(err) {
 	case "auth", "bucket":
 		return "failed", false

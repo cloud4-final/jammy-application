@@ -36,7 +36,7 @@ in-memory cache, or reads the object from the primary and checks its SHA-256.
 Uploads use `If-None-Match: *`; an existing equal object counts as `skipped`.
 A failed copy is NAKed with the archive backoff and retried without limit. Network
 errors, timeouts, HTTP 408, 409, 429, 5xx and 400 `RequestTimeout` count as
-`retry`. HTTP 401, 403, 400 `ExpiredToken`, 404 `NoSuchBucket` and failed STS
+`retry`. HTTP 401, 403, 400 `ExpiredToken`, `InvalidToken` and `AuthorizationHeaderMalformed` (wrong region), 404 `NoSuchBucket` and failed STS
 credential refreshes count as `failed`, so that they alert, and are also retried.
 Fix the credentials or the bucket and the backlog drains. Only an error that no
 retry can fix terminates the entry (`failed`): a size or checksum mismatch, an
