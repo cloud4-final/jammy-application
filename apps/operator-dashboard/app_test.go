@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
 )
@@ -199,6 +200,42 @@ func TestAdminEndpointsSeparateFromPublic(t *testing.T) {
 	stop()
 	if err := <-finished; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStalledBodyIsRejectedAndClosed(t *testing.T) {
+	public, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	finished := make(chan error, 1)
+	probe := adminProbe(0, func(context.Context) bool { return true })
+	go func() { finished <- serve(ctx, public, newApp(nil, testSettings(), nil), probe, time.Second) }()
+	defer func() {
+		stop()
+		if err := <-finished; err != nil {
+			t.Error(err)
+		}
+	}()
+	conn, err := net.Dial("tcp", public.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "POST /api/instructions HTTP/1.1\r\nHost: dashboard\r\nContent-Length: 100\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	// ReadAll returns without error only if the server closes the connection.
+	response, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("connection stayed open: %v", err)
+	}
+	if !strings.HasPrefix(string(response), "HTTP/1.1 401 ") {
+		t.Fatalf("unexpected response: %q", response)
 	}
 }
 
