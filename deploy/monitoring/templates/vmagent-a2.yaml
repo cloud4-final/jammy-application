@@ -1,3 +1,4 @@
+{{- $obs := .Values.obs | default dict -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -56,7 +57,16 @@ spec:
             - -envflag.prefix=VM_
             - -promscrape.config=/etc/vmagent/scrape.yml
             - -remoteWrite.url=http://vm:8428/api/v1/write
+            {{- if $obs.metricsURL }}
             {{- if .Values.relays.enabled }}
+            {{- fail "obs.metricsURL and relays.enabled cannot both be set" }}
+            {{- end }}
+            - {{ printf "-remoteWrite.url=%s" $obs.metricsURL | quote }}
+            {{- if .Values.relays.legacyLabels }}
+            - -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-local.yml
+            - -remoteWrite.urlRelabelConfig=/etc/vmagent/legacy-relay.yml
+            {{- end }}
+            {{- else if .Values.relays.enabled }}
             - -remoteWrite.url=http://{{ required "relays.main is required when relays.enabled" .Values.relays.main }}:8429/api/v1/write
             - -remoteWrite.url=http://{{ required "relays.a2 is required when relays.enabled" .Values.relays.a2 }}:8429/api/v1/write
             {{- if .Values.relays.legacyLabels }}

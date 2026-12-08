@@ -1,3 +1,4 @@
+{{- $obs := .Values.obs | default dict -}}
 {{- if and .Values.relays.legacyLabels (ne .Values.site "jammy-a") }}
 {{- fail "relays.legacyLabels is supported only for Site A overlap" }}
 {{- end }}
@@ -10,7 +11,7 @@ metadata:
     app.kubernetes.io/name: vmagent
     app.kubernetes.io/instance: {{ .Release.Name }}
 data:
-  {{- if and .Values.relays.enabled .Values.relays.legacyLabels }}
+  {{- if and (or .Values.relays.enabled $obs.metricsURL) .Values.relays.legacyLabels }}
   legacy-local.yml: "[]"
   legacy-relay.yml: |
     - action: labeldrop

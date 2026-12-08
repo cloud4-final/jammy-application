@@ -54,7 +54,7 @@ data:
         enabled = true
       }
       external_labels = {
-        site = "jammy-a",
+        site = {{ .Values.site | quote }},
         node = sys.env("NODE_NAME"),
       }
     }
@@ -80,6 +80,8 @@ spec:
       maxUnavailable: 1
   template:
     metadata:
+      annotations:
+        checksum/alloy-output: {{ list .Values.site .Values.alloyLogs.endpoint | toJson | sha256sum | quote }}
       labels:
         app: alloy-logs
         app.kubernetes.io/name: alloy-logs

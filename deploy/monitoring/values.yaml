@@ -52,3 +52,6 @@ relays:
 
 federate:
   nodePort: 0
+
+obs:
+  metricsURL: ""
