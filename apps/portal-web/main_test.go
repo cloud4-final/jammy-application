@@ -111,7 +111,7 @@ func TestPortalServerDrainsActiveRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	entered, release, shuttingDown := make(chan struct{}), make(chan struct{}), make(chan struct{})
