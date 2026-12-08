@@ -7,8 +7,6 @@ values:
   - site-values.yaml
 release:
   name: jammy-platform
-set:
-  plantsim.enabled: true
 tests:
   - it: portal_publisher_runs_two_leased_replicas
     template: deployment-app.yaml
@@ -35,6 +33,8 @@ tests:
             valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
   - it: plantsim_gets_pod_ip_and_state_configmap
     template: deployment-app.yaml
+    set:
+      plantsim.enabled: true
     documentSelector:
       path: metadata.labels["app.kubernetes.io/component"]
       value: plantsim
@@ -60,6 +60,7 @@ tests:
   - it: plantsim_role_limits_lease_and_state_names
     template: rbac.yaml
     set:
+      plantsim.enabled: true
       portal-publisher.enabled: false
     asserts:
       - hasDocuments: {count: 3}
@@ -88,3 +89,33 @@ tests:
       plantsim.enabled: false
     asserts:
       - hasDocuments: {count: 0}
+  - it: site_a_omits_plantsim_rbac
+    template: rbac.yaml
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+    asserts:
+      - hasDocuments: {count: 3}
+      - notEqual:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: portal-publisher
+        documentIndex: 0
+  - it: site_a_includes_plantsim_rbac_when_enabled
+    template: rbac.yaml
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+      plantsim.enabled: true
+    asserts:
+      - hasDocuments: {count: 6}
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
+        documentIndex: 3
