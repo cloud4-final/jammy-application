@@ -146,17 +146,3 @@ tests:
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: portal-publisher
-      - equal:
-          path: spec.template.spec.topologySpreadConstraints
-          value:
-            - maxSkew: 1
-              topologyKey: kubernetes.io/hostname
-              whenUnsatisfiable: ScheduleAnyway
-              labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: jammy-platform
-                  app.kubernetes.io/instance: RELEASE-NAME
-                  app.kubernetes.io/component: plantsim
-        documentSelector:
-          path: metadata.labels["app.kubernetes.io/component"]
-          value: plantsim

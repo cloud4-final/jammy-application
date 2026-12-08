@@ -69,10 +69,10 @@
 3. **Task 13** — 최종 장애 훈련을 진행하고 `raw-a1`, `raw-a2`의 `discard: old`를 원복한다.
 4. **Site B 선행 작업** — 미배포 앱, S3 Secret, AWS 자격 증명, PriorityClass와 JetStream 구성을 준비한다.
 5. **`wg-aws`와 lease** — `wg-aws`를 복구하고 사이트 간 쓰기 가드를 적용한다.
-6. **장애 감지 자동화** — 자동 감지에서 `promote-b.sh`로 이어지는 운영 절차를 검증한다.
+6. **장애 감지 자동화** — 자동 감지에서 사이트 전환으로 이어지는 운영 절차는 별도 설계 범위다.
 7. **백업** — 외부 사이트 사본을 확보하고 복원 여부를 검증한다.
-8. **Plantsim** — 퇴역 여부는 미결정이다. D32 결정 대기 중이다.
-9. **Namespace 정리** — `jammy-exp`의 natsbox와 Secret을 검토한다. `vpp-rx-test`는 소유자 확인이 필요하다. `jammy-exp-obs`는 운영 관측 스택이므로 유지한다.
+8. **Plantsim** — D33 결정에 따라 운영 site values(`site-a.yaml`, `site-b.yaml`)에서 `plantsim.enabled: false`로 비활성화했다.
+9. **Namespace 정리** — `jammy-exp`와 이전 관측 namespace는 제거했다. 현재 운영 관측은 `monitoring`을 사용한다. `vpp-rx-test`는 별도 소유자 범위다.
 
 ## 7. 어디서 확인하나
 
@@ -84,5 +84,5 @@ nats stream ls
 ```
 
 - Task별 시험 기록은 [`ops/evidence/2026-12-05/`](../../ops/evidence/2026-12-05)의 `task-NN/`에서, Task 14 시험 자산 SQL 검증 기록은 [`ops/evidence/2026-12-06/task-14/`](../../ops/evidence/2026-12-06/task-14)에서 확인한다. Task 14의 운영 흐름과 최신 서버 상태는 전달된 운영 점검 결과를 반영했다.
-- 사이트 전환 및 복귀는 [`ops/dr/RUNBOOK.md`](../../ops/dr/RUNBOOK.md), k3s 설정 적용과 원복은 [`ops/k3s/README.md`](../../ops/k3s/README.md)를 본다. DB의 `ops/db/patroni/README.md`와 Task 8 근거는 PR #59 브랜치에 있다.
+- 현재 Kubernetes 운영 범위는 기본 Helm 배포와 사이트별 운영 values다. 기존 거점 전환·복귀 절차와 시험 스크립트는 기준 커밋 `ecf17a3`에서 열람할 수 있다. 현행 k3s 설정 적용과 원복은 [`ops/k3s/README.md`](../../ops/k3s/README.md)를 본다. DB의 `ops/db/patroni/README.md`와 Task 8 근거는 PR #59 브랜치에 있다.
 - 작업 이력은 PR #40~#59를 본다. [PR #40](https://github.com/cloud4-final/jammy-application/pull/40) · [HA/DR 통합 #56](https://github.com/cloud4-final/jammy-application/pull/56) · [Task 14 운영 설정 #57](https://github.com/cloud4-final/jammy-application/pull/57) · [portal-web 이미지 #58](https://github.com/cloud4-final/jammy-application/pull/58) · [Patroni #59](https://github.com/cloud4-final/jammy-application/pull/59)

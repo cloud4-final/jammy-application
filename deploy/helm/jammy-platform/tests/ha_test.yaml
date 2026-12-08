@@ -15,7 +15,7 @@ tests:
       global.s3.endpoint: https://s3.test.invalid
     asserts:
       - hasDocuments:
-          count: 10
+          count: 9
       - isKind:
           of: PodDisruptionBudget
       - equal:
@@ -131,12 +131,6 @@ tests:
           value: {jammy.io/role: app}
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
-          value: plantsim
-      - equal:
-          path: spec.template.spec.nodeSelector
-          value: {jammy.io/role: app}
-        documentSelector:
-          path: metadata.labels["app.kubernetes.io/component"]
           value: portal-publisher
       - equal:
           path: spec.replicas
@@ -195,7 +189,7 @@ tests:
       global.image.tag: 0.1.0-1234567
     asserts:
       - hasDocuments:
-          count: 4
+          count: 3
       - equal:
           path: spec.replicas
           value: 0
