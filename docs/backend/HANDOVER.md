@@ -15,7 +15,7 @@
 | archiver | `archiver-go`, `archiver-py` | 9090 | Arm-1, Arm-2 |
 | portal-publisher | `portal-publisher` | 9090 | Arm-1, Arm-2 |
 | migrate | `migrate` | — | Arm-1, Arm-2 |
-| plantsim | `plantsim` | 8080, 9090 | Arm-1, Arm-2에서 선택 |
+| plantsim | `plantsim` | 8080, 9090 | Arm-1, Arm-2에서 선택. GHCR package는 2026-12-08 삭제됐으므로 [`tools/plantsim`](../../tools/plantsim)에서 빌드한다. |
 
 `version`은 빌드 커밋에서 도달 가능한 버전 태그에서 `v`를 뗀 값이며, 태그가 없다면 `0.1.0`이다. `sha7`은 해당 빌드 커밋 SHA의 앞 7자리다. 버전 태그가 가리키는 커밋은 버전만 붙인 이미지도 발행한다. 설치 전 main 빌드에서 활성화할 이미지가 모두 같은 `<version>-<sha7>`로 발행됐는지 확인하고 그 태그를 고정한다. 노드 아키텍처에 따라 `linux/amd64` 또는 `linux/arm64` 이미지가 선택된다. ingest, processor, archiver는 각각 `impl`에서 `go` 또는 `py`를 고른다. [이미지 워크플로](../../.github/workflows/backend.yml) · [태그 생성 스크립트](../../scripts/image-tag.sh)
 
@@ -28,7 +28,7 @@ k3d cluster create "$cluster" --servers 1 --agents 3 --image rancher/k3s:v1.37.2
 image_registry=ghcr.io/cloud4-final/jammy-application
 image_tag=0.1.0-9e59316  # 로컬에 준비한 공통 태그로 변경
 for image in instruction-api dispatcher ingest-go ingest-py processor-go processor-py \
-  archiver-go archiver-py portal-publisher migrate plantsim; do
+  archiver-go archiver-py portal-publisher migrate; do
   k3d image import --cluster "$cluster" "$image_registry/$image:$image_tag" || break
 done
 ```
@@ -37,11 +37,11 @@ done
 
 ## 2. 사전 준비
 
-- **PostgreSQL**. 두 arm 모두 쓰기 가능한 primary를 준비한다. split은 동기 standby를 구성하고 복제가 정상인지 확인한다. 차트는 앱과 migrate Job에 같은 `DATABASE_URL`을 주입한다. primary의 writer endpoint를 `postgres://USER:PASSWORD@WRITER_HOST:5432/DBNAME` 형식으로 지정한다. TLS를 사용하지 않는 로컬 PostgreSQL에는 `?sslmode=disable`을 붙인다. Job의 역할은 최초 설치 시 대상 DB에서 `CREATE` 권한이 있어야 하며, migration이 만든 `jammy` 스키마와 테이블의 소유자로 후속 DDL과 파티션 생성을 수행할 수 있어야 한다. 설치 테스트에서는 대상 DB 소유자 역할을 사용했다. [DB 계약](../design/specs/2026-11-23-backend-platform-design.md#56-db-스키마-contractsdbmigrations-schema-jammy) · [migrate Job](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/job-migrate.yaml)
-- **NATS JetStream**. split에서 Pod가 연결할 JetStream 서버와 파일 저장 공간을 준비한다. ingest에는 stream 생성·조회·publish, processor와 archiver에는 durable consumer 생성·조회·pull·ACK에 필요한 권한을 부여한다. raw와 quarantine stream은 ingest가 만든다. [JetStream 계약](../design/specs/2026-11-23-backend-platform-design.md#41-arm-2-pipeline_modejetstream)
+- **PostgreSQL**. 두 arm 모두 쓰기 가능한 primary를 준비한다. split은 동기 standby를 구성하고 복제가 정상인지 확인한다. 차트는 앱과 migrate Job에 같은 `DATABASE_URL`을 주입한다. primary의 writer endpoint를 `postgres://USER:PASSWORD@WRITER_HOST:5432/DBNAME` 형식으로 지정한다. TLS를 사용하지 않는 로컬 PostgreSQL에는 `?sslmode=disable`을 붙인다. Job의 역할은 최초 설치 시 대상 DB에서 `CREATE` 권한이 있어야 하며, migration이 만든 `jammy` 스키마와 테이블의 소유자로 후속 DDL과 파티션 생성을 수행할 수 있어야 한다. 설치 테스트에서는 대상 DB 소유자 역할을 사용했다. [DB migration](../../contracts/db/migrations) · [migrate Job](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/job-migrate.yaml)
+- **NATS JetStream**. split에서 Pod가 연결할 JetStream 서버와 파일 저장 공간을 준비한다. ingest에는 stream 생성·조회·publish, processor와 archiver에는 durable consumer 생성·조회·pull·ACK에 필요한 권한을 부여한다. raw와 quarantine stream은 ingest가 만든다. [JetStream 환경 변수 계약](../../contracts/ENV.md#ingest)
 - **제어 이벤트** (선택). `global.controlEvents.enabled: true`로 켜며 arm과 관계없이 `global.nats.url`이 필요하다. dispatcher에 `jammy.control.>` publish와 stream 생성·조회·갱신 권한을 부여한다. JetStream 파일 저장 공간은 raw·quarantine 합계에 control stream 상한(기본 1GiB)을 더해 잡는다. migration 0005는 이 기능을 끈 상태에서도 새 instruction-api와 dispatcher 이미지를 실행하기 전에 적용해야 한다. 두 서비스의 SQL이 `jammy.control_events`를 참조한다. Helm의 `pre-upgrade` migrate hook은 이를 처리하지만, `migrate.enabled: false`이거나 이미지만 직접 교체할 때는 먼저 적용한다. 활성화 후 `jammy_dispatcher_control_events_backlog`가 0 근처로 돌아오는지 확인한다. [제어 이벤트 계약](../../contracts/CONTROL_EVENTS.md)
 - **S3**. 두 arm 모두 Helm 설치 전에 archiver와 portal-publisher가 접근할 bucket을 만든다. SeaweedFS나 MinIO에 path-style로 접속할 때는 `global.s3.forcePathStyle: true`를 지정한다. SDK 자격 증명으로 bucket 확인 및 객체 업로드가 가능해야 하며, archiver는 이관 결과 검증을 위해 객체도 읽을 수 있어야 한다. [배치 인계 계약](../../contracts/BATCH_HANDOFF.md)
-- **DynamoDB와 SQS**. split에서 `LEASE_MODE: dynamodb`를 쓰면 Helm 설치 전에 두 거점이 공유할 lease table을 만든다. 파티션 키는 문자열 `lease_id`이며 `LEASE_KEY_NAME`으로 설정한다. AWS 운영 환경의 table(`jammy-lease`)과 항목은 인프라 저장소의 Terraform과 `lease_ctl.py init --holder A`가 만든다. 이때 values에 `LEASE_TABLE: jammy-lease`, `LEASE_HOLDER`(거점 A는 `A`, B는 `B`), `LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 로컬 시험에서만 `LEASE_AUTO_ACQUIRE: "true"`로 dispatcher가 없는 항목을 만들게 한다. dispatcher에 `dynamodb:GetItem`, `dynamodb:UpdateItem` 권한을 부여한다. `expires_at`은 애플리케이션이 만료를 판단하는 속성이다. epoch를 이어가려면 DynamoDB TTL 자동 삭제를 이 항목에 적용하거나 항목을 직접 삭제하는 운영을 피한다. SQS 수집을 활성화한다면 Helm 설치 전에 원본 큐와 DLQ를 만들고 redrive 정책으로 연결한다. dispatcher에 원본 큐의 `sqs:GetQueueAttributes`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` 권한을 부여한다. [SQS 계약](../design/specs/2026-11-23-backend-platform-design.md#54-명령--plantsim) · [lease 구현](../../apps/dispatcher/src/dispatcher/lease.py)
+- **DynamoDB와 SQS**. split에서 `LEASE_MODE: dynamodb`를 쓰면 Helm 설치 전에 두 거점이 공유할 lease table을 만든다. 파티션 키는 문자열 `lease_id`이며 `LEASE_KEY_NAME`으로 설정한다. AWS 운영 환경의 table(`jammy-lease`)과 항목은 인프라 저장소의 Terraform과 `lease_ctl.py init --holder A`가 만든다. 이때 values에 `LEASE_TABLE: jammy-lease`, `LEASE_HOLDER`(거점 A는 `A`, B는 `B`), `LEASE_AUTO_ACQUIRE: "false"`를 지정한다. 로컬 시험에서만 `LEASE_AUTO_ACQUIRE: "true"`로 dispatcher가 없는 항목을 만들게 한다. dispatcher에 `dynamodb:GetItem`, `dynamodb:UpdateItem` 권한을 부여한다. `expires_at`은 애플리케이션이 만료를 판단하는 속성이다. epoch를 이어가려면 DynamoDB TTL 자동 삭제를 이 항목에 적용하거나 항목을 직접 삭제하는 운영을 피한다. SQS 수집을 활성화한다면 Helm 설치 전에 원본 큐와 DLQ를 만들고 redrive 정책으로 연결한다. dispatcher에 원본 큐의 `sqs:GetQueueAttributes`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` 권한을 부여한다. [SQS 환경 변수 계약](../../contracts/ENV.md#dispatcher) · [lease 구현](../../apps/dispatcher/internal/lease/dynamo.go)
 
 로컬 S3에서 bucket을 만드는 예시다. `s3_endpoint`는 운영자 터미널에서 접근 가능한 주소, `s3_bucket`은 `global.s3.bucket`에 넣을 이름이다. bucket 생성 권한이 있는 자격 증명을 사용한다. [MinIO Client endpoint 설정](https://docs.min.io/aistor/reference/cli/mc-alias/mc-alias-set/) · [bucket 생성](https://docs.min.io/aistor/reference/cli/mc-mb/)
 
@@ -154,9 +154,9 @@ mvp의 a1은 PostgreSQL로 보낸다. split의 a1은 `raw-a1`, a2는 `raw-a2`를
 
 ## 5. Helm 설치와 migration
 
-Helm 대신 Kustomize로 배포한다면 migration Job과 앱 리소스를 따로 렌더링하는 절차(`make helm-render`, `kubectl kustomize deploy/helm/rendered/<arm>`)를 [chart README의 Kustomize 절](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/README.md)에서 따른다. Job이 끝난 뒤 앱 리소스를 적용한다.
+Helm 없이 렌더링한 manifest로 배포한다면 migration Job과 앱 리소스를 따로 렌더링하는 절차(`helm template ... --show-only templates/job-migrate.yaml`, `--set migrate.enabled=false`)를 [chart README의 Install or render 절](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/README.md#install-or-render)에서 따른다. Job이 끝난 뒤 앱 리소스를 적용한다.
 
-`--wait=watcher`에는 Helm 4가 필요하다. `helm version --short`로 확인하고 [VERSIONS.md](VERSIONS.md)에 고정한 `v4.3.2`를 사용한다. 대상 클러스터의 context를 선택하고 아래 명령을 저장소 루트에서 실행한다. 예시는 `jammy` namespace와 `jammy-platform` release를 사용한다. namespace가 없으면 `kubectl create namespace jammy`로 만든 뒤 2절의 Secret을 준비한다. `site_values`는 해당 거점의 실제 values 파일 경로로 바꾼다.
+`--wait=watcher`에는 Helm 4가 필요하다. `helm version --short`로 확인하고 [VERSIONS.md](VERSIONS.md)에 고정한 `v4.3.2`를 사용한다. 대상 클러스터의 context를 선택하고 아래 명령을 [jammy-k8s](https://github.com/cloud4-final/jammy-k8s) 저장소 루트에서 실행한다. 운영 중인 Site A·B release의 갱신 명령은 [jammy-k8s README](https://github.com/cloud4-final/jammy-k8s#배포-명령-운영-중인-release-갱신)를 따른다. 예시는 `jammy` namespace와 `jammy-platform` release를 사용한다. namespace가 없으면 `kubectl create namespace jammy`로 만든 뒤 2절의 Secret을 준비한다. `site_values`는 해당 거점의 실제 values 파일 경로로 바꾼다.
 
 ```sh
 chart=deploy/helm/jammy-platform
@@ -181,16 +181,16 @@ Helm은 `jammy-platform-migrate`를 `pre-install` 및 `pre-upgrade` hook으로 �
 
 ## 6. 포트, probe, 자원
 
-- 장기 실행 서비스의 컨테이너는 admin TCP 9090에서 `/livez`, `/readyz`, `/metrics`를 제공한다. 차트는 `/livez`를 liveness probe, `/readyz`를 readiness probe로 사용한다. Alloy의 Pod scrape용 annotation도 설정한다. 성공하면 종료하는 migrate Job에는 포트와 HTTP probe가 없다.
+- 장기 실행 서비스의 컨테이너는 admin TCP 9090에서 `/livez`, `/readyz`, `/metrics`를 제공한다. 차트는 `/livez`를 liveness probe, `/readyz`를 readiness probe로 사용한다. monitoring chart의 vmagent가 Pod를 찾는 annotation(`jammy.io/scrape`, `jammy.io/port`)도 설정한다. 성공하면 종료하는 migrate Job에는 포트와 HTTP probe가 없다.
 - API TCP 8080은 instruction-api, operator-dashboard, ingest, plantsim에서 사용한다. 기본 Service는 ClusterIP다. 클러스터 외부에서 `instruction-api`나 ingest를 호출해야 하는 사이트는 해당 서비스(`instruction-api.service` 또는 ingest 인스턴스의 `service`)의 `type`을 `NodePort`로 설정할 수 있다. 이 경우 9090 probe와 scrape는 Pod 포트를 사용한다. [포트·probe 템플릿](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/_helpers.tpl) · [Service 템플릿](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/templates/service.yaml)
 - CPU·메모리 요청과 한도는 [values.yaml](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/jammy-platform/values.yaml)의 서비스별 `resources.requests`와 `resources.limits`를 확인한다. 사이트에서 덮어쓰는 경우 노드의 할당 가능 자원과 replica 수를 확인한다.
 
 ### 운영자 대시보드
 
-대시보드 Service는 ClusterIP만 허용한다. `jammy-exp`에 `jammy-platform`으로 설치한 경우 아래 명령을 실행한 뒤 `http://127.0.0.1:8080`에 접속해 `DASHBOARD_USERS`의 계정으로 로그인한다.
+대시보드 Service의 기본값은 ClusterIP다(Site A는 `operator-dashboard.service`로 NodePort `30081`을 쓴다). `jammy`에 `jammy-platform`으로 설치한 경우 아래 명령을 실행한 뒤 `http://127.0.0.1:8080`에 접속해 `DASHBOARD_USERS`의 계정으로 로그인한다.
 
 ```sh
-kubectl -n jammy-exp port-forward svc/jammy-platform-operator-dashboard 8080:8080
+kubectl -n jammy port-forward svc/jammy-platform-operator-dashboard 8080:8080
 ```
 
 `ranking` 모드에서 같은 감축 지시의 라운드 기준 시각은 첫 ACK다. dispatcher는 정상 발전소를 미감축 자산, 오래된 라운드 순으로 배치한다. 동률은 지시 ID, ACK된 누적 지시 kW, 발전소 ID 순으로 해소한다. 배분은 순번대로 현재 출력을 채우고 마지막 발전소에는 남은 목표량만 할당한다. plantsim이 명령 수신 후 계측값을 바꾸지 않는 실행에서 관측 감축량은 fixture 데이터로 해석한다.
@@ -234,7 +234,7 @@ printf '{"batch_id":"%s","events":[{"event_id":"%s","routing_key":"%s","profile"
     --data-binary @- http://127.0.0.1:18080/v1/batches
 ```
 
-`/readyz`의 기대 응답은 HTTP 200이다. 새 배치는 HTTP 202와 `accepted: 1`, `rejected: 0`, `duplicate: false`를 기대한다. 202는 direct-db의 commit 또는 JetStream의 PubAck를 확인하는 지점이다. [Ingest API 계약](../../contracts/openapi/ingest.yaml) · [저장 및 후속 처리 계약](../design/specs/2026-11-23-backend-platform-design.md#43-정합성-규칙)
+`/readyz`의 기대 응답은 HTTP 200이다. 새 배치는 HTTP 202와 `accepted: 1`, `rejected: 0`, `duplicate: false`를 기대한다. 202는 direct-db의 commit 또는 JetStream의 PubAck를 확인하는 지점이다. [Ingest API 계약](../../contracts/openapi/ingest.yaml)
 
 같은 터미널에서 `smoke_id`를 유지하고 `database_url`에 운영자 터미널에서 접근 가능한 PostgreSQL 접속 URI를 설정한다. 다음 조회에서 각 쿼리당 한 행을 확인한다. 아래 consumer 이름은 기본 설정 기준이다.
 

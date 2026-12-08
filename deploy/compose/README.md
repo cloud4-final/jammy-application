@@ -24,7 +24,7 @@ make up-split APPS=1 IMPL=go TAG=0.1.0-abcdef0
 
 Replace the example tag with an actual image tag. `IMPL` accepts `go` or `py` and selects ingest, processor and archiver together. Without `TAG`, Make derives it from the most recent version tag or `0.1.0`, followed by the current short commit SHA. Use `make down` before switching modes with applications running. The Make targets set the pipeline, lease and PostgreSQL synchronization settings for each mode.
 
-Copy [.env.example](.env.example) to `deploy/compose/.env` to override local settings. The example instruction API key ID is `key-a` and its local fixture secret is `fixture-secret`. Admin endpoints use port 9090 on the Compose network. The `obs` profile is available through `make up-obs`. Task 18 supplies its observability configuration.
+Copy [.env.example](.env.example) to `deploy/compose/.env` to override local settings. The example instruction API key ID is `key-a` and its local fixture secret is `fixture-secret`. Admin endpoints use port 9090 on the Compose network.
 
 ## Seed assets
 
