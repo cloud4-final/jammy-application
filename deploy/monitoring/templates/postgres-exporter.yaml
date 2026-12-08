@@ -63,3 +63,24 @@ spec:
             requests:
               cpu: 20m
               memory: 64Mi
+        {{- range .Values.postgresExporter.replicaTargets }}
+        - name: postgres-{{ .name }}
+          image: {{ $.Values.postgresExporter.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - {{ printf "--web.listen-address=:%d" (int .port) | quote }}
+          env:
+            - name: DATA_SOURCE_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.postgresExporter.dsnSecretName | quote }}
+                  key: {{ .dsnSecretKey | quote }}
+          ports:
+            - name: {{ .name | quote }}
+              containerPort: {{ .port }}
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+        {{- end }}

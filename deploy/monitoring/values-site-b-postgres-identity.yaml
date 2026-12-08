@@ -1,0 +1,2 @@
+postgresExporter:
+  primaryNode: db-b2

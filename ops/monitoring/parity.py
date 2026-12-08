@@ -26,6 +26,12 @@ NEW_PORT = 18429
 LABEL_QUERY = '{job=~"nats|postgres|kube-state-metrics|jammy"}'
 JAMMY_QUERY = '{job="jammy"}'
 IGNORED_LABELS = {"pod", "uid"}
+LEGACY_NATS_FIELDS = {
+    "gnatsd_varz_http_req_stats_gatewayz",
+    "gnatsd_varz_http_req_stats_leafz",
+    "gnatsd_varz_jetstream_stats_api_inflight",
+}
+DB_SESSION_FIELDS = {"pg_stat_activity_count", "pg_stat_activity_max_tx_duration"}
 PARITY_JOBS_QUERY = 'count by (job) ({job=~"jammy|nats|postgres|kube-state-metrics|kubelet|cadvisor"})'
 UP_JOBS_QUERY = "count by (job) (up)"
 UP_QUERY = "up"
@@ -54,6 +60,8 @@ def parse_args() -> argparse.Namespace:
     mode.add_argument("--dry-run", action="store_true", help="print the planned comparison without querying")
     parser.add_argument("--old-url", help="direct old VictoriaMetrics base URL for offline checks")
     parser.add_argument("--new-url", help="direct new VictoriaMetrics base URL for offline checks")
+    parser.add_argument("--site-a-label-migration", action="store_true",
+                        help="validate new A labels and compare active series at the same time")
     parser.add_argument("--old-namespace", default=OLD_NAMESPACE)
     parser.add_argument("--new-namespace", default=NEW_NAMESPACE)
     parser.add_argument("--old-service", default="vm")
@@ -86,6 +94,8 @@ def explain_dry_run(args: argparse.Namespace) -> int:
     print(f"Would compare {args.samples} samples at {args.interval_seconds}s intervals.")
     print("Checks: job counts and up values, eight gauges and one rate, then labels at samples 1, 16, and 31.")
     print(f"Label comparison ignores pod and uid and normalizes namespace values {args.old_namespace}/{args.new_namespace}.")
+    if args.site_a_label_migration:
+        print("Site A label migration: check canonical labels and compare one shared instant.")
     print("Evidence: results.csv, per-sample metric JSON, and label diff JSON files.")
     return 0
 
@@ -161,8 +171,11 @@ def wait_for_endpoint(base_url: str, process: subprocess.Popen[bytes] | None, la
     raise ParityError(f"timed out waiting for {label} endpoint: {last_error}")
 
 
-def api_query(base_url: str, expression: str) -> list[dict[str, Any]]:
-    response = http_json(f"{base_url.rstrip('/')}/api/v1/query", [("query", expression)])
+def api_query(base_url: str, expression: str, at: str | None = None) -> list[dict[str, Any]]:
+    params = [("query", expression)]
+    if at is not None:
+        params.append(("time", at))
+    response = http_json(f"{base_url.rstrip('/')}/api/v1/query", params)
     if response.get("status") != "success":
         raise ParityError(f"query failed: {expression}")
     return response.get("data", {}).get("result", [])
@@ -226,15 +239,62 @@ def series(base_url: str, matcher: str) -> list[dict[str, str]]:
     return response.get("data", [])
 
 
+def migration_differences(
+    old: list[dict[str, str]],
+    new: list[dict[str, str]],
+    namespaces: set[str],
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]]]:
+    for row in new:
+        target = {"postgres": "postgres", "kube-state-metrics": "kube-state-metrics",
+                  "nats": row.get("nats_server"), "jammy": row.get("pod")}.get(row["job"])
+        if row.get("site") != "jammy-a" or not target or row.get("target") != target:
+            raise ParityError(f"invalid new labels for {row['job']}/{row.get('__name__')}")
+    if any(row.get("site", "jammy-a") != "jammy-a" for row in old):
+        raise ParityError("legacy comparison includes a different site")
+
+    def comparison_set(rows: list[dict[str, str]]) -> dict[str, dict[str, str]]:
+        base = [{k: v for k, v in row.items() if k not in {"site", "target"}} for row in rows]
+        return {json.dumps(row, sort_keys=True): row for row in normalized_series(base, namespaces)}
+
+    def session_key(row: dict[str, str]) -> tuple[str | None, ...]:
+        return tuple(row.get(label) for label in ("job", "__name__", "instance", "datname"))
+
+    def diff(
+        first: dict[str, dict[str, str]], second: dict[str, dict[str, str]], legacy: bool,
+    ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+        other_sessions = {session_key(row) for row in second.values() if row["job"] == "postgres"}
+        changes, expected = [], []
+        for key in sorted(first.keys() - second.keys()):
+            row = first[key]
+            metric = row.get("__name__")
+            cached_nats = legacy and row["job"] == "nats" and metric in LEGACY_NATS_FIELDS
+            same_db_scope = (row["job"] == "postgres" and metric in DB_SESSION_FIELDS
+                             and session_key(row) in other_sessions)
+            (expected if cached_nats or same_db_scope else changes).append(row)
+        return changes, expected
+
+    old_set, new_set = comparison_set(old), comparison_set(new)
+    only_old, expected_old = diff(old_set, new_set, legacy=True)
+    only_new, expected_new = diff(new_set, old_set, legacy=False)
+    return only_old, only_new, expected_old + expected_new
+
+
 def label_check(
     old_url: str,
     new_url: str,
     output_dir: Path,
     sample_index: int,
     namespaces: set[str],
+    site_a_migration: bool = False,
 ) -> tuple[bool, str]:
-    old_raw = series(old_url, LABEL_QUERY)
-    new_raw = series(new_url, LABEL_QUERY)
+    at = None
+    if site_a_migration:
+        at = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=45)).isoformat()
+        old_raw = [row["metric"] for row in api_query(old_url, LABEL_QUERY, at)]
+        new_raw = [row["metric"] for row in api_query(new_url, LABEL_QUERY, at)]
+    else:
+        old_raw = series(old_url, LABEL_QUERY)
+        new_raw = series(new_url, LABEL_QUERY)
     jammy_rows = [row for row in old_raw + new_raw if row.get("job") == "jammy"]
     required = {"pod", "node", "component", "namespace"}
     if not jammy_rows or any(not required.issubset(row) for row in jammy_rows):
@@ -250,8 +310,13 @@ def label_check(
     new_set = {json.dumps(row, sort_keys=True) for row in new_normalized}
     only_old = [json.loads(row) for row in sorted(old_set - new_set)]
     only_new = [json.loads(row) for row in sorted(new_set - old_set)]
+    report: dict[str, Any] = {"only_old": only_old, "only_new": only_new}
+    if site_a_migration:
+        only_old, only_new, expected = migration_differences(old_raw, new_raw, namespaces)
+        report = {"only_old": only_old, "only_new": only_new, "expected_differences": expected,
+                  "evaluated_at": at}
     diff_file.write_text(
-        json.dumps({"only_old": only_old, "only_new": only_new}, indent=2, sort_keys=True) + "\n",
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     if only_old or only_new:
@@ -265,6 +330,7 @@ def compare_sample(
     output_dir: Path,
     sample_index: int,
     namespaces: set[str],
+    site_a_migration: bool = False,
 ) -> tuple[bool, str, dict[str, Any]]:
     old_up_jobs = job_counts(old_url, UP_JOBS_QUERY)
     new_up_jobs = job_counts(new_url, UP_JOBS_QUERY)
@@ -305,7 +371,9 @@ def compare_sample(
         },
     }
     if sample_index in (0, 15, 30):
-        labels_ok, label_detail = label_check(old_url, new_url, output_dir, sample_index, namespaces)
+        labels_ok, label_detail = label_check(
+            old_url, new_url, output_dir, sample_index, namespaces, site_a_migration,
+        )
         detail["labels"] = {"pass": labels_ok, "detail": label_detail}
         if not labels_ok:
             raise ParityError(label_detail)
@@ -349,6 +417,7 @@ def main() -> int:
                         output_dir,
                         sample_index,
                         {args.old_namespace, args.new_namespace},
+                        args.site_a_label_migration,
                     )
                     result = "PASS" if passed else "FAIL"
                     failure_streak = 0
