@@ -1,0 +1,32 @@
+suite: site-a plantsim disabled
+templates:
+  - deployment-app.yaml
+  - service.yaml
+  - pdb.yaml
+values:
+  - ../../site-values/site-a.yaml
+set:
+  global.image.tag: 0.1.0-1234567
+  global.s3.endpoint: https://s3.test.invalid
+tests:
+  - it: omits plantsim workloads and keeps dispatcher PLANT_GATEWAY_URL
+    asserts:
+      - notMatchRegex:
+          path: metadata.name
+          pattern: -plantsim$
+        template: deployment-app.yaml
+      - notMatchRegex:
+          path: metadata.name
+          pattern: -plantsim$
+        template: service.yaml
+      - notMatchRegex:
+          path: metadata.name
+          pattern: -plantsim$
+        template: pdb.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: {name: PLANT_GATEWAY_URL, value: "http://192.168.10.30:8080"}
+        template: deployment-app.yaml
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: dispatcher

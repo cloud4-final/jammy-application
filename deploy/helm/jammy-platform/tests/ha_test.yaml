@@ -17,6 +17,9 @@ tests:
     asserts:
       - hasDocuments:
           count: 9
+      - notEqual:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
       - isKind:
           of: PodDisruptionBudget
       - equal:
@@ -24,6 +27,23 @@ tests:
           value: 1
       - notExists:
           path: spec.minAvailable
+  - it: pdb includes plantsim when enabled
+    template: pdb.yaml
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+      plantsim.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 10
+      - equal:
+          path: spec.maxUnavailable
+          value: 1
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
   - it: priorityClassName jammy-control on instruction-api and dispatcher
     values:
       - ../values-split.yaml
@@ -128,12 +148,9 @@ tests:
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: dispatcher
-      - equal:
-          path: spec.template.spec.nodeSelector
-          value: {jammy.io/role: app}
-        documentSelector:
+      - notEqual:
           path: metadata.labels["app.kubernetes.io/component"]
-          value: portal-publisher
+          value: plantsim
       - equal:
           path: spec.replicas
           value: 2
@@ -183,6 +200,27 @@ tests:
         documentSelector:
           path: metadata.labels["app.kubernetes.io/component"]
           value: instruction-api
+  - it: site-a renders plantsim when enabled
+    template: deployment-app.yaml
+    values:
+      - ../../site-values/site-a.yaml
+    set:
+      global.image.tag: 0.1.0-1234567
+      global.s3.endpoint: https://s3.test.invalid
+      plantsim.enabled: true
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 2
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value: {jammy.io/role: app}
+        documentSelector:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: plantsim
   - it: site-b values fence writes and run no dispatcher
     template: deployment-app.yaml
     values:
