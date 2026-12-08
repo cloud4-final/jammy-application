@@ -16,6 +16,11 @@ natsExporter:
   targets:
     - {name: js-b1, port: 7777, url: http://js-b1:8222}
 
+dataVmExporter:
+  targets:
+    - {name: db-b2, address: db-b2:9100}
+    - {name: js-b1, address: js-b1:9100}
+
 vm:
   storageClassName: local-path
   storage: 10Gi

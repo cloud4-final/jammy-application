@@ -1,0 +1,53 @@
+{{- if .Values.postgresExporter.customQueries.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-exporter-queries
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: postgres-exporter
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  queries.yaml: |
+    jammy_instructions_status:
+      query: |
+        SELECT s.status, COALESCE(count(i.instruction_id), 0) AS count
+        FROM (VALUES ('accepted'), ('dispatching'), ('dispatched'), ('partially_dispatched'), ('expired')) AS s(status)
+        LEFT JOIN jammy.instructions i ON i.status = s.status
+        GROUP BY s.status
+      metrics:
+        - status:
+            usage: "LABEL"
+            description: "Instruction status"
+        - count:
+            usage: "GAUGE"
+            description: "Number of instructions by status"
+
+    jammy_commands_status:
+      query: |
+        SELECT s.status, COALESCE(count(c.command_id), 0) AS count
+        FROM (VALUES ('pending'), ('acked'), ('stale_epoch'), ('timeout'), ('error')) AS s(status)
+        LEFT JOIN jammy.commands c ON c.status = s.status
+        GROUP BY s.status
+      metrics:
+        - status:
+            usage: "LABEL"
+            description: "Command status"
+        - count:
+            usage: "GAUGE"
+            description: "Number of commands by status"
+
+    jammy_compliance_verdict:
+      query: |
+        SELECT v.verdict, COALESCE(count(c.instruction_id), 0) AS count
+        FROM (VALUES ('met'), ('not_met'), ('no_data')) AS v(verdict)
+        LEFT JOIN jammy.compliance c ON c.verdict = v.verdict
+        GROUP BY v.verdict
+      metrics:
+        - verdict:
+            usage: "LABEL"
+            description: "Compliance verdict"
+        - count:
+            usage: "GAUGE"
+            description: "Number of compliance records by verdict"
+{{- end }}

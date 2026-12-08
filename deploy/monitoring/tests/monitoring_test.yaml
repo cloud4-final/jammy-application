@@ -6,6 +6,7 @@ templates:
   - ksm.yaml
   - nats-exporter.yaml
   - postgres-exporter.yaml
+  - configmap-pg-queries.yaml
   - alloy-logs.yaml
   - rbac.yaml
   - networkpolicy.yaml
@@ -466,3 +467,51 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].args
           content: -remoteWrite.url=http://obs.example.invalid:8428/api/v1/write
+
+  - it: renders node_datavm and garage scrape jobs when targets are provided
+    template: configmap-scrape.yaml
+    set:
+      dataVmExporter.targets:
+        - name: db-main
+          address: db-main.example.invalid:9100
+      garageExporter.targets:
+        - name: s3-main
+          address: s3-main.example.invalid:3903
+    asserts:
+      - matchRegex:
+          path: data["scrape.yml"]
+          pattern: 'job_name: node_datavm'
+      - matchRegex:
+          path: data["scrape.yml"]
+          pattern: 'db-main\.example\.invalid:9100'
+      - matchRegex:
+          path: data["scrape.yml"]
+          pattern: 'job_name: garage'
+      - matchRegex:
+          path: data["scrape.yml"]
+          pattern: 's3-main\.example\.invalid:3903'
+
+  - it: includes k3s and k3s-agent journald sources in alloy config
+    template: alloy-logs.yaml
+    asserts:
+      - matchRegex:
+          path: data["config.alloy"]
+          pattern: 'loki\.source\.journal "k3s"'
+      - matchRegex:
+          path: data["config.alloy"]
+          pattern: 'loki\.source\.journal "k3s_agent"'
+
+  - it: renders postgres custom queries ConfigMap and mount when enabled
+    templates:
+      - postgres-exporter.yaml
+      - configmap-pg-queries.yaml
+    set:
+      postgresExporter.customQueries.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+        template: configmap-pg-queries.yaml
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --extend.query-path=/etc/postgres-exporter/queries.yaml
+        template: postgres-exporter.yaml

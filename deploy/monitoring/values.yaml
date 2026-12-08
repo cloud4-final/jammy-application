@@ -37,11 +37,21 @@ postgresExporter:
   dsnSecretKey: DATA_SOURCE_NAME
   primaryNode: ""
   replicaTargets: []
+  customQueries:
+    enabled: false
+
+dataVmExporter:
+  targets: []
+
+garageExporter:
+  targets: []
 
 alloyLogs:
   enabled: false
   image: grafana/alloy:v1.21.3
   endpoint: http://jammy-main.example.invalid:9428/insert/loki/api/v1/push
+  journald:
+    enabled: true
 
 relays:
   enabled: false
