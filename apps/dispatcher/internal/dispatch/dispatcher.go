@@ -195,7 +195,7 @@ func (d *Dispatcher) DispatchOne(ctx, stop, gateway context.Context) (bool, erro
 	if err := failure.Load(); err != nil {
 		return true, *err
 	}
-	if halt.Load() || stop.Err() != nil {
+	if halt.Load() || stop.Err() != nil || ctx.Err() != nil {
 		return true, nil
 	}
 	return true, d.finalize(ctx, inst.id, generation, active.Epoch)

@@ -398,7 +398,7 @@ func (cfg settings) run(ctx context.Context) error {
 				if len(fetched) > 0 {
 					work, span := startBatchSpan(work, tracer, cfg.streams[i], fetched)
 					start := time.Now()
-					duplicates, lastReceived, err := sourcejs.Process(work, store, fetched, cfg.maxDeliver, cfg.decodeLimit,
+					duplicates, lastReceived, err := sourcejs.Process(work, store, fetched, cfg.maxDeliver, cfg.decodeLimit, cfg.ackWait/2,
 						func() { record(work, "poison", 1) },
 						func(n int) { record(work, "dead_letter", n) })
 					if len(duplicates) > 0 {

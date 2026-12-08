@@ -1068,3 +1068,17 @@ func TestDispatcherPoolTimeouts(t *testing.T) {
 		t.Fatalf("cycle timeout=%v, runtime params=%v", cfg.cycleTimeout, params)
 	}
 }
+
+// An exhausted cycle deadline ends the cycle; it is not a failure that drops leadership.
+func TestCycleDeadlineKeepsLeadership(t *testing.T) {
+	ld := &fakeLeader{acquire: func() (int64, bool, error) { return 1, true, nil }}
+	d := &fakeDispatcher{active: func() bool { return true }, dispatch: func() (bool, error) {
+		time.Sleep(20 * time.Millisecond)
+		return true, nil
+	}}
+	l, _ := testLoop(t, ld, d)
+	l.cycleTimeout = 10 * time.Millisecond
+	if delay := l.cycle(t.Context(), t.Context()); delay != l.poll || ld.releases != 0 || d.expired != 1 {
+		t.Fatalf("delay=%v releases=%d expired=%d", delay, ld.releases, d.expired)
+	}
+}

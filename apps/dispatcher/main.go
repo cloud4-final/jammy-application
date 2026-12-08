@@ -669,10 +669,7 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 			return nil
 		}
 		for range maxInstructionsPerCycle {
-			if db.Err() != nil {
-				return db.Err()
-			}
-			if stop.Err() != nil {
+			if db.Err() != nil || stop.Err() != nil {
 				break
 			}
 			claimed, err := l.dispatcher.DispatchOne(db, stop, work)
@@ -682,6 +679,11 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 			if !claimed {
 				break
 			}
+		}
+		// A long dispatch is not a failure: the rest of the cycle gets a new bound.
+		if db.Err() != nil {
+			db, cancel = context.WithTimeout(work, l.cycleTimeout)
+			defer cancel()
 		}
 		leaseActive = l.dispatcher.ActiveLease(db).Active
 		if !leaseActive {

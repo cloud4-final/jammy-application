@@ -67,7 +67,7 @@ func nakDelay(numDelivered uint64) time.Duration {
 
 var errBatchID = errors.New("Nats-Msg-Id does not match batch_id")
 
-func Process(ctx context.Context, store Committer, messages []jetstream.Msg, maxDeliver int, decodeLimit int64, recordPoison func(), recordDeadLetter func(n int)) ([]bool, time.Time, error) {
+func Process(ctx context.Context, store Committer, messages []jetstream.Msg, maxDeliver int, decodeLimit int64, retryBudget time.Duration, recordPoison func(), recordDeadLetter func(n int)) ([]bool, time.Time, error) {
 	batches := make([]state.Batch, 0, len(messages))
 	valid := make([]jetstream.Msg, 0, len(messages))
 	receivedTimes := make([]time.Time, 0, len(messages))
@@ -106,6 +106,9 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 			slog.WarnContext(ctx, "Processor message ack failed", "batch_id", batches[i].ID, "error", err)
 		}
 	}
+	// retryBudget stays below ACK_WAIT: JetStream redelivers messages held longer.
+	budget, cancel := context.WithTimeout(ctx, retryBudget)
+	defer cancel()
 	duplicates, err := store.Commit(ctx, batches)
 	if err == nil {
 		for i := range valid {
@@ -118,17 +121,19 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 	}
 
 	// Retry independently so a bad batch cannot exhaust a healthy batch's deliveries.
-	// A fenced or canceled worker cannot make progress by retrying.
-	retry := len(valid) > 1 && ctx.Err() == nil && !errors.Is(err, leasefence.ErrFenced)
+	// A fenced or canceled worker, or a stalled database, cannot make progress by retrying.
+	retry := len(valid) > 1 && !errors.Is(err, leasefence.ErrFenced)
 	duplicates = nil
 	var receivedAt time.Time
 	var commitErr error
 	dead, failed := 0, 0
 	for i, message := range valid {
 		batchErr := err
-		if retry && ctx.Err() == nil {
+		// Only a batch that failed on its own may be dead-lettered.
+		judged := len(valid) == 1
+		if retry && budget.Err() == nil {
 			var result []bool
-			result, batchErr = store.Commit(ctx, batches[i:i+1])
+			result, batchErr = store.Commit(budget, batches[i:i+1])
 			if batchErr == nil {
 				duplicates = append(duplicates, result...)
 				receivedAt = receivedTimes[i]
@@ -138,6 +143,7 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 			if errors.Is(batchErr, leasefence.ErrFenced) {
 				retry, err = false, batchErr
 			}
+			judged = budget.Err() == nil
 		}
 		if commitErr == nil || errors.Is(batchErr, leasefence.ErrFenced) {
 			commitErr = batchErr
@@ -149,7 +155,7 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 			_ = message.NakWithDelay(nakDelay(1))
 		// A worker losing its lease or shutting down must not dead-letter messages
 		// another worker can still commit. MaxDeliver still applies on the server.
-		case ctx.Err() == nil && !errors.Is(batchErr, leasefence.ErrFenced) && meta.NumDelivered >= uint64(maxDeliver):
+		case judged && ctx.Err() == nil && !errors.Is(batchErr, leasefence.ErrFenced) && meta.NumDelivered >= uint64(maxDeliver):
 			dead++
 			if termErr := message.TermWithReason("max_deliver"); termErr != nil {
 				slog.WarnContext(ctx, "Processor message terminate failed", "stream", meta.Stream, "stream_seq", meta.Sequence.Stream, "error", termErr)

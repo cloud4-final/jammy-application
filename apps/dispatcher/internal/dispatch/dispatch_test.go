@@ -535,3 +535,55 @@ func TestResultRecordedAfterCycleDeadline(t *testing.T) {
 		t.Fatalf("commands %v", commands)
 	}
 }
+
+// The deadline passes while a full set of sends is in flight and more commands wait.
+func TestCycleDeadlineRecordsEveryPostedCommand(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(t)
+	for i := 2; i <= 20; i++ {
+		id := fmt.Sprintf("solar-%d", i)
+		exec(t, pool, "INSERT INTO jammy.assets VALUES ($1,'tenant-a','solar',100.000)", id)
+		exec(t, pool, "INSERT INTO jammy.latest_state VALUES ($1,'solar',40,now(),now())", id)
+	}
+	id := insertInstruction(t, pool, "500.000", []byte("{}"))
+	ld := acquire(t, pool, "a")
+	rec := &recorder{}
+	server := gateway(t, func(body sent, _ http.Header) int {
+		n := rec.add(body)
+		time.Sleep(time.Second + time.Duration(n%8)*100*time.Millisecond)
+		return http.StatusOK
+	})
+	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: ld, CommandTimeout: 10 * time.Second, MaxAge: 120 * time.Second})
+	cycle, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if claimed, err := d.DispatchOne(cycle, ctx, ctx); !claimed || err != nil {
+		t.Fatalf("dispatch %v %v", claimed, err)
+	}
+	acked := func() (n, total int) {
+		commands, _ := statuses(t, pool, id)
+		for _, c := range commands {
+			if c.status == "acked" {
+				n++
+			}
+		}
+		return n, len(commands)
+	}
+	posted := len(rec.all())
+	if n, total := acked(); total != 20 || n != posted || posted == 0 || ld.Generation() == 0 {
+		t.Fatalf("commands %d posted %d acked %d generation %d", total, posted, n, ld.Generation())
+	}
+	// The next cycle sends only what was never posted.
+	if _, err := d.DispatchOne(ctx, ctx, ctx); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[any]bool{}
+	for _, body := range rec.all() {
+		if seen[body["command_id"]] {
+			t.Fatalf("command %v sent twice", body["command_id"])
+		}
+		seen[body["command_id"]] = true
+	}
+	if n, _ := acked(); n != 20 || len(seen) != 20 {
+		t.Fatalf("acked %d sent %d", n, len(seen))
+	}
+}
