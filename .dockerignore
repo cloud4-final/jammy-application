@@ -6,10 +6,4 @@ docs/measurements/raw
 **/.agent
 **/node_modules
 **/.cache
-**/.mypy_cache
-**/.pytest_cache
-**/.ruff_cache
-**/__pycache__
-**/.uv-cache
-**/.venv
 **/*.log

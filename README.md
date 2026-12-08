@@ -12,12 +12,11 @@ JAMMY의 데이터 수집, 처리, 보관과 제어 서비스를 담은 저장�
 
 ## 빌드와 테스트
 
-가져온 애플리케이션 트리에서 Go 1.27.4, Python 3.14, uv 0.12.24를 준비합니다.
+Go 1.27.4와 Docker를 준비합니다.
 
 ```sh
 go build ./...
-go test ./libs/go/...
-uv run pytest libs/py -q
+go test -race ./...
 ```
 
 ## 설치

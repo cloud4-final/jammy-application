@@ -10,9 +10,9 @@
 | --- | --- | --- | --- |
 | instruction-api | `instruction-api` | 8080, 9090 | Arm-1, Arm-2 |
 | dispatcher | `dispatcher` | 9090 | Arm-1, Arm-2 |
-| ingest | `ingest-go`, `ingest-py` | 8080, 9090 | Arm-1, Arm-2 |
-| processor | `processor-go`, `processor-py` | 9090 | Arm-1, Arm-2 |
-| archiver | `archiver-go`, `archiver-py` | 9090 | Arm-1, Arm-2 |
+| ingest | `ingest-go` | 8080, 9090 | Arm-1, Arm-2 |
+| processor | `processor-go` | 9090 | Arm-1, Arm-2 |
+| archiver | `archiver-go` | 9090 | Arm-1, Arm-2 |
 | portal-publisher | `portal-publisher` | 9090 | Arm-1, Arm-2 |
 | migrate | `migrate` | — | Arm-1, Arm-2 |
 | plantsim | `plantsim` | 8080, 9090 | Arm-1, Arm-2에서 선택. GHCR package는 2026-12-08 삭제됐으므로 [`tools/plantsim`](../../tools/plantsim)에서 빌드한다. |
@@ -27,8 +27,8 @@ k3d cluster create "$cluster" --servers 1 --agents 3 --image rancher/k3s:v1.37.2
 
 image_registry=ghcr.io/cloud4-final/jammy-application
 image_tag=0.1.0-9e59316  # 로컬에 준비한 공통 태그로 변경
-for image in instruction-api dispatcher ingest-go ingest-py processor-go processor-py \
-  archiver-go archiver-py portal-publisher migrate; do
+for image in instruction-api operator-dashboard dispatcher ingest-go processor-go \
+  archiver-go portal-publisher migrate; do
   k3d image import --cluster "$cluster" "$image_registry/$image:$image_tag" || break
 done
 ```
@@ -203,10 +203,10 @@ SITE_ID=jammy-a \
   INSTRUCTION_API_URL=http://127.0.0.1:18080 \
   DASHBOARD_USERS_FILE=/path/to/users.json \
   DASHBOARD_HMAC_SECRET_FILE=/path/to/dashboard-secret \
-  uv run --package operator-dashboard python -m operator_dashboard.main
+  go run ./apps/operator-dashboard
 ```
 
-대시보드의 PostgreSQL 연결은 읽기 전용으로 시작한다. `ALLOCATION_STATE_MAX_AGE`를 설정하면 현재 출력 조회의 최신성 기준을 바꿀 수 있다. 기본값은 `120s`다. 서비스 테스트는 저장소 루트에서 `uv run --package operator-dashboard pytest apps/operator-dashboard -q`로 실행한다.
+대시보드의 PostgreSQL 연결은 읽기 전용으로 시작한다. `ALLOCATION_STATE_MAX_AGE`를 설정하면 현재 출력 조회의 최신성 기준을 바꿀 수 있다. 기본값은 `120s`다. 서비스 테스트는 저장소 루트에서 `go test -race ./apps/operator-dashboard`로 실행한다.
 
 ## 7. 설치 확인
 

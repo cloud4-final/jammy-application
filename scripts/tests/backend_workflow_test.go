@@ -27,17 +27,14 @@ var services = []service{
 	{"portal-publisher", "apps/portal-publisher/Dockerfile"},
 	{"portal-web", "apps/portal-web/Dockerfile"},
 	{"ingest-go", "apps/ingest-go/Dockerfile"},
-	{"ingest-py", "apps/ingest-py/Dockerfile"},
 	{"processor-go", "apps/processor-go/Dockerfile"},
-	{"processor-py", "apps/processor-py/Dockerfile"},
 	{"archiver-go", "apps/archiver-go/Dockerfile"},
-	{"archiver-py", "apps/archiver-py/Dockerfile"},
 	{"evt-relay", "apps/evt-relay/Dockerfile"},
 	{"migrate", "apps/migrate/Dockerfile"},
 	{"plantsim", "tools/plantsim/Dockerfile"},
 }
 
-var legacy = []string{"ingest-py", "processor-py", "archiver-py", "evt-relay"}
+var legacy = []string{"evt-relay"}
 
 func check(t *testing.T, ok bool, format string, args ...any) {
 	t.Helper()
@@ -186,22 +183,6 @@ func TestSmokeTestMatchesIngestGoAndAllConfigErrors(t *testing.T) {
 	check(t, !pattern.MatchString("Traceback (most recent call last):"), "smoke accepted a traceback")
 }
 
-func TestPythonDockerfileManifests(t *testing.T) {
-	for _, name := range []string{"ingest-py", "processor-py", "archiver-py"} {
-		t.Run(name, func(t *testing.T) {
-			body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
-			for _, marker := range []string{"AS manifests", "COPY --from=manifests /manifests/ ./",
-				"uv sync --locked --no-dev --no-editable --package " + name,
-				"uv sync --frozen --no-dev --no-editable --package " + name} {
-				contains(t, body, marker)
-			}
-			for _, forbidden := range []string{"COPY tests/e2e/", "apps/instruction-api/pyproject.toml", "apps/dispatcher/pyproject.toml", "apps/portal-publisher/pyproject.toml"} {
-				check(t, !strings.Contains(body, forbidden), "unexpected Dockerfile reference %s", forbidden)
-			}
-		})
-	}
-}
-
 func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
 	for _, name := range []string{"instruction-api", "operator-dashboard", "dispatcher", "portal-publisher", "evt-relay"} {
 		t.Run(name, func(t *testing.T) {
@@ -222,27 +203,11 @@ func TestPathsFilterListsEveryDiscoveredService(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?m)^\s+([\w-]+):\S+/Dockerfile(?: \\|; do)$`).FindAllStringSubmatch(script, -1) {
 		discovered = append(discovered, m[1])
 	}
-	for _, name := range []string{"operator-dashboard", "evt-relay", "plantsim"} {
-		check(t, slices.Contains(discovered, name), "%s not discovered in %v", name, discovered)
-	}
 	for _, name := range discovered {
 		pattern := regexp.MustCompile("(?m)^            " + regexp.QuoteMeta(name) + ": '\\S+/\\*\\*'$")
 		check(t, pattern.MatchString(w), "missing filter for %s", name)
 	}
-}
-
-func TestPythonMatrixExcludesGoDeliveryChecks(t *testing.T) {
-	py := job(t, "py")
-	pattern := regexp.MustCompile(`\{package: ([\w-]+), dir: ([\w/-]+)`)
-	var packages []string
-	for _, match := range pattern.FindAllStringSubmatch(py, -1) {
-		packages = append(packages, match[1]+":"+match[2])
-	}
-	want := []string{"jammy-common:libs/py", "operator-dashboard:apps/operator-dashboard", "ingest-py:apps/ingest-py", "processor-py:apps/processor-py", "archiver-py:apps/archiver-py"}
-	check(t, slices.Equal(packages, want), "Python matrix %v, want %v", packages, want)
-	for _, entry := range []string{"apps/instruction-api ", "apps/dispatcher ", "apps/portal-publisher ", "deploy/compose/aws", "paths+=(scripts)"} {
-		check(t, !strings.Contains(py, entry), "Python job includes %s", entry)
-	}
+	check(t, slices.Equal(discovered, expectedServices(true)), "discovered %v, want %v", discovered, expectedServices(true))
 }
 
 func git(t *testing.T, repo string, args ...string) string {
@@ -346,7 +311,7 @@ func expectedServices(includeLegacy bool) []string {
 }
 
 func TestCheckJobsRunInParallel(t *testing.T) {
-	for _, name := range []string{"contracts", "py", "go", "e2e"} {
+	for _, name := range []string{"contracts", "go", "e2e"} {
 		j := job(t, name)
 		for _, line := range []string{"    needs: changes\n", "    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'\n"} {
 			contains(t, j, line)
@@ -356,7 +321,7 @@ func TestCheckJobsRunInParallel(t *testing.T) {
 		contains(t, job(t, "e2e"), line)
 	}
 	images := job(t, "images")
-	for _, marker := range []string{"needs: [changes, contracts, py, go]",
+	for _, marker := range []string{"needs: [changes, contracts, go]",
 		"!cancelled() && needs.changes.result == 'success'",
 		"!contains(needs.*.result, 'failure')", "!contains(needs.*.result, 'cancelled')", "needs.changes.outputs.services != '[]'"} {
 		contains(t, images, marker)
@@ -368,7 +333,7 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 	old := commit(t, repo, "old main", map[string]string{"README.md": "old docs\n"})
 	commit(t, repo, "cancelled main", map[string]string{"apps/dispatcher/main.go": "package main\n"})
 	prev := commit(t, repo, "previous main", map[string]string{"README.md": "previous docs\n"})
-	commit(t, repo, "this main", map[string]string{"apps/ingest-go/main.go": "package main\n", "apps/ingest-py/app.py": "x = 1\n"})
+	commit(t, repo, "this main", map[string]string{"apps/ingest-go/main.go": "package main\n"})
 	prevTag, oldTag := "0.1.0-"+prev[:7], "0.1.0-"+old[:7]
 	tags := map[string][]string{}
 	for _, svc := range services {
@@ -410,7 +375,7 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 		contains(t, job(t, "changes"), marker)
 	}
 	retag := job(t, "retag")
-	for _, marker := range []string{"needs: [changes, contracts, py, go, images, publish]", "needs.changes.outputs.release == 'true'",
+	for _, marker := range []string{"needs: [changes, contracts, go, images, publish]", "needs.changes.outputs.release == 'true'",
 		"needs.changes.outputs.retag != '[]'", "!contains(needs.*.result, 'failure')", "packages: write", "RETAG: ${{ needs.changes.outputs.retag }}"} {
 		contains(t, retag, marker)
 	}
@@ -422,34 +387,19 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 }
 
 func TestGoImagesSkipQEMU(t *testing.T) {
-	python := []string{"ingest-py", "processor-py", "archiver-py"}
 	for _, svc := range services {
 		if svc.Name == "portal-web" {
 			continue
 		}
 		dockerfile := read(t, filepath.Join(repoRoot, svc.Dockerfile))
 		last := dockerfile[strings.LastIndex(dockerfile, "\nFROM "):]
-		if slices.Contains(python, svc.Name) {
-			contains(t, last, "\nRUN ")
-		} else {
-			check(t, strings.HasPrefix(dockerfile, "FROM --platform=$BUILDPLATFORM golang:"), "%s is not built on the native platform", svc.Name)
-			contains(t, dockerfile, "GOARCH=$TARGETARCH")
-			check(t, !strings.Contains(last, "\nRUN "), "%s has a target-platform RUN command", svc.Name)
-		}
+		check(t, strings.HasPrefix(dockerfile, "FROM --platform=$BUILDPLATFORM golang:"), "%s is not built on the native platform", svc.Name)
+		contains(t, dockerfile, "GOARCH=$TARGETARCH")
+		check(t, !strings.Contains(last, "\nRUN "), "%s has a target-platform RUN command", svc.Name)
 	}
 	images := job(t, "images")
-	match := regexp.MustCompile(`PYTHON_IMAGE: \$\{\{ contains\(fromJSON\('(\[[^']*\])'\), matrix\.service\) \}\}`).FindStringSubmatch(images)
-	check(t, len(match) == 2, "Python image expression missing")
-	var tagged []string
-	noError(t, json.Unmarshal([]byte(match[1]), &tagged))
-	slices.Sort(tagged)
-	slices.Sort(python)
-	check(t, slices.Equal(tagged, python), "Python image tags %v, want %v", tagged, python)
-	check(t, strings.Count(workflow(t), "docker/setup-qemu-action@") == 1, "unexpected QEMU action count")
-	for _, marker := range []string{"if: steps.check.outputs.run == 'true' && env.PYTHON_IMAGE == 'true'",
-		"cache-to: ${{ env.PYTHON_IMAGE == 'true' && format('type=gha,scope={0},mode=max', matrix.service) || '' }}", "platforms: linux/amd64,linux/arm64"} {
-		contains(t, images, marker)
-	}
+	contains(t, images, "platforms: linux/amd64,linux/arm64")
+	check(t, !strings.Contains(images, "docker/setup-qemu-action@"), "Go images should cross-compile without QEMU")
 }
 
 func TestLegacyImagesOnlyOnManualFlag(t *testing.T) {
@@ -458,10 +408,10 @@ func TestLegacyImagesOnlyOnManualFlag(t *testing.T) {
 	check(t, len(pattern.FindAllString(trigger, -1)) == 2, "missing boolean workflow dispatch inputs")
 	contains(t, job(t, "changes"), "INCLUDE_LEGACY: ${{ github.event_name == 'workflow_dispatch' && inputs.include_legacy }}")
 	repo := initRepo(t)
-	p := runPlan(t, repo, nil, map[string]string{"CHANGES": `["backend","shared","ingest-py","evt-relay"]`})
+	p := runPlan(t, repo, nil, map[string]string{"CHANGES": `["backend","shared","evt-relay"]`})
 	checkBuild(t, p, expectedServices(false)...)
 	check(t, !p.Release && len(p.Retag) == 0, "unexpected PR release or retags")
-	checkBuild(t, runPlan(t, repo, nil, map[string]string{"CHANGES": `["backend","archiver-py"]`}))
+	checkBuild(t, runPlan(t, repo, nil, map[string]string{"CHANGES": `["backend","evt-relay"]`}))
 	p = runPlan(t, repo, nil, map[string]string{"EVENT_NAME": "workflow_dispatch", "REF": "refs/heads/feature", "INCLUDE_LEGACY": "true"})
 	checkBuild(t, p, legacy...)
 	p = runPlan(t, repo, nil, map[string]string{"EVENT_NAME": "workflow_dispatch", "REF": "refs/heads/feature", "BUILD_ALL": "true", "INCLUDE_LEGACY": "true"})
@@ -486,7 +436,6 @@ func TestLegacyImagesOnlyOnManualFlag(t *testing.T) {
 func TestNoCheckRemoved(t *testing.T) {
 	for name, markers := range map[string][]string{
 		"contracts": {"actionlint@v1.7.12 .github/workflows/backend.yml", "bash .github/tests/test_proto_check.sh", "bash .github/tests/test_dockerignore.sh", "run: make contracts-check", "scripts/tests/test_image_tag.sh"},
-		"py":        {"ruff@0.16.10 check --target-version py314", `pytest "${paths[@]}"`},
 		"go":        {`/bin/golangci-lint" run ./...`, "run: go test -race ./..."},
 		"images":    {"name: Smoke-test the native image", "name: Scan linux/amd64", "name: Scan linux/arm64", "severity: HIGH,CRITICAL", "name: Publish linux/amd64 SPDX SBOM as a workflow artifact", "name: Publish linux/arm64 SPDX SBOM as a workflow artifact", `"attestation-manifest"`},
 		"publish":   {`cosign sign --yes "$IMAGE@$digest"`},

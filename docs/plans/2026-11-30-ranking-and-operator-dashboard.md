@@ -1,5 +1,7 @@
 # 순번표 기반 감축 배분과 운영자 대시보드 구현 계획
 
+> 당시 구현 계획을 기록한 문서다. 현재 Go 빌드·검증 절차는 [README](../../README.md)를 따른다.
+
 - 작성일: 2026-11-30
 - 기준 commit: `f338ef0` (branch `YangJunMan/ranking-dashboard`)
 - 구현 담당: Codex worker (이 worktree에서 구현). 이 문서는 계획만 담는다.

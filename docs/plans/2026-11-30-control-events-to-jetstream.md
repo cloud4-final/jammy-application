@@ -1,5 +1,7 @@
 # 제어 이벤트 JetStream 발행 구현 계획
 
+> 당시 구현 계획을 기록한 문서다. 현재 Go 빌드·검증 절차는 [README](../../README.md)를 따른다.
+
 - 작성일: 2026-11-30
 - 기준 commit: `e328209` (`origin/main`, branch `YangJunMan/control-events`)
 - 구현 담당: Sonnet worker (이 worktree). 이 문서는 계획만 담는다. commit, push, PR은 하지 않는다.
