@@ -82,7 +82,7 @@ jobs:
               - 'libs/**'
               - 'tools/**'
               - 'contracts/**'
-              - 'deploy/**'
+              - 'deploy/compose/**'
               - 'loadtest/**'
               - 'tests/e2e/**'
               - 'scripts/**'
@@ -323,7 +323,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.4'
-          # A cache key of its own: the go.sum-only key is saved by contracts or helm
+          # A cache key of its own: the go.sum-only key is saved by contracts
           # without the golangci-lint build and the -race build cache.
           cache-dependency-path: |
             go.sum
@@ -345,68 +345,12 @@ jobs:
       - if: steps.check.outputs.run == 'true'
         run: go test -race ./...
 
-  helm:
-    name: Test Helm chart
-    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
-    needs: changes
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check Helm chart presence
-        id: check
-        run: |
-          if [[ -f deploy/helm/jammy-platform/Chart.yaml ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
-        if: steps.check.outputs.run == 'true'
-        with:
-          version: v4.3.2
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.check.outputs.run == 'true'
-        with:
-          go-version: '1.27.4'
-      - name: Install pinned Helm test tools
-        if: steps.check.outputs.run == 'true'
-        run: |
-          cd "$RUNNER_TEMP"
-          base=https://github.com/helm-unittest/helm-unittest/releases/download/v1.1.2
-          archive=helm-unittest-linux-amd64-1.1.2.tgz
-          curl_args=(
-            --fail
-            --silent
-            --show-error
-            --location
-            --retry 5
-            --retry-all-errors
-            --retry-delay 5
-            --retry-max-time 60
-            --max-time 30
-            --remote-name
-          )
-          curl "${curl_args[@]}" "$base/$archive"
-          curl "${curl_args[@]}" "$base/helm-unittest-checksum.sha"
-          awk -v archive="$archive" '$2 == "*./_dist/" archive {print $1 "  " archive}' \
-            helm-unittest-checksum.sha | sha256sum --check -
-          export HELM_PLUGINS="$RUNNER_TEMP/helm-plugins"
-          mkdir -p "$HELM_PLUGINS/unittest"
-          tar -xzf "$archive" -C "$HELM_PLUGINS/unittest"
-          printf 'HELM_PLUGINS=%s\n' "$HELM_PLUGINS" >> "$GITHUB_ENV"
-          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7
-          printf '%s\n' "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - if: steps.check.outputs.run == 'true'
-        run: make helm-test
-
   images:
     name: Build and scan / ${{ matrix.service }}
     if: ${{ !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.services != '[]' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    needs: [changes, contracts, py, go, helm]
+    needs: [changes, contracts, py, go]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -663,7 +607,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.release == 'true' && needs.changes.outputs.retag != '[]' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    needs: [changes, contracts, py, go, helm, images, publish]
+    needs: [changes, contracts, py, go, images, publish]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -8,7 +8,7 @@ the account mapping. The portal also checks the tenant ID inside the object.
 
 ## Site A deployment
 
-From the repository root, set `SITE_A_S3_ENDPOINT` and `SITE_A_S3_PREFIX`
+From the [jammy-k8s](https://github.com/cloud4-final/jammy-k8s) repository root, set `SITE_A_S3_ENDPOINT` and `SITE_A_S3_PREFIX`
 to the live `S3_ENDPOINT` and `S3_PREFIX` of
 `jammy-platform-portal-publisher` in namespace `jammy`. Render the portal
 Deployment and Service with the Site A overlay.

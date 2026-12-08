@@ -145,11 +145,11 @@ Trivy로 `0.1.0-secfix` 이미지의 `linux/arm64` Debian 13.8 런타임을 검�
 
 - **2026-11-24 마이그레이션 이미지.** `migrate/migrate:v4.20.1` 대신 같은 `golang-migrate v4.20.1` 소스를 Go 1.27.4로 정적 빌드한다. 빌드 베이스는 `golang:1.27.4-trixie@sha256:c393c00864b56f4404b3fe4d029e47742fbb53ee11506521d2f3377009ad7a3a`, 실행 베이스는 위에서 승인한 Distroless static nonroot index다. PostgreSQL과 내장 file 드라이버를 포함하고 upstream의 테스트용 stub 등록을 제외한다. [upstream 소스](https://github.com/golang-migrate/migrate/tree/v4.20.1/cmd/migrate) · [Go 빌드 이미지](https://hub.docker.com/_/golang/tags?name=1.27.4-trixie)
 
-- **2026-11-24 Helm 차트**. `jammy-platform`의 애플리케이션 버전 `appVersion`을 차트가 배포하는 JAMMY `0.1.0`으로 명시했다.
+- **2026-11-24 Helm 차트**. `jammy-platform`의 애플리케이션 버전 `appVersion`을 차트가 배포하는 JAMMY `0.1.0`으로 명시했다 (차트는 [jammy-k8s](https://github.com/cloud4-final/jammy-k8s)로 분리).
 
-## 운영 HA 실험 도구 (ops/db, 2026-12-05)
+## 운영 HA 실험 도구 (jammy-k8s `ops/db`, 2026-12-05)
 
-DB VM(Ubuntu 24.04, x86_64)에서만 쓰는 시험 도구다. apt 패키지는 쓰지 않고 `/opt/jammy-hadr-<port>/`에 설치하며 실험 후 삭제한다(`ops/db/patroni/revert.sh`).
+DB VM(Ubuntu 24.04, x86_64)에서만 쓰는 시험 도구다. apt 패키지는 쓰지 않고 `/opt/jammy-hadr-<port>/`에 설치하며 실험 후 삭제한다([jammy-k8s](https://github.com/cloud4-final/jammy-k8s) `ops/db/patroni/revert.sh`).
 
 | component | chosen version (exact) | newest available | chosen release date | why (rule clause) | compatibility notes | source URL |
 |---|---|---|---|---|---|---|

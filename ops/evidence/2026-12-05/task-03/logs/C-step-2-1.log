@@ -1,8 +1,0 @@
---- FAIL: TestInstructionRetryAfterCommitReturnsSameID (15.47s)
-    api_test.go:872: retry got 202 {"instruction_id":"idem-1796431493547065000-retry","status":"accepted","received_at":"2026-12-05T00:44:53.705960+00:00"}, want 200 with instruction_id idem-1796431493547065000-first
---- FAIL: TestInstructionRetryAcrossSitesReturnsSameID (0.44s)
-    api_test.go:940: retry at site B got 202 {"instruction_id":"idem-cross-1796431493778320000-retry","status":"accepted","received_at":"2026-12-05T00:44:54.176064+00:00"}, want 200 with instruction_id idem-cross-1796431493778320000-first
-FAIL
-FAIL	github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api	20.009s
-FAIL
-exit=1

@@ -61,7 +61,7 @@
 | Node selector | 기존 control 배치에 `role: control` 사용 | Site A values의 해당 앱 배치에 `jammy.io/role: app` 사용. 일부 워크로드는 `role: ingest` 사용 |
 | 모니터링 | `monitoring` namespace 직접 수집 전환(`jammy-exp-obs` 제거) | `site-a.yaml`, `site-b.yaml` 모두 `monitoringNamespace: monitoring` |
 
-수동 설정과 리소스를 Helm 관리로 편입하기 전에 `helm upgrade`를 하면 운영 설정이 되돌아갈 수 있다. Task 12 롤아웃은 이 편입부터 진행한다. [Site A values](../../deploy/helm/site-values/site-a.yaml) · [Site A portal values](../../deploy/helm/site-values/site-a-portal.yaml)
+수동 설정과 리소스를 Helm 관리로 편입하기 전에 `helm upgrade`를 하면 운영 설정이 되돌아갈 수 있다. Task 12 롤아웃은 이 편입부터 진행한다. [Site A values](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/site-values/site-a.yaml) · [Site A portal values](https://github.com/cloud4-final/jammy-k8s/blob/main/deploy/helm/site-values/site-a-portal.yaml)
 
 ## 6. 남은 일
 
@@ -83,6 +83,6 @@ pgbackrest --stanza=jammy info
 nats stream ls
 ```
 
-- Task별 시험 기록은 [`ops/evidence/2026-12-05/`](../../ops/evidence/2026-12-05)의 `task-NN/`에서, Task 14 시험 자산 SQL 검증 기록은 [`ops/evidence/2026-12-06/task-14/`](../../ops/evidence/2026-12-06/task-14)에서 확인한다. Task 14의 운영 흐름과 최신 서버 상태는 전달된 운영 점검 결과를 반영했다.
-- 현재 Kubernetes 운영 범위는 기본 Helm 배포와 사이트별 운영 values다. 삭제된 `ops/dr` 전환·복귀 절차와 시험 스크립트는 기준 커밋 `ecf17a3`에서 열람할 수 있다. 현행 k3s 설정 적용과 원복은 [`ops/k3s/README.md`](../../ops/k3s/README.md), Patroni 시험 절차는 [`ops/db/patroni/README.md`](../../ops/db/patroni/README.md)를 본다.
+- Task별 시험 기록은 [`ops/evidence/2026-12-05/`](https://github.com/cloud4-final/jammy-k8s/tree/main/ops/evidence/2026-12-05)의 `task-NN/`에서, Task 14 시험 자산 SQL 검증 기록은 [`ops/evidence/2026-12-06/task-14/`](https://github.com/cloud4-final/jammy-k8s/tree/main/ops/evidence/2026-12-06/task-14)에서 확인한다. Task 14의 운영 흐름과 최신 서버 상태는 전달된 운영 점검 결과를 반영했다.
+- 현재 Kubernetes 운영 범위는 기본 Helm 배포와 사이트별 운영 values다. 삭제된 `ops/dr` 전환·복귀 절차와 시험 스크립트는 기준 커밋 `ecf17a3`에서 열람할 수 있다. 현행 k3s 설정 적용과 원복은 [`ops/k3s/README.md`](https://github.com/cloud4-final/jammy-k8s/blob/main/ops/k3s/README.md), Patroni 시험 절차는 [`ops/db/patroni/README.md`](https://github.com/cloud4-final/jammy-k8s/blob/main/ops/db/patroni/README.md)를 본다.
 - 작업 이력은 PR #40~#59를 본다. [PR #40](https://github.com/cloud4-final/jammy-application/pull/40) · [HA/DR 통합 #56](https://github.com/cloud4-final/jammy-application/pull/56) · [Task 14 운영 설정 #57](https://github.com/cloud4-final/jammy-application/pull/57) · [portal-web 이미지 #58](https://github.com/cloud4-final/jammy-application/pull/58) · [Patroni #59](https://github.com/cloud4-final/jammy-application/pull/59)

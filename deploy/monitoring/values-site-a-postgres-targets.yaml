@@ -1,6 +1,0 @@
-postgresExporter:
-  dsnSecretName: pg-mon-prod
-  primaryNode: db-main
-  replicaTargets:
-    - {name: db-a1, port: 9188, dsnSecretKey: DATA_SOURCE_NAME_A1}
-    - {name: db-a2, port: 9189, dsnSecretKey: DATA_SOURCE_NAME_A2}

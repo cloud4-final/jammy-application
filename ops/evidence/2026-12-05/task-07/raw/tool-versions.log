@@ -1,8 +1,0 @@
-go: go version go1.27.4 darwin/arm64
-golangci-lint: golangci-lint has version 2.14.0 built with go1.27.4 from (unknown, modified: ?, mod sum: "h1:ot8QffRa4LzAAEgtvNYrVs9esxQ7xoTwoAv6uhp4ngA=") on (unknown)
-helm: v4.3.2+g8346aaa
-helm plugin: NAME    	VERSION	TYPE  	APIVERSION	PROVENANCE	SOURCE
-unittest	1.1.2  	cli/v1	legacy    	unknown   	unknown
-uv: uv 0.12.24 (5411378eb 2026-10-08 aarch64-apple-darwin)
-kubeconform: v0.6.7
-docker server: 28.3.0

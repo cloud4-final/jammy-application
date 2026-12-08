@@ -1,4 +1,0 @@
-apps/ingest-go/internal/sinkjs/sink.go:29:// A raw publish is retried within the publish retry total (PUBLISH_RETRY_TOTAL)
-apps/ingest-go/main.go:75:		{"PUBLISH_RETRY_TOTAL", "3s", &cfg.publishRetryTotal},
-apps/ingest-go/main.go:90:		return settings{}, errors.New("PUBLISH_RETRY_TOTAL must be positive")
-exit=0

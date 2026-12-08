@@ -1,7 +1,0 @@
-# Task 7 Part P Step 4 evidence
-
-- Commands: ran the three Part P checks (`go test -race -count=1 -v -run TestOnlyLeaderPublishes ./apps/portal-publisher/`, `go test -race -count=1 ./apps/portal-publisher/...`, and `golangci-lint run ./apps/portal-publisher/...`); then the shared full regression (`go test -race -count=1 ./...`, `golangci-lint run ./...`, `gofmt -l libs apps tools`, `uv run --package operator-dashboard pytest apps/operator-dashboard -q`, and `uv run ruff check apps/operator-dashboard tests/e2e`).
-- Output summary: the leader-election test passed; both portal-publisher packages passed; both scoped and repository-wide lint reported `0 issues`; the repository-wide Go race suite exited 0; gofmt emitted no paths; Ruff reported `All checks passed!`. The dashboard command passed with 52 tests in 12.04s. The coordinator confirmed 52 is correct for this branch; 53 includes Part C's test, which is absent from the Part L base. `make helm-test` is for Part H and later, so it was not run for Part P.
-- Tool versions: Go `go1.27.4 darwin/arm64`; golangci-lint `2.14.0`; Helm `v4.3.2+g8346aaa` with unittest plugin `1.1.2`; uv `0.12.24`; kubeconform `v0.6.7`.
-- Raw log: `ops/evidence/2026-12-05/task-07/raw/p-step-4.log`.
-- Code commits verified: Step 1 `5aceb8259c2ebbe9446813d7b13f24cc10336098`; Step 3 `a599761fcc795e71657bda0c1f5d9e6a27856586`. Branch head before this evidence commit: `dc030df7dae563d03bbedd5bcf7a70d7325d8a9c`.

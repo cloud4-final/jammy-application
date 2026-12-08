@@ -1,9 +1,0 @@
-portalWeb:
-  enabled: true
-  nodeSelector:
-    kubernetes.io/hostname: app-main
-  reports:
-    prefix: settlement/
-  service:
-    type: NodePort
-    nodePort: 30082

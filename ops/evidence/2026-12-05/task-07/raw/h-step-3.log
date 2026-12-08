@@ -1,7 +1,0 @@
-fcd20bd feat(helm): two leased replicas for portal-publisher and plantsim
- deploy/helm/jammy-platform/README.md              |  2 +-
- deploy/helm/jammy-platform/templates/_helpers.tpl | 33 ++++++++++++-
- deploy/helm/jammy-platform/templates/rbac.yaml    | 57 +++++++++++++++++++++++
- deploy/helm/jammy-platform/values.yaml            | 10 ++--
- deploy/helm/site-values/site-a.yaml               |  6 +--
- 5 files changed, 99 insertions(+), 9 deletions(-)
