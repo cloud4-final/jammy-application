@@ -90,6 +90,8 @@ ingest:
     replicas: 1
     maxAge: ""         # e.g. 6h (empty uses app default 45m)
     maxBytes: ""       # e.g. 60GiB
+    retention: ""      # ingest-go defaults to limits
+    discard: ""        # ingest-go defaults to new
     quarantine:
       replicas: null   # null: no env, the app follows JS_REPLICAS
       maxAge: ""       # e.g. 168h

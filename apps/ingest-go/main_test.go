@@ -6,7 +6,46 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go/jetstream"
 )
+
+func TestRawPolicyEnv(t *testing.T) {
+	t.Setenv("SITE_ID", "test")
+	t.Setenv("PIPELINE_MODE", "jetstream")
+	t.Setenv("NATS_URL", "nats://localhost")
+	t.Setenv("INGEST_STREAM", "raw-a1")
+
+	for _, tc := range []struct {
+		name, retention, discard, invalid string
+		wantRetention                     jetstream.RetentionPolicy
+		wantDiscard                       jetstream.DiscardPolicy
+	}{
+		{name: "defaults", wantRetention: jetstream.LimitsPolicy, wantDiscard: jetstream.DiscardNew},
+		{name: "explicit", retention: "interest", discard: "old", wantRetention: jetstream.InterestPolicy, wantDiscard: jetstream.DiscardOld},
+		{name: "invalid retention", retention: "workqueue", invalid: "JS_RETENTION"},
+		{name: "invalid discard", discard: "drop", invalid: "JS_DISCARD"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.retention != "" {
+				t.Setenv("JS_RETENTION", tc.retention)
+			}
+			if tc.discard != "" {
+				t.Setenv("JS_DISCARD", tc.discard)
+			}
+			cfg, err := load()
+			if tc.invalid != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.invalid) {
+					t.Fatalf("load error = %v, want %s diagnostic", err, tc.invalid)
+				}
+				return
+			}
+			if err != nil || cfg.retention != tc.wantRetention || cfg.discard != tc.wantDiscard {
+				t.Fatalf("load returned retention=%v discard=%v err=%v, want %v/%v", cfg.retention, cfg.discard, err, tc.wantRetention, tc.wantDiscard)
+			}
+		})
+	}
+}
 
 func TestRejectInvalidParityEnv(t *testing.T) {
 	t.Setenv("SITE_ID", "test")

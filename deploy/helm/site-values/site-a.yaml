@@ -65,7 +65,9 @@ ingest:
   jetstream:
     replicas: 3
     maxAge: 6h
-    maxBytes: 5GiB
+    maxBytes: 6GiB
+    retention: interest
+    discard: old
     quarantine:
       replicas: 3
       maxAge: 168h
