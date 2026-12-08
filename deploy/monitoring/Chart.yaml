@@ -1,0 +1,6 @@
+apiVersion: v2
+name: jammy-monitoring
+description: Site A metrics and log collection stack
+type: application
+version: 0.1.0
+appVersion: "1.157.0"
