@@ -10,7 +10,7 @@
 | `sequence` | `evt-sequence` | `jammy.evt.sequence.<site>` | `leader_generation`, `site_lease_state` |
 | `status` | `evt-status` | `jammy.evt.status.<site>` | `summary_1m`, `incidents` |
 
-The default `<site>` for site A is `a` (`EVT_SUBJECT_SITE`). B1 reads mirror streams. The B1 NATS operator chooses the mirror names.
+`<site>` for site A is `a`, set with the required `EVT_SUBJECT_SITE`. B1 reads mirror streams. The B1 NATS operator chooses the mirror names.
 
 ## Delivery semantics
 

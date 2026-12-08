@@ -145,7 +145,7 @@ up-mvp up-split:
 		fi; \
 		keys_tmp=$$(mktemp "$(LOCAL_HMAC_KEYS).XXXXXXXX"); \
 		trap 'rm -f "$$keys_tmp"' EXIT; \
-		printf '%s' "$$secret" | python3 -c 'import json, sys; print(json.dumps({"key-a": sys.stdin.read()}))' > "$$keys_tmp"; \
+		printf '%s' "$$secret" | jq -Rs '{"key-a": .}' > "$$keys_tmp"; \
 		if ! cmp -s "$$keys_tmp" "$(LOCAL_HMAC_KEYS)"; then \
 			chmod 644 "$$keys_tmp"; \
 			mv -f "$$keys_tmp" "$(LOCAL_HMAC_KEYS)"; \
@@ -154,7 +154,7 @@ up-mvp up-split:
 			fi; \
 		fi; \
 		$(COMPOSE_LOCAL) --profile "$(profile)" up --detach $(apps); \
-		python3 tests/e2e/wait_ready.py "$(profile)"; \
+		go run ./tests/e2e/cmd/wait-ready "$(profile)"; \
 	fi
 
 down:
@@ -180,16 +180,9 @@ py-test:
 		"operator-dashboard:apps/operator-dashboard" \
 		"ingest-py:apps/ingest-py" \
 		"processor-py:apps/processor-py" \
-		"archiver-py:apps/archiver-py" \
-		"jammy-common:deploy/compose/aws:scripts"; do \
-		pkg=$${entry%%:*}; rest=$${entry#*:}; dir=$${rest%%:*}; \
-		paths="$$dir"; \
-		if [ "$$rest" != "$$dir" ]; then \
-			[ -f "$$dir/test_init_aws.py" ] || continue; \
-			paths="$$dir $${rest#*:}"; \
-		else \
-			[ -f "$$dir/pyproject.toml" ] || continue; \
-		fi; \
+		"archiver-py:apps/archiver-py"; do \
+		pkg=$${entry%%:*}; paths=$${entry#*:}; \
+		[ -f "$$paths/pyproject.toml" ] || continue; \
 		uvx --python 3.14.10 ruff@0.16.10 check --target-version py314 $$paths; \
 		uv run --frozen --python 3.14.10 --package "$$pkg" \
 			--with pytest==9.1.1 --with testcontainers==4.14.2 --with httpx==0.28.1 \
@@ -199,10 +192,8 @@ py-test:
 e2e:
 	@case "$(IMPL)" in go|py) ;; *) echo "invalid IMPL=$(IMPL) (expected go or py)" >&2; exit 2;; esac
 	@case "$(ARM)" in mvp|split) ;; *) echo "invalid ARM=$(ARM) (expected mvp or split)" >&2; exit 2;; esac
-	@if [ -f uv.lock ]; then \
-		E2E_IMPL="$(IMPL)" E2E_ARM="$(ARM)" uv run --package jammy-e2e pytest tests/e2e -v $(PYTEST_ARGS); \
-	else \
-		uv venv --allow-existing --quiet .venv && \
-		uv pip install --quiet -r tests/e2e/pyproject.toml && \
-		E2E_IMPL="$(IMPL)" E2E_ARM="$(ARM)" uv run --no-sync --package jammy-e2e pytest tests/e2e -v $(PYTEST_ARGS); \
-	fi
+	E2E_RUN=1 E2E_IMPL="$(IMPL)" E2E_ARM="$(ARM)" go test -count=1 -v -timeout=20m ./tests/e2e $(GO_TEST_ARGS)
+
+.PHONY: fixtures
+fixtures:
+	go run ./contracts/testdata/gen -output contracts/testdata

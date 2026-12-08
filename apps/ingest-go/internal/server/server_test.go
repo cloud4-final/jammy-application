@@ -93,7 +93,7 @@ func compress(t *testing.T, body []byte) []byte {
 func intake(t *testing.T, sink server.Sink, inflight int) *server.Intake {
 	t.Helper()
 	handler, err := server.New(server.Config{
-		Instance: "ingress-1", MaxBody: 16 << 20, MaxDecoded: 64 << 20, Inflight: inflight,
+		Instance: "ingress-1", MaxBody: 16 << 20, MaxDecoded: 64 << 20, InflightBytes: 768 << 20, Inflight: inflight,
 		Gate: gate.Config{MaxPast: 24 * time.Hour, MaxFuture: 5 * time.Minute},
 	}, sink, noop.NewMeterProvider().Meter("test"))
 	return must(t, handler, err)
@@ -691,7 +691,7 @@ func TestInflightGauges(t *testing.T) {
 
 	sink := blockedSink{make(chan struct{}), make(chan struct{})}
 	h, err := server.New(server.Config{
-		Instance: "ingress-1", MaxBody: 16 << 20, MaxDecoded: 64 << 20, Inflight: 3,
+		Instance: "ingress-1", MaxBody: 16 << 20, MaxDecoded: 64 << 20, InflightBytes: 768 << 20, Inflight: 3,
 		Gate: gate.Config{MaxPast: 24 * time.Hour, MaxFuture: 5 * time.Minute},
 	}, sink, provider.Meter("ingest"))
 	mustOK(t, err)
@@ -1080,4 +1080,104 @@ func TestReadyzIgnoresQuarantineStream(t *testing.T) {
 	if got := streamInfo(t, js, "raw-a1").Config.Name; got != "raw-a1" {
 		t.Fatalf("raw stream = %q, want raw-a1", got)
 	}
+}
+
+func TestInflightByteLimit429AndRelease(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	sink := blockingFirstSink{entered: entered, release: release}
+	const maxBody, maxDecoded = 64 << 10, 128 << 10
+	h, err := server.New(server.Config{
+		MaxBody: maxBody, MaxDecoded: maxDecoded, Inflight: 2,
+		InflightBytes: (1 << 20) + 2*maxBody + 4*maxDecoded,
+		Gate:          gate.Config{MaxPast: time.Hour, MaxFuture: time.Hour},
+	}, &sink, otel.Meter("test"))
+	mustOK(t, err)
+	h.SetReady(true)
+	var stream bytes.Buffer
+	encoder, err := zstd.NewWriter(&stream)
+	mustOK(t, err)
+	_, err = encoder.Write(marshal(t, sample()))
+	mustOK(t, err)
+	mustOK(t, encoder.Close())
+	body := stream.Bytes()
+	postUnknownLength := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/v1/batches", bytes.NewReader(body))
+		r.ContentLength = -1
+		r.Header.Set("Content-Type", protobuf)
+		r.Header.Set("Content-Encoding", "zstd")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- postUnknownLength() }()
+	select {
+	case <-entered:
+	case result := <-done:
+		t.Fatalf("first request returned early: %d %s", result.Code, result.Body)
+	case <-time.After(2 * time.Second):
+		t.Fatal("first request did not reach storage")
+	}
+	second := postUnknownLength()
+	close(release)
+	receipt(t, <-done)
+	if second.Code != http.StatusTooManyRequests || second.Header().Get("Retry-After") != "1" {
+		t.Fatalf("second request: %d %v", second.Code, second.Header())
+	}
+	receipt(t, postUnknownLength())
+}
+
+// A frame that declares its decoded size must not reserve the maximum, or the
+// default budget would admit only two concurrent zstd requests.
+func TestInflightByteBudgetUsesDeclaredZstdSize(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	sink := blockingFirstSink{entered: entered, release: release}
+	h, err := server.New(server.Config{
+		MaxBody: 16 << 20, MaxDecoded: 64 << 20, Inflight: 2, InflightBytes: 289 << 20,
+		Gate: gate.Config{MaxPast: time.Hour, MaxFuture: time.Hour},
+	}, &sink, otel.Meter("test"))
+	mustOK(t, err)
+	h.SetReady(true)
+	// Encoders omit the size below 256 bytes, so repeat the event.
+	batch := sample()
+	for range 8 {
+		batch.Events = append(batch.Events, batch.Events[0])
+	}
+	body := compress(t, marshal(t, batch))
+	post := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/v1/batches", bytes.NewReader(body))
+		r.Header.Set("Content-Type", protobuf)
+		r.Header.Set("Content-Encoding", "zstd")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- post() }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first request did not reach storage")
+	}
+	second := post()
+	close(release)
+	receipt(t, <-done)
+	receipt(t, second)
+}
+
+type blockingFirstSink struct {
+	entered, release chan struct{}
+	started          atomic.Bool
+}
+
+func (s *blockingFirstSink) Store(ctx context.Context, _ server.Batch) (bool, error) {
+	if !s.started.Swap(true) {
+		close(s.entered)
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+	return false, nil
 }

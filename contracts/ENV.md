@@ -85,6 +85,9 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `SQS_QUEUE_URL` | Empty | No | Empty disables SQS ingestion. The lease holder long-polls 20 s for up to 10 messages and deletes, without storing, messages whose `valid_until` attribute (Unix seconds, set by the command router) has passed. Unprocessed messages are made visible again at once when the lease is lost or a message fails. |
 | `SQS_ENDPOINT` | — | No | SQS endpoint override. |
 | `DISPATCH_POLL_SECONDS` | `1` | No | Dispatch polling interval. |
+| `DISPATCH_CYCLE_TIMEOUT_SECONDS` | `60` | No | Deadline for the database work of one dispatch cycle; positive. A command already sent still records its result. |
+| `DISPATCH_DB_STATEMENT_TIMEOUT_SECONDS` | `15` | No | PostgreSQL `statement_timeout` for dispatcher connections; positive. |
+| `DISPATCH_DB_LOCK_TIMEOUT_SECONDS` | `3` | No | PostgreSQL `lock_timeout` for dispatcher connections; positive. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance check grace period. |
 | `COMPLIANCE_TOLERANCE` | `0.05` | No | Allowed shortfall as a fraction of target reduction, greater than 0 and at most 1. |
 | `ALLOCATION_STATE_MAX_AGE` | `120s` | No | Older solar readings contribute zero output to allocation (and mark plants `no_telemetry` in `ranking` mode). |
@@ -124,6 +127,7 @@ instruction-api does not connect to NATS.
 | `INGEST_MAX_BODY_BYTES` | `16MiB` | No | Wire request size limit. |
 | `INGEST_MAX_DECOMPRESSED_BYTES` | `64MiB` | No | Decompressed request size limit. |
 | `INGEST_MAX_INFLIGHT` | `64` | No | Inflight request limit. |
+| `INGEST_INFLIGHT_BYTES` | `768MiB` | No | Ingest-go. Estimated memory budget for inflight requests: 1 MiB plus 2 × wire size plus 4 × decoded size each. A zstd frame that omits its content size counts as `INGEST_MAX_DECOMPRESSED_BYTES`. A request over the remaining budget gets `429` with `Retry-After: 1`. Startup fails if one maximum-size request does not fit. The default fits a `2Gi` limit with `GOMEMLIMIT=1800MiB`. |
 | `GATE_MAX_PAST` | `24h` | No | Earliest acceptable event time. Also supplies the partition lookback. |
 | `GATE_MAX_FUTURE` | `5m` | No | Latest acceptable event time. |
 | `JS_MAX_AGE` | `45m` | No | Raw stream retention age. |
@@ -146,6 +150,7 @@ JetStream uses file storage, no stream compression, and a 2-minute duplicate win
 | `CONSUMER_NAME` | `processor` | No | Consumer and batch deduplication owner. |
 | `ACK_WAIT_SECONDS` | `30` | No | JetStream acknowledgement deadline. |
 | `MAX_ACK_PENDING` | `1000` | No | JetStream consumer pending limit. |
+| `INGEST_MAX_DECOMPRESSED_BYTES` | `64MiB` | No | Processor-go in `jetstream` mode. Decode limit for raw messages; set the same value as ingest. |
 | `PROCESSOR_MAX_DELIVER` | `10` | No | Maximum JetStream delivery attempts per message before the broker stops redelivering it. |
 | `FETCH_BATCH` | `64` | No | JetStream fetch batch size. |
 | `STATE_FLUSH_SECONDS` | `1` | No | Latest-state upsert interval. |
@@ -173,7 +178,7 @@ evt-relay always requires `DATABASE_URL` and `NATS_URL`. It does not read `PIPEL
 
 | Variable | Default | Required | Use |
 | --- | --- | --- | --- |
-| `EVT_SUBJECT_SITE` | `a` | No | Last subject token. Matches `^[a-z0-9][a-z0-9-]*$`. |
+| `EVT_SUBJECT_SITE` | — | Yes | Last subject token. Matches `^[a-z0-9][a-z0-9-]*$`. |
 | `EVT_RELAY_NAME` | `evt-relay` | No | Nonempty `relay` value of the cursor rows. Not used in `Nats-Msg-Id`. |
 | `EVT_TABLES` | All seven tables | No | List of known table names to publish. |
 | `EVT_POLL_INTERVAL` | `2s` | No | Poll interval for the `instruction` and `sequence` classes. At least `1s`. |
@@ -191,6 +196,25 @@ evt-relay always requires `DATABASE_URL` and `NATS_URL`. It does not read `PIPEL
 | --- | --- | --- | --- |
 | `PORTAL_INTERVAL_SECONDS` | `60` | No | Publish interval. |
 | `PORTAL_PREFIX` | `portal` | No | Prefix for tenant JSON views. |
+
+## portal-web
+
+portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIMEOUT_SECONDS` from the common table.
+
+| Variable | Default | Required | Use |
+| --- | --- | --- | --- |
+| `PORTAL_USERS_FILE` | — | Yes | Path to the JSON portal accounts. |
+| `PORTAL_PREFIX` | `portal` | No | Prefix for tenant JSON views; match portal-publisher. |
+| `PORTAL_LISTEN_ADDR` | `:8080` | No | HTTP listen address. |
+| `PORTAL_REPORTS_BUCKET` | — | With `PORTAL_REPORTS_PREFIX` | Bucket for confirmed reports. |
+| `PORTAL_REPORTS_PREFIX` | Empty | No | Empty disables confirmed reports. |
+
+## ssh-login
+
+| Variable | Default | Required | Use |
+| --- | --- | --- | --- |
+| `SSH_LOGIN_DASHBOARD_ADDR` | `127.0.0.1:18081` | No | Dashboard listen address; the `-dashboard-addr` flag takes precedence. |
+| `SSH_LOGIN_PORTAL_ADDR` | `127.0.0.1:18082` | No | Portal listen address; the `-portal-addr` flag takes precedence. |
 
 ## plantsim
 

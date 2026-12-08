@@ -23,6 +23,7 @@ func setValid(t *testing.T) {
 		t.Setenv(name, "") // restores the original value after the test
 		_ = os.Unsetenv(name)
 	}
+	t.Setenv("EVT_SUBJECT_SITE", "b")
 }
 
 func TestLoadRejectsInvalidNATSURL(t *testing.T) {
@@ -36,7 +37,7 @@ func TestLoadRejectsInvalidNATSURL(t *testing.T) {
 }
 
 func TestLoadRequired(t *testing.T) {
-	for _, name := range []string{"SITE_ID", "DATABASE_URL", "NATS_URL"} {
+	for _, name := range []string{"SITE_ID", "DATABASE_URL", "NATS_URL", "EVT_SUBJECT_SITE"} {
 		t.Run(name, func(t *testing.T) {
 			setValid(t)
 			t.Setenv(name, "")
@@ -61,7 +62,7 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	want := []string{"instructions", "commands", "compliance", "leader_generation", "site_lease_state", "summary_1m", "incidents"}
 	switch {
-	case r.Site != "a", r.Name != "evt-relay", !slices.Equal(names, want),
+	case r.Site != "b", r.Name != "evt-relay", !slices.Equal(names, want),
 		r.PollInterval != 2*time.Second, r.StatusInterval != 30*time.Second,
 		r.BatchSize != 500, r.Lookback != 2*time.Hour, r.StartMode != "all",
 		cfg.createStreams, cfg.replicas != 3, cfg.maxAge != 72*time.Hour,

@@ -19,6 +19,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+const recordTimeout = 15 * time.Second
+
 type commandBody struct {
 	CommandID     string `json:"command_id"`
 	InstructionID string `json:"instruction_id"`
@@ -39,8 +41,17 @@ func isoformat(t time.Time) string {
 }
 
 // send delivers one command and records its result. It returns false when the
-// leader or lease fence forbids further sends for this instruction.
-func (d *Dispatcher) send(ctx context.Context, inst *claimed, cmd command, generation, epoch int64) (bool, error) {
+// leader or lease fence, or the cycle deadline, forbids further sends.
+//
+// cycle only decides whether a send may start. The database calls run on the
+// leader connection, where a canceled context drops leadership and with it the
+// results of the other sends in flight, so they get their own bound.
+func (d *Dispatcher) send(cycle, gateway context.Context, inst *claimed, cmd command, generation, epoch int64) (bool, error) {
+	if cycle.Err() != nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(gateway, recordTimeout)
+	defer cancel()
 	active := d.ActiveLease(ctx)
 	if !active.Active || active.Epoch != epoch || generation != d.leader.Generation() || !inst.validUntil.After(time.Now()) {
 		return false, nil
@@ -59,11 +70,18 @@ func (d *Dispatcher) send(ctx context.Context, inst *claimed, cmd command, gener
 		return false, nil
 	}
 
-	result := d.post(ctx, commandBody{
+	if cycle.Err() != nil {
+		return false, nil
+	}
+	result := d.post(gateway, commandBody{
 		CommandID: cmd.id, InstructionID: inst.id, AssetID: cmd.assetID, ReductionKW: cmd.reductionKW,
 		Generation: generation, Epoch: epoch, ValidUntil: isoformat(inst.validUntil),
 	})
 	d.commands.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+
+	// An unrecorded result means a resend. The send can outlast the first bound.
+	ctx, cancelRecord := context.WithTimeout(gateway, recordTimeout)
+	defer cancelRecord()
 
 	if !d.leader.IsHeld(ctx) || d.leader.Generation() != generation {
 		return false, nil

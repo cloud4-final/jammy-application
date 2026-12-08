@@ -164,7 +164,7 @@ func TestAdminEndpointsSeparateFromPublic(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = probe.Shutdown(context.Background()) })
 	finished := make(chan error, 1)
-	go func() { finished <- serve(ctx, public, newApp(nil, testSettings(), nil), probe, 0) }()
+	go func() { finished <- serve(ctx, public, newApp(nil, testSettings(), nil), probe, time.Second) }()
 	client := newUpstreamClient()
 	defer client.CloseIdleConnections()
 	for _, path := range []string{"/livez", "/readyz", "/metrics"} {

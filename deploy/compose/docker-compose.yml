@@ -171,6 +171,7 @@ services:
       <<: *writer-env
       INSTANCE_ID: ingest-a1
       INGEST_STREAM: raw-a1
+      JS_MAX_BYTES: ${JS_MAX_BYTES:-60GiB}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     ports:
       - "127.0.0.1:18081:8080"
@@ -185,6 +186,7 @@ services:
       PIPELINE_MODE: jetstream
       INSTANCE_ID: ingest-a2
       INGEST_STREAM: raw-a2
+      JS_MAX_BYTES: ${JS_MAX_BYTES:-60GiB}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     ports:
       - "127.0.0.1:18082:8080"
@@ -262,7 +264,11 @@ services:
   plantsim:
     <<: *app
     profiles: [mvp, split]
-    image: ghcr.io/cloud4-final/jammy-application/plantsim:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
+    build:
+      context: ../..
+      dockerfile: tools/plantsim/Dockerfile
+    image: jammy-local/plantsim:${JAMMY_LOCAL_TAG:-0.1.0}
+    pull_policy: build
     environment:
       <<: *common-env
     ports:

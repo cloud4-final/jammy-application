@@ -127,7 +127,7 @@ func TestLeaderFencesDuringStalledRenewalAndRecovers(t *testing.T) {
 	if fl.Generation() != 0 || d.ActiveLease(ctx).Active {
 		t.Fatal("stalled renewal did not fence")
 	}
-	if claimed, err := d.DispatchOne(ctx, ctx); claimed || err != nil {
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
 		t.Fatalf("dispatch while fenced: %v %v", claimed, err)
 	}
 	if got := row(fl.lastExec()); got != "site-a false 1 true 11" {

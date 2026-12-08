@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -243,11 +244,11 @@ func (a *login) issue(user, password string, previous *http.Cookie) string {
 	return token
 }
 
-func run(dashboard, portal string) error {
+func run(cfg settings) error {
 	type profile struct{ addr, title, cookie, upstream string }
 	profiles := []profile{
-		{"127.0.0.1:18081", "JAMMY 운영자 대시보드", "jammy_dashboard_session", dashboard},
-		{"127.0.0.1:18082", "JAMMY 사업자 포털", "jammy_portal_session", portal},
+		{cfg.dashboardAddr, "JAMMY 운영자 대시보드", "jammy_dashboard_session", cfg.dashboard},
+		{cfg.portalAddr, "JAMMY 사업자 포털", "jammy_portal_session", cfg.portal},
 	}
 	var servers []*http.Server
 	var listeners []net.Listener
@@ -286,11 +287,38 @@ func run(dashboard, portal string) error {
 	return err
 }
 
+type settings struct {
+	dashboard, portal         string
+	dashboardAddr, portalAddr string
+}
+
+func parseArgs(args []string, getenv func(string) string) (settings, error) {
+	var cfg settings
+	dashboardAddr := getenv("SSH_LOGIN_DASHBOARD_ADDR")
+	if dashboardAddr == "" {
+		dashboardAddr = "127.0.0.1:18081"
+	}
+	portalAddr := getenv("SSH_LOGIN_PORTAL_ADDR")
+	if portalAddr == "" {
+		portalAddr = "127.0.0.1:18082"
+	}
+	flags := flag.NewFlagSet("ssh-login", flag.ContinueOnError)
+	flags.StringVar(&cfg.dashboard, "dashboard", "", "Dashboard upstream HTTP origin")
+	flags.StringVar(&cfg.portal, "portal", "", "Portal upstream HTTP origin")
+	flags.StringVar(&cfg.dashboardAddr, "dashboard-addr", dashboardAddr, "Dashboard listen address")
+	flags.StringVar(&cfg.portalAddr, "portal-addr", portalAddr, "Portal listen address")
+	return cfg, flags.Parse(args)
+}
+
 func main() {
-	dashboard := flag.String("dashboard", "", "Dashboard upstream HTTP origin")
-	portal := flag.String("portal", "", "Portal upstream HTTP origin")
-	flag.Parse()
-	if err := run(*dashboard, *portal); err != nil {
+	cfg, err := parseArgs(os.Args[1:], os.Getenv)
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		os.Exit(2)
+	}
+	if err := run(cfg); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -11,15 +11,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/cloud4-final/jammy-application/libs/go/codec"
-	"github.com/cloud4-final/jammy-application/libs/go/gate"
-	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
+	"github.com/klauspost/compress/zstd"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/cloud4-final/jammy-application/libs/go/codec"
+	"github.com/cloud4-final/jammy-application/libs/go/gate"
+	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 )
 
 const route = "/v1/batches"
@@ -28,7 +30,51 @@ type Config struct {
 	Instance            string
 	MaxBody, MaxDecoded int64
 	Inflight            int
+	InflightBytes       int64
 	Gate                gate.Config
+}
+
+// ValidateInflightBudget ensures a request at both size limits can be admitted.
+func (cfg Config) ValidateInflightBudget() error {
+	// Check the reserve without overflowing when the size envs are very large.
+	remaining := cfg.InflightBytes - requestOverhead
+	if remaining < 0 || cfg.MaxBody > remaining/2 || cfg.MaxDecoded > (remaining-2*cfg.MaxBody)/4 {
+		return errors.New("INGEST_INFLIGHT_BYTES is too small for the configured request size limits")
+	}
+	return nil
+}
+
+const requestOverhead = 1 << 20
+
+// requestBytes is the reservation made before the body is read: the wire buffers
+// and, for uncompressed input, the decoded envelope that shares them.
+func (cfg Config) requestBytes(r *http.Request) int64 {
+	wire := cfg.MaxBody
+	if r.ContentLength >= 0 {
+		wire = min(r.ContentLength, wire)
+	}
+	if isZstd(r) {
+		return requestOverhead + 2*wire
+	}
+	return requestOverhead + 2*wire + 4*min(wire, cfg.MaxDecoded)
+}
+
+func isZstd(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "zstd")
+}
+
+// zstdBytes reserves for the decoder window, chunks, joined output and decoded
+// envelope. The frame header gives the size; a frame without one may reach the limit.
+func (cfg Config) zstdBytes(wire []byte) int64 {
+	var header zstd.Header
+	if err := header.Decode(wire); err != nil {
+		return 0 // the decoder rejects the frame before it allocates
+	}
+	size := uint64(cfg.MaxDecoded)
+	if header.HasFCS {
+		size = min(size, max(header.FrameContentSize, header.WindowSize))
+	}
+	return 4 * int64(size)
 }
 
 type Batch struct {
@@ -65,12 +111,16 @@ type Intake struct {
 	handler           http.Handler
 	slots             chan struct{}
 	inflight          atomic.Int64
+	reservedBytes     atomic.Int64
 	ready, draining   atomic.Bool
 	events, bytes     metric.Int64Counter
 	duration, storage metric.Float64Histogram
 }
 
 func New(cfg Config, sink Sink, meter metric.Meter) (*Intake, error) {
+	if err := cfg.ValidateInflightBudget(); err != nil {
+		return nil, err
+	}
 	i := &Intake{config: cfg, sink: sink, slots: make(chan struct{}, cfg.Inflight)}
 	var eventsErr, bytesErr, durationErr, storageErr, inflightErr, limitErr error
 	i.events, eventsErr = meter.Int64Counter("jammy_ingest_events")
@@ -207,7 +257,23 @@ func (i *Intake) submit(w http.ResponseWriter, r *http.Request) {
 		status = problem(w, http.StatusTooManyRequests, "too_many_requests", "Too Many Requests", "Ingest is busy", "1")
 		return
 	}
+	weight := i.config.requestBytes(r)
+	if !i.reserve(weight) {
+		w.Header().Set("Connection", "close")
+		status = busy(w)
+		return
+	}
+	defer i.reservedBytes.Add(-weight)
 	status = i.accept(ctx, w, r, received)
+}
+
+func (i *Intake) reserve(weight int64) bool {
+	for used := i.reservedBytes.Load(); weight <= i.config.InflightBytes-used; used = i.reservedBytes.Load() {
+		if i.reservedBytes.CompareAndSwap(used, used+weight) {
+			return true
+		}
+	}
+	return false
 }
 
 func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Request, received time.Time) int {
@@ -223,6 +289,13 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	media, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	media = strings.ToLower(strings.TrimSpace(media))
 	encoding := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
+	if isZstd(r) {
+		weight := i.config.zstdBytes(wire)
+		if !i.reserve(weight) {
+			return busy(w)
+		}
+		defer i.reservedBytes.Add(-weight)
+	}
 	batch, decoded, err := codec.DecodeBatch(wire, media, encoding, i.config.MaxBody, i.config.MaxDecoded)
 	if err != nil {
 		var failure *codec.HTTPError
@@ -269,6 +342,10 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 
 func eventLabels(result, reason string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String("result", result), attribute.String("reason", reason))
+}
+
+func busy(w http.ResponseWriter) int {
+	return problem(w, http.StatusTooManyRequests, "too_many_requests", "Too Many Requests", "Ingest is busy", "1")
 }
 
 func tooLarge(w http.ResponseWriter, detail string) int {

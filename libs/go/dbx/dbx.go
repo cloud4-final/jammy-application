@@ -69,8 +69,7 @@ func Open(ctx context.Context) (*pgxpool.Pool, error) {
 	return OpenConfig(ctx, cfg)
 }
 
-// OpenConfig applies the shared dial, failover and health settings to a pool
-// config prepared by a service.
+// OpenConfig applies the shared transport defaults to a customized pool configuration.
 func OpenConfig(ctx context.Context, cfg *pgxpool.Config) (*pgxpool.Pool, error) {
 	cfg.HealthCheckPeriod = healthCheckPeriod
 	cfg.MaxConnLifetime = maxConnLifetime
