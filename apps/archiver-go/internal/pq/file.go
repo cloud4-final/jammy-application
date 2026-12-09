@@ -64,7 +64,9 @@ type Row struct {
 }
 
 type File struct {
-	Rows, Size       int64
+	Rows, Size int64
+	// RawBytes is the sum of the encoded row sizes before compression.
+	RawBytes         int64
 	SHA256           string
 	MinTime, MaxTime time.Time
 	SchemaVersion    int32
@@ -143,6 +145,7 @@ func StageFrom(dir string, rows iter.Seq2[Row, error], level int, options ...par
 			file.MaxTime = ts
 		}
 		file.Rows++
+		file.RawBytes += int64(rowBytes)
 		buffer = append(buffer, row)
 		bufferBytes += rowBytes
 		if bufferBytes >= rowGroupBytes {

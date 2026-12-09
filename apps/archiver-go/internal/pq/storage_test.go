@@ -1,6 +1,7 @@
 package pq
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -108,5 +109,46 @@ func TestValidateIOErrorIsNotInvalidParquet(t *testing.T) {
 	pathErr = nil
 	if !errors.As(err, &pathErr) {
 		t.Fatalf("commitStaged error = %v, want wrapped *fs.PathError", err)
+	}
+}
+
+type memObjects struct{ data map[string][]byte }
+
+func (m *memObjects) Put(_ context.Context, key string, body io.ReadSeeker, _ int64, _ string) error {
+	b, err := io.ReadAll(body)
+	m.data[key] = b
+	return err
+}
+func (m *memObjects) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	b, ok := m.data[key]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+func (m *memObjects) Exists(_ context.Context, key string) (bool, error) {
+	_, ok := m.data[key]
+	return ok, nil
+}
+func (m *memObjects) List(context.Context, string) ([]string, error) { return nil, nil }
+
+func TestUploadedRawReportsEncodedRowBytes(t *testing.T) {
+	rows := []Row{
+		{EventID: "e1", RoutingKey: "r", Profile: "solar", SchemaVersion: 1, IngestID: "i1", Payload: []byte("abcd")},
+		{EventID: "e22", RoutingKey: "rk", Profile: "solar", SchemaVersion: 1, IngestID: "i1", Payload: []byte("xy")},
+	}
+	var want int64
+	for _, r := range rows {
+		want += int64(len(r.EventID) + len(r.RoutingKey) + len(r.Profile) + len(r.IngestID) + len(r.Payload) + 28)
+	}
+	var calls int
+	var got int64
+	archive := Archive{Objects: &memObjects{data: map[string][]byte{}}, Dir: t.TempDir(), Level: 1,
+		UploadedRaw: func(_ context.Context, n int64) { calls++; got += n }}
+	if _, _, err := archive.Write(t.Context(), "raw/a.parquet", Rows(rows), Manifest{Source: "direct-db"}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || got != want {
+		t.Fatalf("UploadedRaw calls=%d bytes=%d, want 1 call with %d", calls, got, want)
 	}
 }

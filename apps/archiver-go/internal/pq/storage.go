@@ -186,7 +186,9 @@ type Archive struct {
 	Dir      string
 	Level    int
 	Uploaded func(context.Context, int64, time.Duration)
-	Written  func(context.Context)
+	// UploadedRaw receives the uncompressed row bytes of a file after Uploaded.
+	UploadedRaw func(context.Context, int64)
+	Written     func(context.Context)
 	// Enqueue, when set, durably records a verified object before its manifest
 	// is written. The reader is valid only during the call.
 	Enqueue func(context.Context, ReplicaObject, io.ReaderAt) error
@@ -217,7 +219,7 @@ func (a Archive) commitStaged(ctx context.Context, path string, file File, key s
 		return Ref{}, manifest, fmt.Errorf("validate staged archive %s: %w: %w", key, ErrInvalidParquet, err)
 	}
 	ref := Ref{key, file.Rows, file.SHA256}
-	if err := a.upload(ctx, path, key, file.Size); err != nil {
+	if err := a.upload(ctx, path, key, file.Size, file.RawBytes); err != nil {
 		return Ref{}, manifest, fmt.Errorf("upload archive %s: %w", key, err)
 	}
 	if err := a.Verify(ctx, ref); err != nil {
@@ -238,7 +240,7 @@ func (a Archive) commitStaged(ctx context.Context, path string, file File, key s
 	return ref, manifest, err
 }
 
-func (a Archive) upload(ctx context.Context, path, key string, size int64) error {
+func (a Archive) upload(ctx context.Context, path, key string, size, rawBytes int64) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -250,6 +252,9 @@ func (a Archive) upload(ctx context.Context, path, key string, size int64) error
 	}
 	if a.Uploaded != nil {
 		a.Uploaded(ctx, size, time.Since(start))
+	}
+	if a.UploadedRaw != nil {
+		a.UploadedRaw(ctx, rawBytes)
 	}
 	return nil
 }
