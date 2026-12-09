@@ -1,10 +1,21 @@
 package natsx
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/nats-io/nats.go"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 func TestConnectReturnsWhileServerUnavailable(t *testing.T) {
@@ -121,5 +132,79 @@ func TestReconnectWaitIs250ms(t *testing.T) {
 	}
 	if conn.Opts.ReconnectJitter != 250*time.Millisecond || conn.Opts.ReconnectJitterTLS != 250*time.Millisecond {
 		t.Fatalf("reconnect jitter = %v (plain), %v (TLS), want 250ms", conn.Opts.ReconnectJitter, conn.Opts.ReconnectJitterTLS)
+	}
+}
+
+func TestClientNameFromServiceName(t *testing.T) {
+	t.Setenv("OTEL_SERVICE_NAME", "ingest")
+	if got := clientName(); got != "ingest" {
+		t.Fatalf("clientName = %q", got)
+	}
+	t.Setenv("OTEL_SERVICE_NAME", "")
+	if got := clientName(); got != filepath.Base(os.Args[0]) {
+		t.Fatalf("fallback clientName = %q", got)
+	}
+	t.Setenv("OTEL_SERVICE_NAME", "archiver")
+	t.Setenv("NATS_URL", "nats://127.0.0.1:1")
+	t.Setenv("NATS_URL_FILE", "")
+	t.Setenv("NATS_CREDS_FILE", "")
+	conn, err := Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if conn.Opts.Name != "archiver" {
+		t.Fatalf("Opts.Name = %q", conn.Opts.Name)
+	}
+}
+
+func TestConnectionEventHandlersLogAndCount(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	events, err := newEvents(provider.Meter("natsx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := &nats.Conn{}
+	events.disconnected(conn, errors.New("boom"))
+	events.disconnected(conn, nil)
+	events.reconnected(conn)
+	events.closed(conn)
+	events.failed(conn, nil, errors.New("slow consumer"))
+
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != "jammy_nats_connection_events" {
+				continue
+			}
+			for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				kind, _ := dp.Attributes.Value("kind")
+				got[kind.AsString()] = dp.Value
+			}
+		}
+	}
+	want := map[string]int64{"disconnect": 2, "reconnect": 1, "closed": 1, "error": 1}
+	if !maps.Equal(got, want) {
+		t.Fatalf("counter = %v, want %v", got, want)
+	}
+	out := buf.String()
+	for _, fragment := range []string{
+		`"level":"WARN","msg":"nats disconnected"`, `"error":"boom"`,
+		`"level":"INFO","msg":"nats reconnected"`,
+		`"level":"INFO","msg":"nats connection closed"`,
+		`"level":"WARN","msg":"nats async error"`, `"error":"slow consumer"`,
+	} {
+		if !strings.Contains(out, fragment) {
+			t.Errorf("missing %s in %s", fragment, out)
+		}
 	}
 }
