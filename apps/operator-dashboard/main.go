@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -169,7 +170,7 @@ func logStartup(cfg settings, httpPort, adminPort int) {
 }
 
 func logStartupError(w io.Writer, err error) {
-	slog.New(slog.NewJSONHandler(w, nil)).Error("startup failed", "error", err)
+	fmt.Fprintln(w, err)
 }
 
 func serve(ctx context.Context, listener net.Listener, handler http.Handler, probe *admin.Server, drain time.Duration) error {

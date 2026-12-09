@@ -148,8 +148,10 @@ func TestStartupSummaryLogsNoSecrets(t *testing.T) {
 	}
 }
 
-func TestStartupErrorIsJSON(t *testing.T) {
+func TestStartupErrorIsPlainLine(t *testing.T) {
 	var out bytes.Buffer
 	logStartupError(&out, errors.New("DASHBOARD_USERS_FILE is required"))
-	assertContains(t, out.String(), `"level":"ERROR"`, `"msg":"startup failed"`, `"error":"DASHBOARD_USERS_FILE is required"`)
+	if got, want := out.String(), "DASHBOARD_USERS_FILE is required\n"; got != want {
+		t.Fatalf("startup error output = %q, want %q", got, want)
+	}
 }
