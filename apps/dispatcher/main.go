@@ -35,6 +35,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -557,7 +558,7 @@ func renewLoop(ctx context.Context, stop <-chan struct{}, requested <-chan struc
 		// Standby cycles and failed attempts count: /livez only catches a stalled loop.
 		attempts.mark()
 		if err := d.RenewLease(ctx); err != nil {
-			slog.WarnContext(ctx, "Lease renewal failed", "error_type", fmt.Sprintf("%T", err))
+			slog.WarnContext(ctx, "Lease renewal failed", "error_type", fmt.Sprintf("%T", err), "error", err)
 			delay = errorBackoff
 		}
 		timer := time.NewTimer(delay)
@@ -577,7 +578,7 @@ func fenceLoop(ctx context.Context, stop <-chan struct{}, d *dispatch.Dispatcher
 	defer ticker.Stop()
 	for {
 		if err := d.FenceIfStale(ctx); err != nil {
-			slog.WarnContext(ctx, "Fence publication failed", "error_type", fmt.Sprintf("%T", err))
+			slog.WarnContext(ctx, "Fence publication failed", "error_type", fmt.Sprintf("%T", err), "error", err)
 		}
 		select {
 		case <-stop:
@@ -591,6 +592,7 @@ type cycleLeader interface {
 	Generation() int64
 	TryAcquire(ctx context.Context) (int64, bool, error)
 	Release(ctx context.Context, generation int64)
+	IsHeld(ctx context.Context) bool
 	Tx(ctx context.Context, fn func(leader.DB) error) error
 }
 
@@ -604,13 +606,34 @@ type cycleDispatcher interface {
 type loop struct {
 	leader       cycleLeader
 	dispatcher   cycleDispatcher
-	compliance   func(context.Context, leader.DB) error
+	compliance   func(context.Context, leader.DB) (compliance.Verdicts, error)
+	verdicts     metric.Int64Counter
 	renew        chan struct{}
 	poll         time.Duration
 	cycleTimeout time.Duration
 	isLeader     metric.Int64Gauge
 	leaseActive  metric.Int64Gauge
+	cycleErrors  metric.Int64Counter
+	transitions  metric.Int64Counter
+	reported     int64 // leader generation last logged; 0 when not leader
 }
+
+// stageError names the cycle step that failed.
+type stageError struct {
+	stage string
+	err   error
+}
+
+func (e *stageError) Error() string { return e.err.Error() }
+func (e *stageError) Unwrap() error { return e.err }
+
+func atStage(stage string, err error) error { return &stageError{stage: stage, err: err} }
+
+// Stages whose failure always drops leadership: the leader state itself is in doubt.
+const (
+	stageAcquire  = "acquire"
+	stageDispatch = "dispatch"
+)
 
 func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter) (*loop, error) {
 	isLeader, err := meter.Int64Gauge("jammy_dispatcher_is_leader")
@@ -621,10 +644,27 @@ func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter
 	if err != nil {
 		return nil, err
 	}
+	cycleErrors, err := meter.Int64Counter("jammy_dispatcher_cycle_errors")
+	if err != nil {
+		return nil, err
+	}
+	transitions, err := meter.Int64Counter("jammy_dispatcher_leader_transitions")
+	if err != nil {
+		return nil, err
+	}
+	verdicts, err := meter.Int64Counter("jammy_dispatcher_compliance")
+	if err != nil {
+		return nil, err
+	}
+	// Series exist before the first verdict, so rate() and absent() work from startup.
+	for _, result := range []string{"met", "not_met", "no_data"} {
+		verdicts.Add(context.Background(), 0, metric.WithAttributes(attribute.String("result", result)))
+	}
 	l := &loop{
 		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll, cycleTimeout: cfg.cycleTimeout,
-		isLeader: isLeader, leaseActive: leaseActive,
-		compliance: func(ctx context.Context, tx leader.DB) error {
+		isLeader: isLeader, leaseActive: leaseActive, cycleErrors: cycleErrors, transitions: transitions,
+		verdicts: verdicts,
+		compliance: func(ctx context.Context, tx leader.DB) (compliance.Verdicts, error) {
 			return compliance.Check(ctx, tx, cfg.graceSeconds, cfg.tolerance)
 		},
 	}
@@ -653,10 +693,16 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 		db, cancel := context.WithTimeout(work, l.cycleTimeout)
 		defer cancel()
 		previous := l.leader.Generation()
+		l.observe(work, previous)
 		generation, ok, err := l.leader.TryAcquire(db)
-		if err != nil || !ok {
-			return err
+		if err != nil {
+			return atStage(stageAcquire, err)
 		}
+		if !ok {
+			l.observe(work, l.leader.Generation())
+			return nil
+		}
+		l.observe(work, generation)
 		isLeader = true
 		if generation != previous {
 			select {
@@ -674,7 +720,7 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 			}
 			claimed, err := l.dispatcher.DispatchOne(db, stop, work)
 			if err != nil {
-				return err
+				return atStage(stageDispatch, err)
 			}
 			if !claimed {
 				break
@@ -690,22 +736,62 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 			return nil
 		}
 		if err := l.dispatcher.Expire(db); err != nil {
-			return err
+			return atStage("expire", err)
 		}
 		if err := l.dispatcher.RefreshRanking(db); err != nil {
-			return err
+			return atStage("ranking", err)
 		}
-		return l.leader.Tx(db, func(tx leader.DB) error { return l.compliance(db, tx) })
+		var recorded compliance.Verdicts
+		if err := l.leader.Tx(db, func(tx leader.DB) (err error) {
+			recorded, err = l.compliance(db, tx)
+			return err
+		}); err != nil {
+			return atStage("compliance", err)
+		}
+		for result, n := range map[string]int64{"met": recorded.Met, "not_met": recorded.NotMet, "no_data": recorded.NoData} {
+			if n > 0 {
+				l.verdicts.Add(work, n, metric.WithAttributes(attribute.String("result", result)))
+			}
+		}
+		return nil
 	}()
 	if err != nil {
-		slog.WarnContext(work, "Dispatch cycle failed", "error_type", fmt.Sprintf("%T", err))
-		isLeader, leaseActive = false, false
-		l.leader.Release(work, 0)
+		stage := "unknown"
+		if se := (*stageError)(nil); errors.As(err, &se) {
+			stage = se.stage
+		}
+		l.cycleErrors.Add(work, 1, metric.WithAttributes(attribute.String("stage", stage)))
+		slog.WarnContext(work, "Dispatch cycle failed", "stage", stage,
+			"error_type", fmt.Sprintf("%T", err), "error", err)
+		// Only a failure of the leader state itself drops leadership. A failing
+		// Expire, ranking or compliance step keeps it, or leadership flaps each cycle.
+		if stage == stageAcquire || stage == stageDispatch ||
+			errors.Is(err, leader.ErrNotLeader) || !l.leader.IsHeld(work) {
+			isLeader, leaseActive = false, false
+			l.leader.Release(work, 0)
+		}
 		delay = errorBackoff
 	}
+	l.observe(work, l.leader.Generation())
 	l.isLeader.Record(work, boolGauge(isLeader))
 	l.leaseActive.Record(work, boolGauge(leaseActive))
 	return delay
+}
+
+// observe logs and counts a change of the held leader generation, 0 meaning none.
+func (l *loop) observe(ctx context.Context, generation int64) {
+	if generation == l.reported {
+		return
+	}
+	if l.reported != 0 {
+		slog.InfoContext(ctx, "Leader lost", "generation", l.reported)
+		l.transitions.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", "lost")))
+	}
+	if generation != 0 {
+		slog.InfoContext(ctx, "Leader acquired", "generation", generation)
+		l.transitions.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", "acquired")))
+	}
+	l.reported = generation
 }
 
 func boolGauge(b bool) int64 {

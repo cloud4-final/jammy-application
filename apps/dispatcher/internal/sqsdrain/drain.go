@@ -167,7 +167,13 @@ func (d *Drain) handle(ctx context.Context, l Leader, msg types.Message) (string
 		slog.WarnContext(ctx, "Discarded expired SQS instruction", "instruction_id", instructionID(body))
 		return "expired", nil
 	}
-	return d.insert(ctx, l, []byte(body))
+	result, err := d.insert(ctx, l, []byte(body))
+	if err == nil && (result == "invalid" || result == "conflict") {
+		// Neither is deleted: the queue redrives it until the DLQ takes it.
+		slog.WarnContext(ctx, "SQS instruction rejected", "message_id", aws.ToString(msg.MessageId),
+			"reason", result, "instruction_id", instructionID(body))
+	}
+	return result, err
 }
 
 // release makes messages visible again at once, ten per request.
@@ -183,7 +189,7 @@ func (d *Drain) release(ctx context.Context, messages []types.Message) {
 		if _, err := d.q.ChangeMessageVisibilityBatch(ctx, &sqs.ChangeMessageVisibilityBatchInput{
 			QueueUrl: &d.url, Entries: entries,
 		}); err != nil {
-			slog.WarnContext(ctx, "SQS visibility reset failed", "error_type", fmt.Sprintf("%T", err))
+			slog.WarnContext(ctx, "SQS visibility reset failed", "error_type", fmt.Sprintf("%T", err), "error", err)
 		}
 	}
 }
@@ -291,5 +297,5 @@ func (d *Drain) count(ctx context.Context, result string) {
 
 func (d *Drain) failed(ctx context.Context, err error) {
 	d.count(ctx, "error")
-	slog.WarnContext(ctx, "SQS drain failed", "error_type", fmt.Sprintf("%T", err))
+	slog.WarnContext(ctx, "SQS drain failed", "error_type", fmt.Sprintf("%T", err), "error", err)
 }

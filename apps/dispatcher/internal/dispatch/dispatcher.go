@@ -79,6 +79,7 @@ type Dispatcher struct {
 	rankingFence func(ctx context.Context, tx leader.DB, generation, epoch int64) error
 	commands     metric.Int64Counter
 	duration     metric.Float64Histogram
+	transitions  metric.Int64Counter
 
 	pubMu     sync.Mutex // serializes lease publication; held to write the lease fields below
 	stateMu   sync.Mutex // also held to write the lease fields, so leader transactions can read them
@@ -99,6 +100,10 @@ func New(opts Options) (*Dispatcher, error) {
 		return nil, err
 	}
 	duration, err := meter.Float64Histogram("jammy_dispatcher_dispatch_duration", metric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
+	transitions, err := meter.Int64Counter("jammy_dispatcher_leader_transitions")
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +133,7 @@ func New(opts Options) (*Dispatcher, error) {
 		ranking: ranking.New(ranking.Config{Mode: mode, AbnormalLookback: opts.AbnormalLookback,
 			StateMaxAge: opts.MaxAge, Events: opts.ControlEvents, SiteID: opts.SiteID}),
 		siteID: opts.SiteID, clock: clock, commands: commands, duration: duration,
+		transitions: transitions,
 	}
 	d.rankingFence = d.checkRankingFence
 	return d, nil
@@ -466,8 +472,10 @@ func (d *Dispatcher) proportional(ctx context.Context, tx leader.DB, inst *claim
 }
 
 func (d *Dispatcher) finalize(ctx context.Context, instructionID string, generation, epoch int64) error {
-	return d.leader.Tx(ctx, func(tx leader.DB) error {
-		_, err := tx.Exec(ctx, `
+	status := ""
+	err := d.leader.Tx(ctx, func(tx leader.DB) error {
+		status = ""
+		err := tx.QueryRow(ctx, `
 			WITH updated AS (
 				UPDATE jammy.instructions AS i
 				SET status = CASE WHEN targets.acked_kw = i.target_reduction_kw
@@ -479,14 +487,23 @@ func (d *Dispatcher) finalize(ctx context.Context, instructionID string, generat
 				) AS targets
 				WHERE i.instruction_id = $1 AND i.status = 'dispatching' AND targets.pending = 0
 				RETURNING i.instruction_id, i.status
+			), event AS (
+				INSERT INTO jammy.control_events
+					(event_type, site_id, instruction_id, generation, epoch, data)
+				SELECT 'instruction.status', $2, instruction_id, $3, $4,
+					jsonb_build_object('status', status, 'previous_status', 'dispatching')
+				FROM updated WHERE $5
 			)
-			INSERT INTO jammy.control_events
-				(event_type, site_id, instruction_id, generation, epoch, data)
-			SELECT 'instruction.status', $2, instruction_id, $3, $4,
-				jsonb_build_object('status', status, 'previous_status', 'dispatching')
-			FROM updated WHERE $5`, instructionID, d.siteID, generation, epoch, d.events)
+			SELECT status FROM updated`, instructionID, d.siteID, generation, epoch, d.events).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
 		return err
 	})
+	if err == nil && status != "" {
+		slog.InfoContext(ctx, "Instruction finalized", "instruction_id", instructionID, "status", status)
+	}
+	return err
 }
 
 // Expire marks unfinished instructions past valid_until as expired.
@@ -494,8 +511,10 @@ func (d *Dispatcher) Expire(ctx context.Context) error {
 	d.pubMu.Lock()
 	epoch := d.state.Epoch
 	d.pubMu.Unlock()
-	return d.leader.Tx(ctx, func(tx leader.DB) error {
-		_, err := tx.Exec(ctx, `
+	type expired struct{ id, previous string }
+	var done []expired
+	err := d.leader.Tx(ctx, func(tx leader.DB) error {
+		rows, err := tx.Query(ctx, `
 			WITH target AS (
 				SELECT instruction_id, status FROM jammy.instructions
 				WHERE status IN ('accepted', 'dispatching') AND valid_until <= now()
@@ -504,12 +523,27 @@ func (d *Dispatcher) Expire(ctx context.Context) error {
 				UPDATE jammy.instructions AS i SET status = 'expired'
 				FROM target WHERE i.instruction_id = target.instruction_id
 				RETURNING i.instruction_id, target.status AS previous_status
+			), event AS (
+				INSERT INTO jammy.control_events
+					(event_type, site_id, instruction_id, generation, epoch, data)
+				SELECT 'instruction.status', $1, instruction_id, $2, $3,
+					jsonb_build_object('status', 'expired', 'previous_status', previous_status)
+				FROM updated WHERE $4
 			)
-			INSERT INTO jammy.control_events
-				(event_type, site_id, instruction_id, generation, epoch, data)
-			SELECT 'instruction.status', $1, instruction_id, $2, $3,
-				jsonb_build_object('status', 'expired', 'previous_status', previous_status)
-			FROM updated WHERE $4`, d.siteID, d.leader.Generation(), epoch, d.events)
+			SELECT instruction_id, previous_status FROM updated`, d.siteID, d.leader.Generation(), epoch, d.events)
+		if err != nil {
+			return err
+		}
+		done, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (expired, error) {
+			var e expired
+			return e, r.Scan(&e.id, &e.previous)
+		})
 		return err
 	})
+	if err == nil {
+		for _, e := range done {
+			slog.InfoContext(ctx, "Instruction expired", "instruction_id", e.id, "status", "expired", "previous_status", e.previous)
+		}
+	}
+	return err
 }
