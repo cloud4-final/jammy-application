@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,10 +22,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	"github.com/cloud4-final/jammy-application/libs/go/admin"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
+	"github.com/cloud4-final/jammy-application/libs/go/logx"
+	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"github.com/cloud4-final/jammy-application/libs/go/s3x"
 )
+
+const service = "portal-web"
 
 var errMissing = errors.New("object missing")
 
@@ -88,6 +94,14 @@ func (p portal) auth(next func(http.ResponseWriter, *http.Request, string)) http
 		actual := sha256.Sum256([]byte(password))
 		valid := subtle.ConstantTimeCompare(expected[:], actual[:])
 		if !sent || !exists || valid != 1 {
+			if sent {
+				// Unknown user names and passwords are never logged.
+				attrs := []any{"remote_addr", r.RemoteAddr, "user_known", exists}
+				if exists {
+					attrs = append(attrs, "user", user)
+				}
+				slog.Warn("portal login failed", attrs...)
+			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="jammy-portal", charset="UTF-8"`)
 			http.Error(w, "로그인이 필요합니다.", http.StatusUnauthorized)
 			return
@@ -111,13 +125,14 @@ func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
 	case errors.Is(err, errMissing):
 		view.Tenant = tenant
 	case err != nil || json.Unmarshal(data, &view) != nil || view.Tenant != tenant:
+		warnReadFailed(tenant, key, err)
 		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
 	view.Reports = p.reportPrefix != ""
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := page.Execute(w, view); err != nil {
-		log.Printf("portal template: %v", err)
+		slog.Error("portal template failed", "error", err)
 	}
 }
 
@@ -135,7 +150,9 @@ func (p portal) report(w http.ResponseWriter, r *http.Request, tenant string) {
 		Tenant string          `json:"tenant_id"`
 		Report json.RawMessage `json:"report"`
 	}
+	key := p.reportPrefix + tenant + "/latest.json"
 	if err != nil || json.Unmarshal(data, &doc) != nil || doc.Tenant != tenant || len(doc.Report) == 0 || string(doc.Report) == "null" {
+		warnReadFailed(tenant, key, err)
 		http.Error(w, "확정 리포트를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
@@ -143,13 +160,26 @@ func (p portal) report(w http.ResponseWriter, r *http.Request, tenant string) {
 	_, _ = w.Write(doc.Report)
 }
 
+// warnReadFailed logs why a 502 was returned. Object bodies are never logged.
+func warnReadFailed(tenant, key string, err error) {
+	if err == nil {
+		err = errors.New("object is not valid JSON or belongs to another tenant")
+	}
+	slog.Warn("portal read failed", "tenant", tenant, "key", key, "error", err)
+}
+
 type settings struct {
+	common             config.Common
 	addr, statusPrefix string
 	shutdownTimeout    time.Duration
 }
 
 func load() (settings, error) {
 	var cfg settings
+	var err error
+	if cfg.common, err = loadCommon(); err != nil {
+		return cfg, err
+	}
 	prefix, err := s3x.Prefix()
 	if err != nil {
 		return cfg, err
@@ -177,7 +207,55 @@ func load() (settings, error) {
 	return cfg, nil
 }
 
+// loadCommon builds the shared logging/telemetry settings. Unlike
+// config.LoadCommon it does not require SITE_ID, which existing portal-web
+// deployments do not set.
+func loadCommon() (config.Common, error) {
+	var c config.Common
+	var err error
+	if c.SiteID, err = config.Lookup("SITE_ID", ""); err != nil {
+		return c, err
+	}
+	hostname, _ := os.Hostname()
+	if c.InstanceID, err = config.Lookup("INSTANCE_ID", hostname); err != nil {
+		return c, err
+	}
+	if c.LogLevel, err = config.Lookup("LOG_LEVEL", "info"); err != nil {
+		return c, err
+	}
+	var level slog.Level
+	if level.UnmarshalText([]byte(c.LogLevel)) != nil {
+		return c, errors.New("invalid LOG_LEVEL")
+	}
+	// Default matches the other services so the chart can scrape one port.
+	port, err := config.Lookup("ADMIN_PORT", "9090")
+	if err != nil {
+		return c, err
+	}
+	if c.AdminPort, err = strconv.Atoi(port); err != nil || c.AdminPort < 1 || c.AdminPort > 65535 {
+		return c, errors.New("ADMIN_PORT must be between 1 and 65535")
+	}
+	return c, nil
+}
+
+func (cfg settings) logStartup(reports bool, accounts int) {
+	slog.Info("portal-web starting", "addr", cfg.addr, "admin_port", cfg.common.AdminPort,
+		"status_prefix", cfg.statusPrefix, "reports", reports, "accounts", accounts)
+}
+
 func (cfg settings) run(ctx context.Context) error {
+	meter, shutdownTelemetry, err := obs.Setup(service, cfg.common)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_ = shutdownTelemetry(stop)
+	}()
+	if err := logx.Setup(service, cfg.common); err != nil {
+		return err
+	}
 	data, err := os.ReadFile(os.Getenv("PORTAL_USERS_FILE"))
 	if err != nil {
 		return fmt.Errorf("read portal accounts: %w", err)
@@ -226,13 +304,29 @@ func (cfg settings) run(ctx context.Context) error {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
 	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: cfg.statusPrefix, reportBucket: reportBucket, reportPrefix: reportPrefix}
-	server := &http.Server{Handler: p.handler(), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	handler, err := instrument(meter, p.handler())
+	if err != nil {
+		return err
+	}
+	probe := admin.New(cfg.common.AdminPort, nil)
+	if err := probe.Start(); err != nil {
+		return err
+	}
+	defer func() {
+		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
+		_ = probe.Shutdown(stop)
+	}()
+	stopDraining := context.AfterFunc(ctx, probe.SetDraining)
+	defer stopDraining()
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	listener, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
 		return err
 	}
 	// Leave time for lifecycle.Run to observe the shutdown result.
 	drainTimeout := cfg.shutdownTimeout - min(time.Second, cfg.shutdownTimeout/2)
+	cfg.logStartup(reportPrefix != "", len(users))
 	return serve(ctx, server, listener, drainTimeout)
 }
 
@@ -255,7 +349,8 @@ func serve(ctx context.Context, server *http.Server, listener net.Listener, time
 func main() {
 	cfg, err := load()
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("invalid configuration", "error", err)
+		os.Exit(1)
 	}
 	lifecycle.Run(cfg.run, cfg.shutdownTimeout)
 }
