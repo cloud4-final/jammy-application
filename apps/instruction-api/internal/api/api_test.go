@@ -188,8 +188,11 @@ func TestHealthRootUnauthenticated(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}
 	metrics := scrape(t)
-	if strings.Contains(metrics, "jammy_instruction_requests_total") {
-		t.Fatal("root health counted as an instruction request")
+	for _, line := range strings.Split(metrics, "\n") {
+		// Pre-initialised series stay at 0; any other value means the root was counted.
+		if strings.HasPrefix(line, "jammy_instruction_requests_total{") && !strings.HasSuffix(line, " 0") {
+			t.Fatalf("root health counted as an instruction request: %s", line)
+		}
 	}
 	if !strings.Contains(metrics, `http_route="/"`) {
 		t.Fatal("root health missing from HTTP histogram")
@@ -588,7 +591,7 @@ func TestMetricsClosedResults(t *testing.T) {
 			t.Fatalf("unexpected bucket labels: %s", line)
 		}
 	}
-	want := map[string]string{"accepted": "1", "existing": "2", "conflict": "1", "unauthorized": "4", "invalid": "1", "not_found": "1", "error": "1"}
+	want := map[string]string{"accepted": "1", "existing": "2", "conflict": "1", "unauthorized": "4", "invalid": "1", "not_found": "1", "error": "1", "fenced": "0"}
 	if fmt.Sprint(results) != fmt.Sprint(want) {
 		t.Fatalf("results = %v, want %v", results, want)
 	}

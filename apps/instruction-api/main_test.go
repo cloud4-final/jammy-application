@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +23,10 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/api"
 	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	"github.com/cloud4-final/jammy-application/libs/go/instruction"
+	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	"go.opentelemetry.io/otel/metric/noop"
 )
 
@@ -393,5 +396,33 @@ func TestLoadCustomHMACHeaders(t *testing.T) {
 	signed, code := cfg.auth.ValidateHeaders(header)
 	if code != "" || !signed.Verify(http.MethodPost, "/v1/instructions", nil) {
 		t.Fatalf("custom headers rejected: %q", code)
+	}
+}
+
+func TestLogStartupSummary(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	cfg := settings{
+		Common:        config.Common{SiteID: "a", HTTPPort: 8080, AdminPort: 9090},
+		auth:          hmacauth.New(map[string][]byte{"k1": []byte("super-secret-value")}, 300),
+		options:       api.Options{MaxBody: 65536, PostPaths: []string{"/v1/instructions"}},
+		controlEvents: true,
+		fence:         leasefence.New("a", 10*time.Second),
+	}
+	logStartup(cfg, 4)
+	var entry map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+		t.Fatalf("log %q: %v", logs.String(), err)
+	}
+	if entry["level"] != "INFO" || entry["msg"] != "instruction-api starting" || entry["site"] != "a" ||
+		entry["http_port"] != float64(8080) || entry["admin_port"] != float64(9090) ||
+		entry["pool_max"] != float64(4) || entry["write_fence"] != true ||
+		entry["control_events"] != true || entry["max_body_bytes"] != float64(65536) {
+		t.Fatalf("startup log = %v", entry)
+	}
+	if strings.Contains(logs.String(), "super-secret-value") {
+		t.Fatal("startup log leaks a key")
 	}
 }
