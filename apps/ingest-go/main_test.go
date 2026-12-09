@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,5 +217,34 @@ func TestLoadInflightBudget(t *testing.T) {
 	t.Setenv("INGEST_INFLIGHT_BYTES", "1MiB")
 	if _, err := load(); err == nil || !strings.Contains(err.Error(), "INGEST_INFLIGHT_BYTES") {
 		t.Fatalf("expected insufficient budget error, got %v", err)
+	}
+}
+
+func TestStartupSummaryHasNoSecrets(t *testing.T) {
+	t.Setenv("SITE_ID", "site-a")
+	t.Setenv("PIPELINE_MODE", "jetstream")
+	t.Setenv("NATS_URL", "nats://user:natspass@nats:4222")
+	t.Setenv("INGEST_STREAM", "raw-a1")
+	t.Setenv("JS_RETENTION", "interest")
+	t.Setenv("JS_DISCARD", "old")
+	cfg, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs := cfg.summary()
+	got := map[string]any{}
+	for i := 0; i+1 < len(attrs); i += 2 {
+		got[attrs[i].(string)] = attrs[i+1]
+	}
+	for key, want := range map[string]any{
+		"site": "site-a", "mode": "jetstream", "stream": "raw-a1", "js_retention": "interest", "js_discard": "old",
+		"max_body_bytes": int64(16 << 20), "max_inflight": 64,
+	} {
+		if got[key] != want {
+			t.Fatalf("summary[%q] = %v, want %v (all: %v)", key, got[key], want, got)
+		}
+	}
+	if text := fmt.Sprint(attrs...); strings.Contains(text, "natspass") || strings.Contains(text, "nats://") {
+		t.Fatalf("summary leaks the NATS URL: %s", text)
 	}
 }

@@ -15,12 +15,14 @@ Custom metric names follow `jammy_<service>_<name>`.
 
 | Service | Metric | Metric-specific labels |
 | --- | --- | --- |
-| Ingest | `jammy_ingest_events_total` | `result` (`accepted`, `rejected`), `reason` (gate reason code, empty when accepted) |
+| Ingest | `jammy_ingest_events_total` | `result` (`accepted`, `rejected`, `too_large` for batches above the broker max payload, `canceled` for batches whose client left before storage finished), `reason` (gate reason code, empty unless `rejected`); every series starts at 0 |
 | Ingest | `jammy_ingest_bytes_total` | `kind` (`wire` or `decompressed`) |
 | Ingest | `jammy_ingest_store_duration_seconds` | — |
 | Ingest | `jammy_ingest_inflight_requests` | — |
 | Ingest | `jammy_ingest_inflight_limit` | — |
 | Ingest | `jammy_ingest_quarantine_failures_total` | `reason` (gate reason code of rejected events whose quarantine publish failed) |
+| Ingest | `jammy_ingest_publish_retries_total` | `reason` (`no_responders`, `timeout`; one per retried raw publish attempt) |
+| Ingest | `jammy_ingest_publish_unconfirmed_total` | — (raw publish failed after an attempt timed out, so the batch may be stored) |
 | Ingest | `jammy_ingest_interest_check_errors_total` | `reason` (`timeout`, `no_responders`, `auth`, `disconnected`, `error`; non-definitive readiness lookup error) |
 | Processor | `jammy_processor_batches_total` | `result` (`ok`, `duplicate`, `error`, `poison`, `fenced` for processing attempts blocked by the writer fence, `dead_letter` for messages terminated on their last delivery after a failed commit) |
 | Processor | `jammy_processor_commit_duration_seconds` | — |

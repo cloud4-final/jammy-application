@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/nats-io/nats.go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -25,6 +26,16 @@ import (
 )
 
 const route = "/v1/batches"
+
+// statusClientClosed is recorded when the client left before storage finished.
+const statusClientClosed = 499
+
+// RejectReasons lists the reasons gate.Validate gives for a rejected event. It
+// seeds the result and reason counters so each series exists at 0 from startup.
+var RejectReasons = []string{
+	"bad_event_id", "bad_routing_key", "unknown_profile", "unsupported_version", "bad_event_time",
+	"bad_payload", "out_of_range", "duplicate_in_batch", "bad_attrs",
+}
 
 type Config struct {
 	Instance            string
@@ -141,6 +152,15 @@ func New(cfg Config, sink Sink, meter metric.Meter) (*Intake, error) {
 			return nil
 		}),
 	)
+	if eventsErr == nil {
+		// Counters appear on first use only. Add 0 so dashboards see every series from startup.
+		for _, result := range []string{"accepted", "too_large", "canceled"} {
+			i.events.Add(context.Background(), 0, eventLabels(result, ""))
+		}
+		for _, reason := range RejectReasons {
+			i.events.Add(context.Background(), 0, eventLabels("rejected", reason))
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+route, i.submit)
 	i.handler = mux
@@ -204,6 +224,8 @@ func (i *Intake) Maintain(ctx context.Context, sink Backend) {
 			if i.ready.Load() {
 				slog.Warn("Storage dependency unavailable")
 			}
+		} else if !i.ready.Load() {
+			slog.Info("Storage dependency ready")
 		}
 		i.SetReady(ready)
 		select {
@@ -254,12 +276,14 @@ func (i *Intake) submit(w http.ResponseWriter, r *http.Request) {
 		}()
 	default:
 		w.Header().Set("Connection", "close")
+		slog.DebugContext(ctx, "Batch rejected", "status", http.StatusTooManyRequests, "reason", "inflight_limit")
 		status = problem(w, http.StatusTooManyRequests, "too_many_requests", "Too Many Requests", "Ingest is busy", "1")
 		return
 	}
 	weight := i.config.requestBytes(r)
 	if !i.reserve(weight) {
 		w.Header().Set("Connection", "close")
+		slog.DebugContext(ctx, "Batch rejected", "status", http.StatusTooManyRequests, "reason", "inflight_bytes")
 		status = busy(w)
 		return
 	}
@@ -281,8 +305,10 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		var limit *http.MaxBytesError
 		if errors.As(err, &limit) {
+			slog.DebugContext(ctx, "Batch rejected", "status", http.StatusRequestEntityTooLarge, "reason", "wire_limit")
 			return tooLarge(w, "Request body exceeds the wire size limit")
 		}
+		slog.DebugContext(ctx, "Batch rejected", "status", http.StatusBadRequest, "reason", "body_interrupted", "error", err)
 		return problem(w, http.StatusBadRequest, "bad_request", "Bad Request", "Request body was interrupted", "")
 	}
 	i.bytes.Add(ctx, int64(len(wire)), metric.WithAttributes(attribute.String("kind", "wire")))
@@ -292,6 +318,7 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if isZstd(r) {
 		weight := i.config.zstdBytes(wire)
 		if !i.reserve(weight) {
+			slog.DebugContext(ctx, "Batch rejected", "status", http.StatusTooManyRequests, "reason", "inflight_bytes")
 			return busy(w)
 		}
 		defer i.reservedBytes.Add(-weight)
@@ -300,8 +327,10 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		var failure *codec.HTTPError
 		if errors.As(err, &failure) && failure.Status == http.StatusRequestEntityTooLarge {
+			slog.DebugContext(ctx, "Batch rejected", "status", http.StatusRequestEntityTooLarge, "reason", "decoded_limit", "size", len(wire))
 			return tooLarge(w, failure.Msg)
 		}
+		slog.DebugContext(ctx, "Batch rejected", "status", http.StatusBadRequest, "reason", "decode_failed", "size", len(wire), "error", err)
 		return problem(w, http.StatusBadRequest, "bad_request", "Bad Request", err.Error(), "")
 	}
 	i.bytes.Add(ctx, int64(len(decoded)), metric.WithAttributes(attribute.String("kind", "decompressed")))
@@ -315,7 +344,20 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		ReceivedAt: received, Result: result,
 	})
 	i.storage.Record(ctx, time.Since(start).Seconds())
-	if err != nil {
+	switch {
+	case err == nil:
+	case errors.Is(err, nats.ErrMaxPayload):
+		// The broker will never accept this size, so a retry cannot succeed.
+		slog.WarnContext(ctx, "Batch exceeds storage max payload", "batch_id", batch.BatchId, "size", len(wire), "error", err)
+		i.events.Add(ctx, int64(len(batch.Events)), eventLabels("too_large", ""))
+		return tooLarge(w, "Batch exceeds the storage max payload; split it into smaller batches")
+	case r.Context().Err() != nil && errors.Is(err, context.Canceled):
+		// The client left; this is not a storage failure.
+		slog.DebugContext(ctx, "Batch storage canceled by client", "batch_id", batch.BatchId)
+		i.events.Add(context.WithoutCancel(ctx), int64(len(batch.Events)), eventLabels("canceled", ""))
+		w.WriteHeader(statusClientClosed)
+		return statusClientClosed
+	default:
 		slog.WarnContext(ctx, "Batch storage failed", "batch_id", batch.BatchId, "error", err)
 		return unavailable(w)
 	}

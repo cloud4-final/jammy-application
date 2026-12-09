@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +42,43 @@ type settings struct {
 	quarantineReps    int
 	publishRetryTotal time.Duration
 	fence             *leasefence.Fence
+}
+
+// summary lists the effective settings for the startup line. It holds no URLs or credentials.
+func (cfg settings) summary() []any {
+	attrs := []any{
+		"version", buildVersion(), "site", cfg.SiteID, "mode", cfg.PipelineMode,
+		"max_body_bytes", cfg.intake.MaxBody, "max_decoded_bytes", cfg.intake.MaxDecoded,
+		"max_inflight", cfg.intake.Inflight, "inflight_bytes", cfg.intake.InflightBytes,
+		"gate_max_past", cfg.intake.Gate.MaxPast.String(), "gate_max_future", cfg.intake.Gate.MaxFuture.String(),
+	}
+	if cfg.PipelineMode == "jetstream" {
+		retention, discard := "limits", "new"
+		if cfg.retention == jetstream.InterestPolicy {
+			retention = "interest"
+		}
+		if cfg.discard == jetstream.DiscardOld {
+			discard = "old"
+		}
+		return append(attrs,
+			"stream", cfg.stream, "js_retention", retention, "js_discard", discard,
+			"js_replicas", cfg.replicas, "quarantine_replicas", cfg.quarantineReps,
+			"js_max_age", cfg.maxAge.String(), "js_max_bytes", cfg.maxBytes,
+			"publish_retry_total", cfg.publishRetryTotal.String())
+	}
+	return append(attrs, "write_fence", cfg.fence != nil)
+}
+
+// buildVersion is the VCS revision stamped into the binary, or "unknown".
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				return setting.Value[:min(len(setting.Value), 12)]
+			}
+		}
+	}
+	return "unknown"
 }
 
 func load() (settings, error) {
@@ -217,6 +256,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup("ingest", cfg.Common); err != nil {
 		return err
 	}
+	slog.Info("ingest started", cfg.summary()...)
 	sink, closeSink, err := cfg.backend(ctx, meter)
 	if err != nil {
 		return err
@@ -261,6 +301,7 @@ func (cfg settings) run(ctx context.Context) error {
 	case err := <-finished:
 		return err
 	case <-ctx.Done():
+		slog.Info("ingest stopping")
 		handler.Drain()
 		probe.SetDraining()
 		drain, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)

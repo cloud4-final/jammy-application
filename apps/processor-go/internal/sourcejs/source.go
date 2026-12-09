@@ -80,6 +80,7 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 			switch {
 			case termErr == nil:
 				recordPoison()
+				logPoison(ctx, message, err)
 				continue
 			case errors.Is(termErr, jetstream.ErrMsgAlreadyAckd):
 				continue
@@ -178,6 +179,16 @@ func Process(ctx context.Context, store Committer, messages []jetstream.Msg, max
 		return duplicates, receivedAt, processError{failed: rejectedCount, cause: rejected}
 	}
 	return duplicates, receivedAt, nil
+}
+
+// logPoison records a terminated undecodable message: it is gone for good, so
+// the log is the only trace of its stream position and batch id.
+func logPoison(ctx context.Context, message jetstream.Msg, cause error) {
+	attrs := []any{"batch_id", message.Headers().Get("Nats-Msg-Id")}
+	if meta, err := message.Metadata(); err == nil {
+		attrs = append(attrs, "stream", meta.Stream, "stream_seq", meta.Sequence.Stream)
+	}
+	slog.WarnContext(ctx, "Processor poison message terminated", append(attrs, "error", cause)...)
 }
 
 func decode(message jetstream.Msg, limit int64) (state.Batch, time.Time, error) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -717,5 +718,35 @@ func TestProcessBoundsRetriesOnStalledStore(t *testing.T) {
 				t.Fatalf("first=%v: message %d: %+v", first, i+3, m)
 			}
 		}
+	}
+}
+
+func TestProcessLogsPoisonTermination(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	headers := nats.Header{"Content-Type": {"application/x-protobuf"}, "Nats-Msg-Id": {"batch-bad"}}
+	meta := &jetstream.MsgMetadata{Stream: "raw-a1"}
+	meta.Sequence.Stream = 42
+	msg := &rawMessage{headers: headers, data: []byte{0xff}, meta: meta}
+	poison := 0
+	_, _, err := Process(t.Context(), &recordingStore{}, []jetstream.Msg{msg}, 10, 64<<20, time.Minute, func() { poison++ }, func(int) {})
+	if err != nil || poison != 1 || !msg.terminated {
+		t.Fatalf("err %v, poison %d, terminated %v", err, poison, msg.terminated)
+	}
+	var entries []map[string]any
+	for line := range strings.Lines(logs.String()) {
+		var entry map[string]any
+		must(t, json.Unmarshal([]byte(line), &entry))
+		entries = append(entries, entry)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("got %d log lines, want 1: %s", len(entries), logs.String())
+	}
+	entry := entries[0]
+	if entry["level"] != "WARN" || entry["msg"] != "Processor poison message terminated" ||
+		entry["stream"] != "raw-a1" || entry["stream_seq"] != float64(42) || entry["batch_id"] != "batch-bad" || entry["error"] == nil {
+		t.Fatalf("poison log = %v", entry)
 	}
 }

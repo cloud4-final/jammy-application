@@ -42,6 +42,8 @@ type Sink struct {
 	raw                 jetstream.StreamConfig
 	rejected            jetstream.StreamConfig
 	failures            metric.Int64Counter
+	publishRetries      metric.Int64Counter
+	publishUnconfirmed  metric.Int64Counter
 	interestCheckErrors metric.Int64Counter
 	encoder             *zstd.Encoder
 	publishRetryTotal   time.Duration
@@ -58,13 +60,26 @@ func New(
 	rejected := streamConfig("quarantine-"+name, "jammy.quarantine."+name, quarantineAge, quarantineBytes, quarantineReplicas)
 	failures, err := meter.Int64Counter("jammy_ingest_quarantine_failures")
 	interestCheckErrors, checkErr := meter.Int64Counter("jammy_ingest_interest_check_errors")
+	publishRetries, retriesErr := meter.Int64Counter("jammy_ingest_publish_retries")
+	publishUnconfirmed, unconfirmedErr := meter.Int64Counter("jammy_ingest_publish_unconfirmed")
 	// Shared for the process lifetime; EncodeAll is safe for concurrent use.
 	encoder, encoderErr := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(1)))
+	if err == nil && retriesErr == nil && unconfirmedErr == nil {
+		// Counters appear on first use only. Add 0 so dashboards see every series from startup.
+		for _, reason := range server.RejectReasons {
+			failures.Add(context.Background(), 0, metric.WithAttributes(attribute.String("reason", reason)))
+		}
+		for _, reason := range []string{"no_responders", "timeout"} {
+			publishRetries.Add(context.Background(), 0, metric.WithAttributes(attribute.String("reason", reason)))
+		}
+		publishUnconfirmed.Add(context.Background(), 0)
+	}
 	return &Sink{
 		js: js, connected: connected, raw: raw, rejected: rejected,
-		failures: failures, interestCheckErrors: interestCheckErrors,
-		encoder: encoder, publishRetryTotal: publishRetryTotal,
-	}, errors.Join(err, checkErr, encoderErr)
+		failures: failures, publishRetries: publishRetries, publishUnconfirmed: publishUnconfirmed,
+		interestCheckErrors: interestCheckErrors,
+		encoder:             encoder, publishRetryTotal: publishRetryTotal,
+	}, errors.Join(err, checkErr, retriesErr, unconfirmedErr, encoderErr)
 }
 
 func streamConfig(name, subject string, maxAge time.Duration, maxBytes int64, replicas int) jetstream.StreamConfig {
@@ -401,13 +416,29 @@ func (s *Sink) publish(ctx context.Context, msg *nats.Msg, stream string) (*jets
 			}
 			return ack, nil
 		}
-		if !retryable(err, timedOut) || ctx.Err() != nil {
+		stored = stored || timedOut
+		// An earlier attempt that timed out may have stored the message: the
+		// caller answers 503, and the client's retry is then a replay.
+		giveUp := func() (*jetstream.PubAck, error) {
+			if stored {
+				s.publishUnconfirmed.Add(ctx, 1)
+				slog.WarnContext(ctx, "Publish not confirmed; batch may be stored",
+					"batch_id", msg.Header.Get("Nats-Msg-Id"), "stream", stream, "stored", stored, "error", err)
+			}
 			return nil, err
 		}
-		stored = stored || timedOut
+		if !retryable(err, timedOut) || ctx.Err() != nil {
+			return giveUp()
+		}
+		reason := "no_responders"
+		if timedOut {
+			reason = "timeout"
+		}
+		s.publishRetries.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", reason)))
+		slog.WarnContext(ctx, "Publish retry", "batch_id", msg.Header.Get("Nats-Msg-Id"), "stream", stream, "reason", reason, "error", err)
 		select {
 		case <-ctx.Done():
-			return nil, err
+			return giveUp()
 		case <-time.After(publishRetryWait):
 		}
 	}
