@@ -187,8 +187,12 @@ func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
 	for _, name := range []string{"instruction-api", "operator-dashboard", "dispatcher", "portal-publisher", "evt-relay"} {
 		t.Run(name, func(t *testing.T) {
 			body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
+			runtime := "FROM gcr.io/distroless/static-debian13:nonroot"
+			if name == "dispatcher" { // aws_signing_helper links against glibc.
+				runtime = "FROM gcr.io/distroless/base-debian13:nonroot"
+			}
 			for _, marker := range []string{"go build -trimpath -o /out/" + name + " ./apps/" + name,
-				"FROM gcr.io/distroless/static-debian13:nonroot", "USER 65532:65532", "COPY libs/go/"} {
+				runtime, "USER 65532:65532", "COPY libs/go/"} {
 				contains(t, body, marker)
 			}
 			check(t, !strings.Contains(body, "uv sync"), "%s uses uv sync", name)
