@@ -206,6 +206,51 @@ func consumerConfig(cfg settings, stream string) jetstream.ConsumerConfig {
 	}
 }
 
+// archiveMetrics holds the seal and batch-commit counters.
+type archiveMetrics struct {
+	seals, messages, rows metric.Int64Counter
+}
+
+// newArchiveMetrics registers the counters and pre-initialises every
+// result and stream series to 0, so rate() and absent() work before the
+// first event.
+func newArchiveMetrics(meter metric.Meter, streams []string) (archiveMetrics, error) {
+	seals, e1 := meter.Int64Counter("jammy_archiver_seals")
+	messages, e2 := meter.Int64Counter("jammy_archiver_messages")
+	rows, e3 := meter.Int64Counter("jammy_archiver_rows")
+	if err := errors.Join(e1, e2, e3); err != nil {
+		return archiveMetrics{}, err
+	}
+	ctx := context.Background()
+	for _, result := range []string{"ok", "conflict", "error"} {
+		seals.Add(ctx, 0, metric.WithAttributes(attribute.String("result", result)))
+	}
+	for _, stream := range streams {
+		messages.Add(ctx, 0, metric.WithAttributes(attribute.String("stream_name", stream)))
+		rows.Add(ctx, 0, metric.WithAttributes(attribute.String("stream_name", stream)))
+	}
+	return archiveMetrics{seals, messages, rows}, nil
+}
+
+func (m archiveMetrics) seal(ctx context.Context, result string) {
+	m.seals.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+}
+
+func (m archiveMetrics) committed(ctx context.Context, stream string, messages, rows int) {
+	attrs := metric.WithAttributes(attribute.String("stream_name", stream))
+	m.messages.Add(ctx, int64(messages), attrs)
+	m.rows.Add(ctx, int64(rows), attrs)
+}
+
+// logStartup logs the non-secret configuration once per process start.
+func logStartup(ctx context.Context, cfg settings) {
+	slog.InfoContext(ctx, "Archiver started",
+		"site", cfg.SiteID, "mode", cfg.PipelineMode, "streams", cfg.streams, "consumer", cfg.consumer,
+		"bucket", cfg.bucket, "prefix", cfg.s3Prefix, "flush_interval", cfg.flushInterval.String(),
+		"flush_bytes", cfg.flushBytes, "lateness", cfg.lateness.String(), "ack_wait", cfg.ackWait.String(),
+		"secondary", cfg.secondary != nil)
+}
+
 type streamStatus struct {
 	name    string
 	ready   atomic.Bool
@@ -216,6 +261,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup("archiver", cfg.Common); err != nil {
 		return err
 	}
+	logStartup(ctx, cfg)
 	// stopBy is the single shutdown deadline shared by every shutdown step.
 	// It is set when shutdown starts, or on first use if run fails early.
 	var stopBy time.Time
@@ -298,7 +344,8 @@ func (cfg settings) run(ctx context.Context) error {
 	duration, e3 := meter.Float64Histogram("jammy_archiver_upload_duration", metric.WithUnit("s"))
 	unacked, e4 := meter.Int64ObservableGauge("jammy_archiver_unacked_messages")
 	sealConflicts, e5 := meter.Int64Counter("jammy_archiver_seal_conflicts")
-	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
+	archived, e6 := newArchiveMetrics(meter, cfg.streams)
+	if err := errors.Join(e1, e2, e3, e4, e5, e6); err != nil {
 		return err
 	}
 	registration, err := meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
@@ -377,6 +424,8 @@ func (cfg settings) run(ctx context.Context) error {
 			Archive: archive, Lateness: cfg.lateness, KeyPrefix: cfg.s3Prefix,
 			EnqueueRecovered: recovered,
 			Poison:           func(ctx context.Context) { recordFile(ctx, "poison") },
+			SealResult:       archived.seal,
+			Committed:        archived.committed,
 			SealConflict: func(ctx context.Context, owner string) {
 				sealConflicts.Add(ctx, 1, metric.WithAttributes(attribute.String("ingest", owner)))
 			},
@@ -389,6 +438,7 @@ func (cfg settings) run(ctx context.Context) error {
 						consumer, err := js.CreateOrUpdateConsumer(ctx, stream, consumerConfig(cfg, stream))
 						if err == nil {
 							status.ready.Store(true)
+							slog.InfoContext(ctx, "JetStream consumer ready", "stream", stream, "consumer", cfg.consumer)
 							err = sourcejs.Run(ctx, consumer, cfg.flushBytes, cfg.flushInterval, cfg.ackWait, drainBudget(cfg.ShutdownTimeout), func(work context.Context, messages []jetstream.Msg) error {
 								parent, links := sourcejs.FlushTraceContext(work, messages)
 								work, span := tracer.Start(parent, "archive.flush", trace.WithSpanKind(trace.SpanKindConsumer), trace.WithLinks(links...))
@@ -415,7 +465,9 @@ func (cfg settings) run(ctx context.Context) error {
 	<-ctx.Done()
 	stopBy = time.Now().Add(cfg.ShutdownTimeout - time.Second)
 	probe.SetDraining()
+	slog.Info("Archiver shutting down, draining pending batches", "shutdown_timeout", cfg.ShutdownTimeout.String())
 	workers.Wait()
+	slog.Info("Archiver stopped")
 	return nil
 }
 

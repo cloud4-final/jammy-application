@@ -27,8 +27,8 @@ const (
 // permanentFlushError reports whether a flush error fails the same way on
 // every retry: a Parquet encode or schema failure, an invalid staged Parquet
 // file, or an S3 HTTP 4xx response other than 401, 403, 404 NoSuchBucket,
-// 400 with RequestTimeout, RequestTimeoutException, ExpiredToken or
-// ExpiredTokenException codes, 408, 429 and throttling error codes. Every
+// 404 NoSuchKey (a read-back that races the Put), 400 with RequestTimeout,
+// RequestTimeoutException, ExpiredToken or ExpiredTokenException codes, 408, 429 and throttling error codes. Every
 // other error, including network errors, timeouts, context errors, HTTP 5xx
 // and errors without an HTTP status, is transient.
 func permanentFlushError(err error) bool {
@@ -40,6 +40,10 @@ func permanentFlushError(err error) bool {
 	}
 	status, code := s3Failure(err)
 	if status < 400 || status >= 500 || status == http.StatusRequestTimeout {
+		return false
+	}
+	if status == http.StatusNotFound && code == "NoSuchKey" {
+		// The read-back right after a Put can miss the object while replicas catch up.
 		return false
 	}
 	switch RetryReason(err) {

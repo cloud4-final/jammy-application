@@ -92,6 +92,11 @@ type Archiver struct {
 	// SealConflict is called with the ingest owner when an existing seal
 	// manifest differs and is kept.
 	SealConflict func(context.Context, string)
+	// SealResult is called with "ok", "conflict" or "error" for each hour seal.
+	SealResult func(ctx context.Context, result string)
+	// Committed is called per stream after a batch is persisted, before the
+	// messages are acked.
+	Committed func(ctx context.Context, stream string, messages, rows int)
 	// EnqueueRecovered, when set, records an object that an earlier process
 	// uploaded without a manifest, before the manifest is rebuilt.
 	EnqueueRecovered func(ctx context.Context, key, sha256 string) error
@@ -126,6 +131,12 @@ func (a *Archiver) Flush(ctx context.Context, messages []jetstream.Msg) error {
 			termErr := msg.Term()
 			switch {
 			case termErr == nil:
+				var stream string
+				var seq uint64
+				if meta, metaErr := msg.Metadata(); metaErr == nil {
+					stream, seq = meta.Stream, meta.Sequence.Stream
+				}
+				slog.WarnContext(ctx, "JetStream archive message terminated as invalid", "stream", stream, "stream_seq", seq, "error", err)
 				if a.Poison != nil {
 					a.Poison(ctx)
 				}
@@ -162,7 +173,30 @@ func (a *Archiver) Flush(ctx context.Context, messages []jetstream.Msg) error {
 			slog.WarnContext(ctx, "JetStream archive ack failed", "stream", d.stream, "stream_seq", d.seq, "error", err)
 		}
 	}
+	a.reportCommitted(ctx, deliveries)
 	return nil
+}
+
+// reportCommitted logs and counts the persisted deliveries once per stream.
+// deliveries is sorted by stream, then sequence.
+func (a *Archiver) reportCommitted(ctx context.Context, deliveries []delivery) {
+	for start := 0; start < len(deliveries); {
+		end := start + 1
+		for end < len(deliveries) && deliveries[end].stream == deliveries[start].stream {
+			end++
+		}
+		rows := 0
+		for _, d := range deliveries[start:end] {
+			rows += len(d.rows)
+		}
+		stream, messages := deliveries[start].stream, end-start
+		slog.DebugContext(ctx, "Archive batch committed", "stream", stream, "messages", messages, "rows", rows,
+			"first_seq", deliveries[start].seq, "last_seq", deliveries[end-1].seq)
+		if a.Committed != nil {
+			a.Committed(ctx, stream, messages, rows)
+		}
+		start = end
+	}
 }
 
 func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
@@ -176,6 +210,10 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 		a.index = index
 	}
 	a.index.OnConflict = a.SealConflict
+	a.index.OnSeal = nil
+	if a.SealResult != nil {
+		a.index.OnSeal = func(ctx context.Context, _, result string) { a.SealResult(ctx, result) }
+	}
 	groups := make(map[group][]item)
 	var order []group
 	ingesters := make(map[string]struct{})

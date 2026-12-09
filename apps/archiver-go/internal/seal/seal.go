@@ -69,6 +69,9 @@ type Index struct {
 	include   func(pq.Manifest) bool
 	// OnConflict is called with the owner when an existing seal differs.
 	OnConflict func(context.Context, string)
+	// OnSeal is called with the owner and the outcome of each seal attempt:
+	// "ok", "conflict" or "error".
+	OnSeal func(ctx context.Context, owner, result string)
 }
 
 type Document struct {
@@ -342,6 +345,12 @@ func (i *Index) evict(key hourKey) {
 	h.cold = true
 }
 
+func (i *Index) reportSeal(ctx context.Context, owner, result string) {
+	if i.OnSeal != nil {
+		i.OnSeal(ctx, owner, result)
+	}
+}
+
 func (i *Index) Flush(ctx context.Context, owner string, watermark time.Time, lateness time.Duration, direct bool) error {
 	if !direct {
 		watermark = i.watermark[owner]
@@ -377,12 +386,16 @@ func (i *Index) Flush(ctx context.Context, owner string, watermark time.Time, la
 			if i.OnConflict != nil {
 				i.OnConflict(ctx, owner)
 			}
+			i.reportSeal(ctx, owner, "conflict")
 			i.evict(key)
 			continue
 		}
 		if err != nil {
+			i.reportSeal(ctx, owner, "error")
 			return err
 		}
+		slog.InfoContext(ctx, "Hour sealed", "key", sealKey, "files", len(files), "rows", rows)
+		i.reportSeal(ctx, owner, "ok")
 		h.sealed = true
 		i.evict(key)
 	}
