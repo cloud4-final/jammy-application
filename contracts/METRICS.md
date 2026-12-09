@@ -7,6 +7,7 @@ Services expose metrics at `/metrics` on the admin port. Site, instance and serv
 The OTel instrument `http.server.request.duration` is exposed as `http_server_request_duration_seconds`. Every `*_duration_seconds` histogram uses the same explicit boundaries in seconds: `0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10`.
 
 It carries the OTel semantic-convention attributes, exposed as labels `http_request_method` (e.g. `POST`, `GET`), `http_route` (the route template such as `/v1/instructions/{id}`, never the raw path) and `http_response_status_code` (e.g. `202`). The instruction receipt SLO uses `http_route="/v1/instructions", http_request_method="POST"`.
+Portal web and operator dashboard record the same instrument with a fixed route set: portal web uses `/`, `/healthz`, `/reports/latest` and `unmatched`, operator dashboard uses its matched route group or `unmatched`. Portal web exposes it on admin port `9090` (`ADMIN_PORT`).
 The retired collector metric `http_requests_total` is not emitted; `http_server_request_duration_seconds` replaces it.
 
 ## Service metrics
@@ -29,28 +30,37 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Processor | `jammy_processor_consumer_pending` | — |
 | Processor | `jammy_processor_lag_seconds` | — |
 | Archiver | `jammy_archiver_files_total` | `result` (`ok` for files, `retry` for each message NAKed or each failed direct DB export after a transient error, `poison` for terminated messages, `dead_letter` for batches terminated after a permanent flush error); `reason` (`auth`, `bucket`, `throttle`, `server`, `io`, `unknown`; only with `result="retry"`) |
+| Archiver | `jammy_archiver_seals_total` | `result` (`ok`, `conflict`, `error` per hour seal); every series starts at 0 |
+| Archiver | `jammy_archiver_messages_total` | `stream_name` (messages committed in an archive batch); every series starts at 0 |
+| Archiver | `jammy_archiver_rows_total` | `stream_name` (rows committed in an archive batch); every series starts at 0 |
 | Archiver | `jammy_archiver_upload_bytes_total` | — |
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
-| Archiver | `jammy_archiver_seal_conflicts_total` | — |
+| Archiver | `jammy_archiver_seal_conflicts_total` | `ingest` (ingest instance that owns the conflicting hour) |
 | Archiver | `jammy_archiver_secondary_uploads_total` | `result` per copy attempt (`ok`, `skipped` for an equal existing object, `retry` for a network error, timeout, 408, 429 or 5xx, `failed` for another 4xx that is retried, or an error that terminates the entry); this and the metrics below are present only when `ARCHIVE_SECONDARY_ENABLED=true` |
 | Archiver | `jammy_archiver_secondary_cache_hits_total` | — |
 | Archiver | `jammy_archiver_secondary_upload_seconds` | — (buckets `0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`) |
 | Archiver | `jammy_archiver_secondary_backlog_messages` | `stream_name` |
 | Archiver | `jammy_archiver_secondary_backlog_bytes` | `stream_name` |
 | Archiver | `jammy_archiver_secondary_oldest_age_seconds` | `stream_name` |
-| Instruction API | `jammy_instruction_requests_total` | `result` (`accepted`, `existing`, `conflict`, `unauthorized`, `invalid`, `not_found`, `error`) |
+| Instruction API | `jammy_instruction_requests_total` | `result` (`accepted`, `existing`, `conflict`, `unauthorized`, `invalid`, `not_found`, `error`, `fenced` for writes rejected by the write fence, answered 503); every series starts at 0 |
 | Dispatcher | `jammy_dispatcher_is_leader` | — |
 | Dispatcher | `jammy_dispatcher_lease_active` | — |
-| Dispatcher | `jammy_dispatcher_commands_total` | `result` (`acked`, `stale_epoch`, `timeout`, `error`) |
+| Dispatcher | `jammy_dispatcher_commands_total` | `result` (`acked`, `stale_epoch`, `timeout`, `error`), `reason` (`4xx`, `5xx`, `transport`; absent when `result="acked"`) |
+| Dispatcher | `jammy_dispatcher_cycle_errors_total` | `stage` (`acquire`, `dispatch`, `expire`, `ranking`, `compliance`; one per failed cycle) |
+| Dispatcher | `jammy_dispatcher_leader_transitions_total` | `kind` (`acquired`, `lost`, `lease_acquired`, `lease_lost`, `lease_fenced`) |
+| Dispatcher | `jammy_dispatcher_compliance_total` | `result` (`met`, `not_met`, `no_data`); every series starts at 0 |
 | Dispatcher | `jammy_dispatcher_dispatch_duration_seconds` | — |
 | Dispatcher | `jammy_dispatcher_sqs_total` | `result` (`inserted`, `duplicate`, `expired`, `conflict`, `invalid`, `error`) |
 | Dispatcher | `jammy_dispatcher_control_events_total` | `result` (`published` for events, `error` for failed relay cycles); present when control events are enabled |
 | Dispatcher | `jammy_dispatcher_control_events_backlog` | — (unpublished outbox rows at the last relay cycle) |
-| Portal publisher | `jammy_portal_publish_total` | `result` (`ok`, `skipped`, `error`) |
+| Portal publisher | `jammy_portal_publish_total` | `result` (`ok`, `skipped`, `error`); every series starts at 0 |
+| Portal publisher | `jammy_portal_publish_last_minute_seconds` | — (gauge, Unix time of the last published minute, updated only on `ok`; absent before the first publish) |
+| Shared libs | `jammy_nats_connection_events_total` | `kind` (`disconnect`, `reconnect`, `closed`, `error`); every series starts at 0 |
+| Shared libs | `go_*`, `process_*` | — (standard Prometheus Go and process collectors on every service; `process_*` on Linux only) |
 | Plantsim | `jammy_plantsim_commands_total` | `result` (`acked`, `stale_epoch`, `error`) |
 
-Application label allowlist is `service`, `instance`, `site`, `result`, `reason`, `kind`, `profile`, `stream_name`, and on the HTTP histogram only `http_request_method`, `http_route`, `http_response_status_code`. `result` values are the closed sets above; a value outside its set is a bug. For RED dashboards, errors are `http_response_status_code` >= 500 plus `result="error"`. Use `event_id`, `instruction_id`, `asset_id` and `batch_id` only as trace attributes or log fields.
+Application label allowlist is `service`, `instance`, `site`, `result`, `reason`, `kind`, `profile`, `stage`, `stream_name`, `ingest`, and on the HTTP histogram only `http_request_method`, `http_route`, `http_response_status_code`. `result` values are the closed sets above; a value outside its set is a bug. For RED dashboards, errors are `http_response_status_code` >= 500 plus `result="error"`. Use `event_id`, `instruction_id`, `asset_id` and `batch_id` only as trace attributes or log fields.
 
 ## Logs
 
