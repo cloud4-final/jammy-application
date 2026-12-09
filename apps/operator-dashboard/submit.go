@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -78,11 +80,24 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 422, "invalid_body", "The body does not match the instruction contract")
 		return
 	}
-	status, data := p.forward(r.Context(), body)
+	user, _, _ := r.BasicAuth()
+	var draft struct {
+		InstructionID string `json:"instruction_id"`
+	}
+	_ = json.Unmarshal(body, &draft)
+	status, data, err := p.forward(r.Context(), body)
 	if data == nil {
+		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.InstructionID,
+			"error", err)
 		problem(w, 502, "upstream_unavailable", "Instruction API unavailable")
 		return
 	}
+	level := slog.LevelInfo
+	if status >= 500 {
+		level = slog.LevelWarn
+	}
+	slog.Log(r.Context(), level, "instruction submitted", "user", user, "instruction_id", draft.InstructionID,
+		"upstream_status", status)
 	contentType := "application/json"
 	if status >= 400 {
 		contentType = "application/problem+json"
@@ -92,12 +107,12 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte) {
+func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, submitTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.upstream+submissionPath, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil
+		return 0, nil, err
 	}
 	ts := p.now().Unix()
 	req.Header.Set("Content-Type", "application/json")
@@ -106,12 +121,15 @@ func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte) {
 	req.Header.Set("X-Jammy-Signature", hmacauth.Sign(p.secret, ts, http.MethodPost, submissionPath, body))
 	response, err := p.client.Do(req)
 	if err != nil {
-		return 0, nil
+		return 0, nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
 	data, err := io.ReadAll(response.Body)
-	if err != nil || !json.Valid(data) {
-		return 0, nil
+	if err != nil {
+		return 0, nil, err
 	}
-	return response.StatusCode, data
+	if !json.Valid(data) {
+		return 0, nil, errors.New("upstream returned a non-JSON body")
+	}
+	return response.StatusCode, data, nil
 }

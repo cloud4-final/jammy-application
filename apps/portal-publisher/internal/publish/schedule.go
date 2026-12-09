@@ -16,6 +16,9 @@ type Job interface {
 // fetch wait). It is not meant to wait for every late arrival.
 const settleDelay = 10 * time.Second
 
+// maxErrorBackoff caps the retry delay after consecutive errors (1s, 2s, 4s, ...).
+const maxErrorBackoff = 30 * time.Second
+
 // NextTickDelay returns the time from finished to the next interval boundary
 // plus settleDelay after started, never negative.
 func NextTickDelay(started, finished time.Time, interval int64) time.Duration {
@@ -49,6 +52,7 @@ func Run(ctx context.Context, job Job, interval int64, drain time.Duration,
 	stopDrain := context.AfterFunc(ctx, func() { time.AfterFunc(drain, cancelWork) })
 	defer stopDrain()
 
+	backoff := time.Second
 	for ctx.Err() == nil {
 		started := now()
 		result := job.PublishOnce(work, started)
@@ -56,11 +60,15 @@ func Run(ctx context.Context, job Job, interval int64, drain time.Duration,
 		var delay time.Duration
 		switch last := job.Last(); {
 		case result == "error":
-			delay = time.Second
+			delay = backoff
+			backoff = min(backoff*2, maxErrorBackoff)
 		case last != nil && last.Before(LastClosedMinute(finished)):
 			delay = 0
 		default:
 			delay = NextTickDelay(started, finished, interval)
+		}
+		if result != "error" {
+			backoff = time.Second
 		}
 		if !sleep(ctx, delay) {
 			return

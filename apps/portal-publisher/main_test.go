@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -81,6 +83,29 @@ func TestLoadDefaultsAndPrefix(t *testing.T) {
 	}
 	if prefix := publish.New(nil, nil, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, nil).Prefix(); prefix != "site-b/portal" {
 		t.Fatalf("prefix=%q", prefix)
+	}
+}
+
+func TestStartupSummaryLog(t *testing.T) {
+	isolate(t)
+	t.Setenv("SITE_ID", "site-a")
+	t.Setenv("S3_BUCKET", "test-bucket")
+	t.Setenv("S3_PREFIX", "site-a")
+	cfg, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	cfg.logStartup()
+	line := logs.String()
+	for _, want := range []string{"level=INFO", `msg="portal-publisher started"`, "interval_s=60", "bucket=test-bucket",
+		"prefix=site-a/portal", "leader_election=disabled"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("log %q lacks %q", line, want)
+		}
 	}
 }
 

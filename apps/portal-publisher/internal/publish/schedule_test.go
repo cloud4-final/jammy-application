@@ -9,12 +9,13 @@ import (
 
 type errorJob struct {
 	calls  int
+	stopAt int
 	cancel context.CancelFunc
 }
 
 func (j *errorJob) PublishOnce(context.Context, time.Time) string {
 	j.calls++
-	if j.calls == 3 {
+	if j.calls == j.stopAt {
 		j.cancel()
 	}
 	return "error"
@@ -22,9 +23,9 @@ func (j *errorJob) PublishOnce(context.Context, time.Time) string {
 
 func (j *errorJob) Last() *time.Time { return nil }
 
-func TestRetriesErrorsAfterOneSecond(t *testing.T) {
+func TestFirstErrorRetriesAfterOneSecond(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	job := &errorJob{cancel: cancel}
+	job := &errorJob{cancel: cancel, stopAt: 2}
 	var delays []time.Duration
 	sleep := func(ctx context.Context, d time.Duration) bool {
 		if ctx.Err() != nil {
@@ -34,8 +35,64 @@ func TestRetriesErrorsAfterOneSecond(t *testing.T) {
 		return true
 	}
 	Run(ctx, job, 60, time.Second, time.Now, sleep)
-	if job.calls != 3 || !slices.Equal(delays, []time.Duration{time.Second, time.Second}) {
+	if job.calls != 2 || !slices.Equal(delays, []time.Duration{time.Second}) {
 		t.Fatalf("calls=%d delays=%v", job.calls, delays)
+	}
+}
+
+func TestErrorBackoffGrowsAndCapsAtThirtySeconds(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	job := &errorJob{cancel: cancel, stopAt: 9}
+	var delays []time.Duration
+	sleep := func(ctx context.Context, d time.Duration) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		delays = append(delays, d)
+		return true
+	}
+	Run(ctx, job, 60, time.Second, time.Now, sleep)
+	want := []time.Duration{1, 2, 4, 8, 16, 30, 30, 30}
+	for i := range want {
+		want[i] *= time.Second
+	}
+	if !slices.Equal(delays, want) {
+		t.Fatalf("delays=%v want %v", delays, want)
+	}
+}
+
+type flakyJob struct {
+	results []string
+	calls   int
+	cancel  context.CancelFunc
+}
+
+func (j *flakyJob) PublishOnce(context.Context, time.Time) string {
+	result := j.results[j.calls]
+	j.calls++
+	if j.calls == len(j.results) {
+		j.cancel()
+	}
+	return result
+}
+
+func (j *flakyJob) Last() *time.Time { return nil }
+
+func TestErrorBackoffResetsAfterSuccess(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	job := &flakyJob{results: []string{"error", "error", "ok", "error", "error"}, cancel: cancel}
+	var delays []time.Duration
+	sleep := func(ctx context.Context, d time.Duration) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		delays = append(delays, d)
+		return true
+	}
+	Run(ctx, job, 60, time.Second, time.Now, sleep)
+	if len(delays) != 4 || delays[0] != time.Second || delays[1] != 2*time.Second ||
+		delays[3] != time.Second {
+		t.Fatalf("delays=%v", delays)
 	}
 }
 

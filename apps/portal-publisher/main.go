@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -74,6 +75,13 @@ func load() (settings, error) {
 	return cfg, nil
 }
 
+// logStartup writes the startup summary. It lists no credentials.
+func (cfg settings) logStartup() {
+	slog.Info("portal-publisher started", "interval_s", cfg.interval, "bucket", cfg.bucket,
+		"prefix", publish.New(nil, nil, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, nil).Prefix(), "leader_election", cfg.election.Mode,
+		"admin_port", cfg.AdminPort)
+}
+
 func postgresReady(pool *pgxpool.Pool) func(context.Context) bool {
 	return func(ctx context.Context) bool {
 		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
@@ -113,6 +121,10 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	publisher := publish.New(publish.PoolQuerier{Pool: pool}, store, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, counter)
+	publisher.InitCounters(ctx)
+	if err := publisher.ObserveLastMinute(meter); err != nil {
+		return err
+	}
 
 	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{
 		"postgres": postgresReady(pool),
@@ -126,6 +138,7 @@ func (cfg settings) run(ctx context.Context) error {
 		defer cancel()
 		_ = probe.Shutdown(stop)
 	}()
+	cfg.logStartup()
 	stopDraining := context.AfterFunc(ctx, probe.SetDraining)
 	defer stopDraining()
 
