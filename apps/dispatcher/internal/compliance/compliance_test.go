@@ -10,6 +10,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestMain(m *testing.M) { os.Exit(testdb.Run(m)) }
@@ -61,8 +62,28 @@ func TestComplianceVerdict(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return Check(ctx, tx, 120, "0.05") }); err != nil {
+		var got Verdicts
+		if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
+			got, err = Check(ctx, tx, 120, "0.05")
+			return err
+		}); err != nil {
 			t.Fatal(err)
+		}
+		want := Verdicts{}
+		switch tc.verdict {
+		case "met":
+			want.Met = 1
+		case "not_met":
+			want.NotMet = 1
+		case "no_data":
+			want.NoData = 1
+		}
+		if got != want {
+			t.Fatalf("verdict counts %+v, want %+v", got, want)
+		}
+		// A second check finds nothing new to record.
+		if again, err := checkAgain(ctx, pool); err != nil || again != (Verdicts{}) {
+			t.Fatalf("second check %+v, %v", again, err)
 		}
 		var expected, reduction, verdict string
 		if err := pool.QueryRow(ctx, `SELECT expected_kw::text, observed_reduction_kw::text, verdict FROM jammy.compliance
@@ -76,3 +97,11 @@ func TestComplianceVerdict(t *testing.T) {
 }
 
 func ptr(f float64) *float64 { return &f }
+
+func checkAgain(ctx context.Context, pool *pgxpool.Pool) (got Verdicts, err error) {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) (err error) {
+		got, err = Check(ctx, tx, 120, "0.05")
+		return err
+	})
+	return got, err
+}

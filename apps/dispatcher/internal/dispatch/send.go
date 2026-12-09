@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
@@ -73,11 +75,19 @@ func (d *Dispatcher) send(cycle, gateway context.Context, inst *claimed, cmd com
 	if cycle.Err() != nil {
 		return false, nil
 	}
-	result := d.post(gateway, commandBody{
+	outcome := d.post(gateway, commandBody{
 		CommandID: cmd.id, InstructionID: inst.id, AssetID: cmd.assetID, ReductionKW: cmd.reductionKW,
 		Generation: generation, Epoch: epoch, ValidUntil: isoformat(inst.validUntil),
 	})
-	d.commands.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
+	result := outcome.result
+	attrs := []attribute.KeyValue{attribute.String("result", result)}
+	if result != "acked" {
+		// result keeps its values; reason tells the failure class apart.
+		attrs = append(attrs, attribute.String("reason", outcome.reason))
+		slog.WarnContext(ctx, "Command send failed", "instruction_id", inst.id, "command_id", cmd.id,
+			"asset_id", cmd.assetID, "result", result, "reason", outcome.reason, "status_code", outcome.status)
+	}
+	d.commands.Add(ctx, 1, metric.WithAttributes(attrs...))
 
 	// An unrecorded result means a resend. The send can outlast the first bound.
 	ctx, cancelRecord := context.WithTimeout(gateway, recordTimeout)
@@ -110,8 +120,15 @@ func (d *Dispatcher) send(cycle, gateway context.Context, inst *claimed, cmd com
 	return err == nil, err
 }
 
-// post sends one command and returns its result label.
-func (d *Dispatcher) post(ctx context.Context, body commandBody) string {
+// postOutcome is the result label of one command, plus the failure class
+// (4xx, 5xx or transport) and the HTTP status when a response arrived.
+type postOutcome struct {
+	result, reason string
+	status         int
+}
+
+// post sends one command and returns its outcome.
+func (d *Dispatcher) post(ctx context.Context, body commandBody) postOutcome {
 	ctx, span := otel.Tracer("dispatcher").Start(ctx, "POST /v1/commands",
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attribute.String("http.request.method", http.MethodPost), attribute.String("url.full", d.url)))
@@ -123,7 +140,7 @@ func (d *Dispatcher) post(ctx context.Context, body commandBody) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(payload))
 	if err != nil {
 		span.SetStatus(codes.Error, "")
-		return "error"
+		return postOutcome{result: "error", reason: "transport"}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(req.Header))
@@ -132,9 +149,9 @@ func (d *Dispatcher) post(ctx context.Context, body commandBody) string {
 		span.SetStatus(codes.Error, "")
 		var netErr net.Error
 		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
-			return "timeout"
+			return postOutcome{result: "timeout", reason: "transport"}
 		}
-		return "error"
+		return postOutcome{result: "error", reason: "transport"}
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
@@ -142,12 +159,14 @@ func (d *Dispatcher) post(ctx context.Context, body commandBody) string {
 	if resp.StatusCode >= 500 {
 		span.SetStatus(codes.Error, "")
 	}
-	switch resp.StatusCode {
+	status := resp.StatusCode
+	reason := strconv.Itoa(status/100) + "xx"
+	switch status {
 	case http.StatusOK:
-		return "acked"
+		return postOutcome{result: "acked", status: status}
 	case http.StatusConflict:
-		return "stale_epoch"
+		return postOutcome{result: "stale_epoch", reason: reason, status: status}
 	default:
-		return "error"
+		return postOutcome{result: "error", reason: reason, status: status}
 	}
 }

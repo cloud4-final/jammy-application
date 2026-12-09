@@ -2,9 +2,12 @@ package dispatch
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // ActiveLease reports whether this leader may send, and under which epoch.
@@ -59,6 +62,8 @@ func (d *Dispatcher) RenewLease(ctx context.Context) error {
 		return nil
 	}
 	if !state.Active {
+		slog.WarnContext(ctx, "Site lease lost", "epoch", state.Epoch, "generation", generation)
+		d.transition(ctx, "lease_lost")
 		d.setLease(func() { d.leaseLost = true })
 		if err := d.fenceIfStale(ctx); err != nil {
 			return err
@@ -88,6 +93,8 @@ func (d *Dispatcher) RenewLease(ctx context.Context) error {
 		}
 		if published {
 			d.setLease(func() { d.state = state })
+			slog.InfoContext(ctx, "Site lease acquired", "epoch", state.Epoch, "generation", generation)
+			d.transition(ctx, "lease_acquired")
 		}
 	}
 	return nil
@@ -110,6 +117,8 @@ func (d *Dispatcher) fenceIfStale(ctx context.Context) error {
 		return err
 	}
 	d.setLease(func() { d.fenced = true })
+	slog.WarnContext(ctx, "Site lease fenced", "epoch", d.state.Epoch, "generation", generation)
+	d.transition(ctx, "lease_fenced")
 	d.leader.Release(ctx, d.leaseGen)
 	return nil
 }
@@ -136,6 +145,11 @@ func (d *Dispatcher) publishLease(ctx context.Context, fenced bool) (bool, error
 		return err
 	})
 	return published, err
+}
+
+// transition counts a leader or lease state change.
+func (d *Dispatcher) transition(ctx context.Context, kind string) {
+	d.transitions.Add(ctx, 1, metric.WithAttributes(attribute.String("kind", kind)))
 }
 
 // setLease changes the published lease fields. Callers hold pubMu, so readers

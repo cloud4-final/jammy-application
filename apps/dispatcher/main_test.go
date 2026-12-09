@@ -22,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/compliance"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/dispatch"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease"
@@ -420,13 +421,17 @@ func (l *fakeLeader) Release(context.Context, int64) {
 	l.releases++
 }
 
+func (l *fakeLeader) IsHeld(context.Context) bool { return l.Generation() != 0 }
+
 func (l *fakeLeader) Tx(_ context.Context, fn func(leader.DB) error) error { return fn(nil) }
 
 type fakeDispatcher struct {
-	active    func() bool
-	dispatch  func() (bool, error)
-	expired   int
-	refreshed int
+	active     func() bool
+	dispatch   func() (bool, error)
+	expired    int
+	refreshed  int
+	expireErr  error
+	refreshErr error
 }
 
 func (d *fakeDispatcher) ActiveLease(context.Context) lease.State {
@@ -435,10 +440,10 @@ func (d *fakeDispatcher) ActiveLease(context.Context) lease.State {
 func (d *fakeDispatcher) DispatchOne(context.Context, context.Context, context.Context) (bool, error) {
 	return d.dispatch()
 }
-func (d *fakeDispatcher) Expire(context.Context) error { d.expired++; return nil }
+func (d *fakeDispatcher) Expire(context.Context) error { d.expired++; return d.expireErr }
 func (d *fakeDispatcher) RefreshRanking(context.Context) error {
 	d.refreshed++
-	return nil
+	return d.refreshErr
 }
 
 func testLoop(t *testing.T, ld cycleLeader, d cycleDispatcher) (*loop, *sdkmetric.ManualReader) {
@@ -449,7 +454,7 @@ func testLoop(t *testing.T, ld cycleLeader, d cycleDispatcher) (*loop, *sdkmetri
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.compliance = func(context.Context, leader.DB) error { return nil }
+	l.compliance = func(context.Context, leader.DB) (compliance.Verdicts, error) { return compliance.Verdicts{}, nil }
 	return l, reader
 }
 
@@ -752,12 +757,22 @@ func TestMetricsNamesLabelsBuckets(t *testing.T) {
 		"jammy_dispatcher_sqs_total":      {"conflict", "duplicate", "error", "inserted", "invalid"},
 	} {
 		var got []string
-		for _, m := range regexp.MustCompile(metricName+`\{instance="dispatcher-test",result="([a-z_]+)",service="dispatcher",site="test"\} 1\n`).FindAllStringSubmatch(text, -1) {
+		for _, m := range regexp.MustCompile(metricName+`\{instance="dispatcher-test",(?:reason="[0-9a-z]+",)?result="([a-z_]+)",service="dispatcher",site="test"\} 1\n`).FindAllStringSubmatch(text, -1) {
 			got = append(got, m[1])
 		}
 		slices.Sort(got)
 		if !slices.Equal(got, results) {
 			t.Fatalf("%s results %v, want %v\n%s", metricName, got, results, text)
+		}
+	}
+	// Failed commands keep their result value and add the failure class as reason.
+	for _, line := range []string{
+		`jammy_dispatcher_commands_total{instance="dispatcher-test",reason="5xx",result="error",service="dispatcher",site="test"} 1`,
+		`jammy_dispatcher_commands_total{instance="dispatcher-test",reason="4xx",result="stale_epoch",service="dispatcher",site="test"} 1`,
+		`jammy_dispatcher_commands_total{instance="dispatcher-test",reason="transport",result="timeout",service="dispatcher",site="test"} 1`,
+	} {
+		if !strings.Contains(text, line+"\n") {
+			t.Fatalf("missing %q in\n%s", line, text)
 		}
 	}
 	var buckets []string

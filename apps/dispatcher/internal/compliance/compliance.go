@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
+	"github.com/jackc/pgx/v5"
 )
 
 var tolerancePattern = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
@@ -22,9 +23,14 @@ func ParseTolerance(value string) (string, error) {
 	return value, nil
 }
 
-// Check records a verdict for each sent command whose observation window has closed.
-func Check(ctx context.Context, tx leader.DB, graceSeconds int64, tolerance string) error {
-	_, err := tx.Exec(ctx, `
+// Verdicts counts the verdicts one Check recorded.
+type Verdicts struct{ Met, NotMet, NoData int64 }
+
+// Check records a verdict for each sent command whose observation window has closed
+// and returns how many it recorded per verdict.
+func Check(ctx context.Context, tx leader.DB, graceSeconds int64, tolerance string) (Verdicts, error) {
+	var counts Verdicts
+	rows, err := tx.Query(ctx, `
 		WITH grace AS (
 			SELECT i.instruction_id, i.valid_until,
 			       date_trunc('minute', i.valid_from, 'UTC') - interval '1 minute' AS baseline,
@@ -62,7 +68,25 @@ func Check(ctx context.Context, tx leader.DB, graceSeconds int64, tolerance stri
 		SELECT instruction_id, asset_id, expected, coalesce(reduction, 0),
 		       CASE WHEN reduction IS NULL THEN 'no_data'
 		            WHEN reduction >= expected * (1 - $2::numeric) THEN 'met' ELSE 'not_met' END
-		FROM reductions ON CONFLICT (instruction_id, asset_id) DO NOTHING`,
+		FROM reductions ON CONFLICT (instruction_id, asset_id) DO NOTHING
+		RETURNING verdict`,
 		float64(graceSeconds), tolerance)
-	return err
+	if err != nil {
+		return counts, err
+	}
+	verdicts, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return counts, err
+	}
+	for _, verdict := range verdicts {
+		switch verdict {
+		case "met":
+			counts.Met++
+		case "not_met":
+			counts.NotMet++
+		case "no_data":
+			counts.NoData++
+		}
+	}
+	return counts, nil
 }

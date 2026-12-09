@@ -62,6 +62,7 @@ type Relay struct {
 
 	now     func() time.Time
 	mark    func(context.Context, []int64) error
+	purge   func(context.Context) error
 	purgeAt time.Time
 }
 
@@ -74,6 +75,7 @@ func NewRelay(pool *pgxpool.Pool, js jetstream.JetStream, cfg RelayConfig, meter
 	backlog, _ := meter.Int64Gauge("jammy_dispatcher_control_events_backlog")
 	r := &Relay{pool: pool, js: js, cfg: cfg, counter: counter, backlog: backlog, now: time.Now}
 	r.mark = r.markPublished
+	r.purge = r.Purge
 	r.purgeAt = r.now()
 	return r
 }
@@ -171,8 +173,9 @@ func (r *Relay) publishOnce(ctx context.Context) (int, bool, error) {
 		return 0, false, err
 	}
 	if !r.now().Before(r.purgeAt) {
-		if err := r.Purge(ctx); err != nil {
-			return 0, false, err
+		// Housekeeping must not block publishing: log, and retry at the next interval.
+		if err := r.purge(ctx); err != nil {
+			slog.WarnContext(ctx, "control event purge failed", "error", err)
 		}
 		r.purgeAt = r.now().Add(PurgeInterval)
 	}
