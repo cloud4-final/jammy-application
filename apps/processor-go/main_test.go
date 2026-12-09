@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -205,13 +207,14 @@ func TestAssetRefreshFailureClearsReadiness(t *testing.T) {
 	ok := func(context.Context) error { return nil }
 
 	var ready atomic.Bool
-	if err := refreshAssetCache(t.Context(), &ready, fail); !errors.Is(err, refreshErr) || ready.Load() {
+	var warn warnThrottle
+	if err := refreshAssetCache(t.Context(), &ready, fail, &warn); !errors.Is(err, refreshErr) || ready.Load() {
 		t.Fatalf("failure before first load returned %v, ready = %v, want not ready", err, ready.Load())
 	}
-	if err := refreshAssetCache(t.Context(), &ready, ok); err != nil || !ready.Load() {
+	if err := refreshAssetCache(t.Context(), &ready, ok, &warn); err != nil || !ready.Load() {
 		t.Fatalf("successful refresh returned %v, ready = %v", err, ready.Load())
 	}
-	if err := refreshAssetCache(t.Context(), &ready, fail); !errors.Is(err, refreshErr) || !ready.Load() {
+	if err := refreshAssetCache(t.Context(), &ready, fail, &warn); !errors.Is(err, refreshErr) || !ready.Load() {
 		t.Fatalf("failure after first load returned %v, ready = %v, want ready kept", err, ready.Load())
 	}
 }
@@ -390,5 +393,100 @@ func TestLoadIngestDecodeLimit(t *testing.T) {
 		} else if err != nil || cfg.decodeLimit != tc.want {
 			t.Fatalf("value %q: limit=%d, error=%v", tc.value, cfg.decodeLimit, err)
 		}
+	}
+}
+
+// captureLogs routes the default slog logger into a buffer and returns the decoded lines.
+func captureLogs(t *testing.T) func() []map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return func() []map[string]any {
+		var entries []map[string]any
+		for line := range strings.Lines(buf.String()) {
+			var entry map[string]any
+			if err := json.Unmarshal([]byte(line), &entry); err != nil {
+				t.Fatal(err)
+			}
+			entries = append(entries, entry)
+		}
+		return entries
+	}
+}
+
+func TestDBHealthLogsTransitionsOnce(t *testing.T) {
+	logs := captureLogs(t)
+	var db dbHealth
+	down := func(context.Context) error { return errors.New("connection refused") }
+	now := time.Now()
+	db.check(t.Context(), now, down, isPrimary, okPing)
+	db.check(t.Context(), now, down, isPrimary, okPing) // same state: no new line
+	entries := logs()
+	if len(entries) != 1 || entries[0]["level"] != "WARN" || entries[0]["msg"] != "Database health changed" ||
+		entries[0]["state"] != "unreachable" || entries[0]["error"] != "connection refused" {
+		t.Fatalf("unreachable logs = %v", entries)
+	}
+	db.check(t.Context(), now, okPing, isPrimary, func(context.Context) error { return errors.New("partition ddl failed") })
+	db.check(t.Context(), now, okPing, isPrimary, okPing)
+	entries = logs()
+	if len(entries) != 3 || entries[1]["state"] != "not_writable" || entries[1]["error"] != "partition ddl failed" ||
+		entries[2]["level"] != "INFO" || entries[2]["state"] != "ok" || entries[2]["previous"] != "not_writable" {
+		t.Fatalf("recovery logs = %v", entries)
+	}
+	db.check(t.Context(), now.Add(11*time.Minute), okPing, isPrimary, func(context.Context) error { return leasefence.ErrFenced })
+	entries = logs()
+	if len(entries) != 4 || entries[3]["state"] != "fenced" {
+		t.Fatalf("fence logs = %v", entries)
+	}
+}
+
+func TestAssetRefreshLogsFirstFailureAndRecoveryOnce(t *testing.T) {
+	logs := captureLogs(t)
+	fail := func(context.Context) error { return errors.New("asset query failed") }
+	ok := func(context.Context) error { return nil }
+	var ready atomic.Bool
+	var warn warnThrottle
+	_ = refreshAssetCache(t.Context(), &ready, fail, &warn)
+	_ = refreshAssetCache(t.Context(), &ready, fail, &warn) // throttled
+	entries := logs()
+	if len(entries) != 1 || entries[0]["level"] != "WARN" || entries[0]["error"] != "asset query failed" {
+		t.Fatalf("first failure logs = %v", entries)
+	}
+	_ = refreshAssetCache(t.Context(), &ready, ok, &warn)
+	_ = refreshAssetCache(t.Context(), &ready, ok, &warn) // steady state: silent
+	entries = logs()
+	if len(entries) != 2 || entries[1]["level"] != "INFO" || entries[1]["msg"] != "Asset cache refresh recovered" {
+		t.Fatalf("recovery logs = %v", entries)
+	}
+}
+
+func TestStartupSummaryHasNoSecrets(t *testing.T) {
+	t.Setenv("SITE_ID", "site-a")
+	t.Setenv("PIPELINE_MODE", "jetstream")
+	t.Setenv("NATS_URL", "nats://user:natspass@nats:4222")
+	t.Setenv("NATS_STREAMS", "raw-a1,raw-a2")
+	t.Setenv("DATABASE_URL", "postgres://u:dbpass@db/x")
+	t.Setenv("DB_POOL_MAX", "6")
+	cfg, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs := cfg.summary()
+	got := map[string]any{}
+	for i := 0; i+1 < len(attrs); i += 2 {
+		got[attrs[i].(string)] = attrs[i+1]
+	}
+	for key, want := range map[string]any{"site": "site-a", "mode": "jetstream", "consumer": "processor", "db_pool_max": 6, "write_fence": false} {
+		if got[key] != want {
+			t.Fatalf("summary[%q] = %v, want %v (all: %v)", key, got[key], want, got)
+		}
+	}
+	if fmt.Sprint(got["streams"]) != "[raw-a1 raw-a2]" {
+		t.Fatalf("streams = %v", got["streams"])
+	}
+	if text := fmt.Sprint(attrs...); strings.Contains(text, "natspass") || strings.Contains(text, "dbpass") {
+		t.Fatalf("summary leaks a secret: %s", text)
 	}
 }

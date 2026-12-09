@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,7 +43,31 @@ type settings struct {
 	maxPending, maxDeliver, fetch int
 	decodeLimit                   int64
 	ratio                         float64
+	dbPoolMax                     int
 	fence                         *leasefence.Fence
+}
+
+// summary lists the effective settings for the startup line. It holds no URLs or credentials.
+func (cfg settings) summary() []any {
+	return []any{
+		"version", buildVersion(), "site", cfg.SiteID, "mode", cfg.PipelineMode,
+		"streams", cfg.streams, "consumer", cfg.consumer, "fetch_batch", cfg.fetch,
+		"max_ack_pending", cfg.maxPending, "max_deliver", cfg.maxDeliver, "ack_wait", cfg.ackWait.String(),
+		"state_flush", cfg.stateFlush.String(), "gate_max_past", cfg.lookback.String(),
+		"decode_limit_bytes", cfg.decodeLimit, "db_pool_max", cfg.dbPoolMax, "write_fence", cfg.fence != nil,
+	}
+}
+
+// buildVersion is the VCS revision stamped into the binary, or "unknown".
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				return setting.Value[:min(len(setting.Value), 12)]
+			}
+		}
+	}
+	return "unknown"
 }
 
 func load() (settings, error) {
@@ -140,9 +165,11 @@ func load() (settings, error) {
 			return cfg, err
 		}
 	}
-	if _, err := dbx.LoadConfig(); err != nil {
+	dbConfig, err := dbx.LoadConfig()
+	if err != nil {
 		return cfg, err
 	}
+	cfg.dbPoolMax = int(dbConfig.MaxConns)
 	return cfg, nil
 }
 
@@ -159,6 +186,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	slog.Info("processor started", cfg.summary()...)
 	// stopBy is the single shutdown deadline; see shutdownDeadline.
 	var stopBy time.Time
 	shutdownDeadline := func() time.Time {
@@ -266,8 +294,9 @@ func (cfg settings) run(ctx context.Context) error {
 		}
 	})
 	workers.Go(func() {
+		var assetWarn warnThrottle
 		for ctx.Err() == nil {
-			if err := refreshAssetCache(ctx, &assetsReady, store.RefreshAssets); err != nil {
+			if err := refreshAssetCache(ctx, &assetsReady, store.RefreshAssets, &assetWarn); err != nil {
 				pause(ctx, retryDelay)
 				continue
 			}
@@ -462,6 +491,7 @@ func (cfg settings) run(ctx context.Context) error {
 		})
 	}
 	<-ctx.Done()
+	slog.Info("processor stopping")
 	probe.SetDraining()
 	stopBy = time.Now().Add(cfg.ShutdownTimeout - time.Second)
 	if !waitUntil(&workers, stopBy.Add(-workerStopMargin)) {
@@ -521,6 +551,41 @@ func flushAtShutdown(deadline time.Time, flush func(context.Context) error, pend
 type dbHealth struct {
 	reachable, writable, fenced atomic.Bool
 	maintenance                 time.Time // used only by check
+	logged                      string    // last state logged; used only by check
+}
+
+// state names the gate state for transition logs.
+func (h *dbHealth) state() string {
+	switch {
+	case !h.reachable.Load():
+		return "unreachable"
+	case h.writable.Load():
+		return "ok"
+	case h.fenced.Load():
+		return "fenced"
+	default:
+		return "not_writable"
+	}
+}
+
+// logTransition logs when the state differs from the last one logged, with the
+// error that caused it. A steady state is silent.
+func (h *dbHealth) logTransition(ctx context.Context, cause error) {
+	state := h.state()
+	if state == h.logged || ctx.Err() != nil {
+		return
+	}
+	previous := h.logged
+	h.logged = state
+	if state == "ok" {
+		slog.InfoContext(ctx, "Database health changed", "state", state, "previous", previous)
+		return
+	}
+	attrs := []any{"state", state, "previous", previous}
+	if cause != nil {
+		attrs = append(attrs, "error", cause)
+	}
+	slog.WarnContext(ctx, "Database health changed", attrs...)
 }
 
 // check runs one health loop pass. Prepare runs every 10 minutes, and on
@@ -532,7 +597,10 @@ func (h *dbHealth) check(
 	primary func(context.Context) (bool, error),
 	prepare func(context.Context) error,
 ) {
+	var cause error
+	defer func() { h.logTransition(ctx, cause) }()
 	if err := ping(ctx); err != nil {
+		cause = err
 		h.reachable.Store(false)
 		h.writable.Store(false)
 		h.maintenance = time.Time{}
@@ -540,6 +608,10 @@ func (h *dbHealth) check(
 	}
 	h.reachable.Store(true)
 	if ok, err := primary(ctx); err != nil || !ok {
+		cause = err
+		if err == nil {
+			cause = errors.New("database is in recovery (not primary)")
+		}
 		h.writable.Store(false)
 		return
 	}
@@ -552,6 +624,7 @@ func (h *dbHealth) check(
 		case errors.Is(err, leasefence.ErrFenced):
 			h.fenced.Store(true)
 		default:
+			cause = err
 			h.writable.Store(false)
 			h.maintenance = time.Time{}
 			return
@@ -687,14 +760,26 @@ func updateSourceObservation(source *observation, pending int64) {
 
 // refreshAssetCache keeps ready once a load has succeeded: a failed refresh
 // leaves the previous cache in use.
-func refreshAssetCache(ctx context.Context, ready *atomic.Bool, refresh func(context.Context) error) error {
+// The first failure is logged too (the pod is then not ready); repeats of the
+// same error are throttled, and recovery is logged once.
+func refreshAssetCache(ctx context.Context, ready *atomic.Bool, refresh func(context.Context) error, warn *warnThrottle) error {
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	err := refresh(check)
-	if err == nil {
+	switch {
+	case err == nil:
 		ready.Store(true)
-	} else if ready.Load() {
-		slog.WarnContext(ctx, "Asset cache refresh failed; using previous cache", "error", err)
+		if warn.msg != "" {
+			*warn = warnThrottle{}
+			slog.InfoContext(ctx, "Asset cache refresh recovered")
+		}
+	case ctx.Err() != nil:
+	case warn.allow(time.Now(), err):
+		if ready.Load() {
+			slog.WarnContext(ctx, "Asset cache refresh failed; using previous cache", "error", err)
+		} else {
+			slog.WarnContext(ctx, "Asset cache load failed; not ready", "error", err)
+		}
 	}
 	return err
 }
