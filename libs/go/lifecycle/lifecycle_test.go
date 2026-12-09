@@ -2,11 +2,15 @@ package lifecycle
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
+	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -60,4 +64,53 @@ func testSignal(t *testing.T, mode string, expected int) {
 		expected != 0 && (!errors.As(err, &exit) || exit.ExitCode() != expected) {
 		t.Fatalf("expected exit %d, got %v", expected, err)
 	}
+}
+
+func TestRunLogsShutdownLifecycle(t *testing.T) {
+	var buf syncBuffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	started := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- run(func(ctx context.Context) error {
+			close(started)
+			<-ctx.Done()
+			return nil
+		}, time.Second)
+	}()
+	<-started
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	signalIdx := strings.Index(out, `"msg":"shutdown signal received"`)
+	completeIdx := strings.Index(out, `"msg":"shutdown complete"`)
+	if signalIdx < 0 || completeIdx < signalIdx {
+		t.Fatalf("lifecycle logs missing or out of order: %s", out)
+	}
+	if !strings.Contains(out, `"level":"INFO"`) {
+		t.Fatalf("want Info level: %s", out)
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

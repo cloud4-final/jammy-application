@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -51,6 +52,12 @@ func Setup(service string, c config.Common) (metric.Meter, func(context.Context)
 		return nil, nil, err
 	}
 	reg := prometheus.NewRegistry()
+	if err := reg.Register(collectors.NewGoCollector()); err != nil {
+		return nil, nil, err
+	}
+	if err := reg.Register(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{})); err != nil {
+		return nil, nil, err
+	}
 	reader, err := otelprom.New(
 		otelprom.WithRegisterer(reg),
 		otelprom.WithoutTargetInfo(),
@@ -122,7 +129,7 @@ func resourceLabel(kv attribute.KeyValue) bool {
 
 func applicationLabel(kv attribute.KeyValue) bool {
 	switch kv.Key {
-	case "result", "reason", "kind", "profile", "table", "duplicate", "stage", "stream_name":
+	case "result", "reason", "kind", "profile", "table", "duplicate", "stage", "stream_name", "ingest":
 		return true
 	default:
 		return false

@@ -20,6 +20,14 @@ func Run(main func(context.Context) error, timeout time.Duration) {
 }
 
 func run(main func(context.Context) error, timeout time.Duration) error {
+	err := runMain(main, timeout)
+	if err == nil {
+		slog.Info("shutdown complete")
+	}
+	return err
+}
+
+func runMain(main func(context.Context) error, timeout time.Duration) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan error, 1)
@@ -31,6 +39,7 @@ func run(main func(context.Context) error, timeout time.Duration) error {
 		}
 		return err
 	case <-ctx.Done():
+		slog.Info("shutdown signal received", "timeout", timeout.String())
 		stop()
 	}
 

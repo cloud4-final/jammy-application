@@ -1,10 +1,13 @@
 package natsx
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +15,9 @@ import (
 
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/nats-io/nats.go"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 // Connect enables indefinite background reconnect, including after initial
@@ -38,7 +44,16 @@ func Connect() (*nats.Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid NATS_DONT_RANDOMIZE: %w", err)
 	}
+	events, err := newEvents(otel.GetMeterProvider().Meter("natsx"))
+	if err != nil {
+		return nil, err
+	}
 	opts := []nats.Option{
+		nats.Name(clientName()),
+		nats.DisconnectErrHandler(events.disconnected),
+		nats.ReconnectHandler(events.reconnected),
+		nats.ClosedHandler(events.closed),
+		nats.ErrorHandler(events.failed),
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
 		nats.ReconnectWait(250 * time.Millisecond),
@@ -88,4 +103,62 @@ func validEndpoints(endpoint string) bool {
 		}
 	}
 	return !tcp || !websocket
+}
+
+// clientName identifies this process to the NATS server.
+func clientName() string {
+	if name := os.Getenv("OTEL_SERVICE_NAME"); name != "" {
+		return name
+	}
+	return filepath.Base(os.Args[0])
+}
+
+var eventKinds = []string{"disconnect", "reconnect", "closed", "error"}
+
+// events logs NATS connection state changes and counts them as
+// jammy_nats_connection_events{kind}.
+type events struct{ counter metric.Int64Counter }
+
+func newEvents(meter metric.Meter) (*events, error) {
+	counter, err := meter.Int64Counter("jammy_nats_connection_events",
+		metric.WithDescription("NATS client connection events by kind."))
+	if err != nil {
+		return nil, err
+	}
+	for _, kind := range eventKinds {
+		counter.Add(context.Background(), 0, metric.WithAttributes(attribute.String("kind", kind)))
+	}
+	return &events{counter: counter}, nil
+}
+
+func (e *events) count(kind string) {
+	e.counter.Add(context.Background(), 1, metric.WithAttributes(attribute.String("kind", kind)))
+}
+
+func (e *events) disconnected(_ *nats.Conn, err error) {
+	e.count("disconnect")
+	if err != nil {
+		slog.Warn("nats disconnected", "error", err)
+		return
+	}
+	slog.Warn("nats disconnected")
+}
+
+func (e *events) reconnected(conn *nats.Conn) {
+	e.count("reconnect")
+	slog.Info("nats reconnected", "server", conn.ConnectedUrlRedacted())
+}
+
+func (e *events) closed(*nats.Conn) {
+	e.count("closed")
+	slog.Info("nats connection closed")
+}
+
+func (e *events) failed(_ *nats.Conn, sub *nats.Subscription, err error) {
+	e.count("error")
+	if sub != nil {
+		slog.Warn("nats async error", "error", err, "subject", sub.Subject)
+		return
+	}
+	slog.Warn("nats async error", "error", err)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -154,5 +155,44 @@ func TestMetricsDurationBuckets(t *testing.T) {
 				t.Errorf("%s %s buckets = %v, want %v", scrape.format, name, buckets, want)
 			}
 		}
+	}
+}
+
+func TestMetricsIncludeGoAndProcessCollectors(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	_, shutdown, err := obs.Setup("ingest", config.Common{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+	response := httptest.NewRecorder()
+	obs.MetricsHandler().ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
+	body := response.Body.String()
+	for _, name := range []string{"go_goroutines", "go_memstats_alloc_bytes"} {
+		if !strings.Contains(body, name) {
+			t.Errorf("missing %s", name)
+		}
+	}
+	if runtime.GOOS == "linux" && !strings.Contains(body, "process_cpu_seconds_total") {
+		t.Error("missing process_cpu_seconds_total")
+	}
+}
+
+func TestMetricsKeepIngestLabel(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	meter, shutdown, err := obs.Setup("archiver", config.Common{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+	counter, err := meter.Int64Counter("jammy_archiver_seal_conflicts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter.Add(context.Background(), 1, metric.WithAttributes(attribute.String("ingest", "ingest-a1")))
+	response := httptest.NewRecorder()
+	obs.MetricsHandler().ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(response.Body.String(), `ingest="ingest-a1"`) {
+		t.Fatalf("ingest label dropped: %s", response.Body.String())
 	}
 }
