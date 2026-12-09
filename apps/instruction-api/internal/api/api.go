@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloud4-final/jammy-application/apps/instruction-api/internal/repo"
@@ -36,6 +37,13 @@ const (
 	itemRoute      = collection + "/{id}"
 	unmatchedRoute = "unmatched"
 )
+
+// fencedLogEvery limits the fenced-write Warn log to the first rejection of a
+// fenced period and then every fencedLogEvery-th one.
+const fencedLogEvery = 100
+
+// resultLabels are the values of the result label of jammy_instruction_requests.
+var resultLabels = []string{"existing", "accepted", "unauthorized", "not_found", "conflict", "invalid", "error", "fenced"}
 
 var leaseEpochPattern = regexp.MustCompile(`^[0-9]{1,19}$`)
 
@@ -83,6 +91,8 @@ type Handler struct {
 	posts    []string
 	requests metric.Int64Counter
 	duration metric.Float64Histogram
+	// fenced counts consecutive fenced rejections; it resets on any other store outcome.
+	fenced atomic.Int64
 }
 
 func New(auth *hmacauth.Auth, store Store, options Options, meter metric.Meter) (*Handler, error) {
@@ -93,6 +103,9 @@ func New(auth *hmacauth.Auth, store Store, options Options, meter metric.Meter) 
 	duration, err := meter.Float64Histogram("http.server.request.duration", metric.WithUnit("s"))
 	if err != nil {
 		return nil, err
+	}
+	for _, label := range resultLabels {
+		requests.Add(context.Background(), 0, metric.WithAttributes(attribute.String("result", label)))
 	}
 	return &Handler{
 		auth: auth, store: store, maxBody: options.MaxBody,
@@ -131,7 +144,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	span.End()
 	if route != "/" {
-		if label := resultLabel(result.status); label != "" {
+		label := result.label
+		if label == "" {
+			label = resultLabel(result.status)
+		}
+		if label != "" {
 			h.requests.Add(ctx, 1, metric.WithAttributes(attribute.String("result", label)))
 		}
 	}
@@ -225,6 +242,7 @@ func (h *Handler) dispatch(ctx context.Context, r *http.Request, route string) (
 func (h *Handler) authenticatedBody(r *http.Request) ([]byte, string, *response) {
 	signed, code := h.auth.ValidateHeaders(r.Header)
 	if code != "" {
+		logUnauthorized(r.Context(), code, "")
 		return nil, "", closing(problem(code))
 	}
 	if r.ContentLength > h.maxBody {
@@ -239,10 +257,31 @@ func (h *Handler) authenticatedBody(r *http.Request) ([]byte, string, *response)
 	}
 	rawPath, _, _ := strings.Cut(r.RequestURI, "?")
 	if !isASCII(rawPath) || !signed.Verify(r.Method, rawPath, body) {
+		logUnauthorized(r.Context(), "bad_signature", signed.KeyID)
 		failed := problem("bad_signature")
 		return nil, "", &failed
 	}
 	return body, signed.KeyID, nil
+}
+
+// logUnauthorized logs a 401 with its reason. keyID is set only when it names a
+// configured key; the signature and the key ID a client sent are never logged.
+func logUnauthorized(ctx context.Context, reason, keyID string) {
+	attrs := []any{"reason", reason}
+	switch {
+	case keyID != "":
+		attrs = append(attrs, "key_id", keyID)
+	case reason == "unknown_key":
+		attrs = append(attrs, "key_known", false)
+	}
+	slog.WarnContext(ctx, "Instruction request unauthorized", attrs...)
+}
+
+// logRejected logs a 409 or 422 outcome at Info with its reason.
+func logRejected(ctx context.Context, code, keyID, instructionID string) response {
+	slog.InfoContext(ctx, "Instruction rejected", "reason", code, "status", problems[code].status,
+		"key_id", keyID, "instruction_id", instructionID)
+	return problem(code)
 }
 
 func (h *Handler) post(ctx context.Context, r *http.Request) response {
@@ -252,7 +291,7 @@ func (h *Handler) post(ctx context.Context, r *http.Request) response {
 	}
 	in, err := instruction.Parse(body, h.idFields)
 	if err != nil {
-		return problem("invalid_body")
+		return logRejected(ctx, "invalid_body", keyID, "")
 	}
 	var leaseEpoch *int64
 	if value, present := h.leaseEpochHeader(r.Header); present {
@@ -273,17 +312,26 @@ func (h *Handler) post(ctx context.Context, r *http.Request) response {
 		idempotencyKey = values[0]
 	}
 	receipt, created, err := h.store.Submit(ctx, in, body, leaseEpoch, keyID, idempotencyKey)
+	if !errors.Is(err, leasefence.ErrFenced) {
+		h.fenced.Store(0)
+	}
 	switch {
 	case errors.Is(err, repo.ErrStaleEpoch):
-		return problem("stale_epoch")
+		return logRejected(ctx, "stale_epoch", keyID, in.ID)
 	case errors.Is(err, repo.ErrConflict):
-		return problem("conflict")
+		return logRejected(ctx, "conflict", keyID, in.ID)
 	case errors.Is(err, leasefence.ErrFenced):
 		// The command router keeps the command in SQS for the lease holder.
-		return problem("unavailable")
+		if n := h.fenced.Add(1); n%fencedLogEvery == 1 {
+			slog.WarnContext(ctx, "Instruction write fenced", "error", err, "rejected_in_period", n)
+		}
+		result := problem("unavailable")
+		result.label = "fenced"
+		return result
 	case err != nil:
 		return storeFailure(ctx, err)
 	case created:
+		slog.InfoContext(ctx, "Instruction accepted", "instruction_id", in.ID, "key_id", keyID)
 		return jsonResponse(http.StatusAccepted, receipt)
 	default:
 		return jsonResponse(http.StatusOK, receipt)
@@ -322,7 +370,7 @@ func (h *Handler) get(ctx context.Context, r *http.Request, id string) response 
 
 // storeFailure maps a database or pool error, including the acquire timeout, to 503.
 func storeFailure(ctx context.Context, err error) response {
-	slog.WarnContext(ctx, "Instruction store unavailable", "error_type", fmt.Sprintf("%T", err))
+	slog.WarnContext(ctx, "Instruction store unavailable", "error_type", fmt.Sprintf("%T", err), "error", err)
 	return problem("unavailable")
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"regexp"
 	"strconv"
@@ -188,10 +189,11 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	defer nc.Close()
-	js, err := jetstream.New(nc, jetstream.WithPublishAsyncMaxPending(256))
+	js, err := jetstream.New(nc, jetstream.WithPublishAsyncMaxPending(asyncMaxPending(cfg.relay.BatchSize)))
 	if err != nil {
 		return err
 	}
+	logStartup(cfg, pool.Config().MaxConns)
 	pub := publish.New(js, nc.IsConnected, cfg.relay.Site, cfg.classes(), cfg.createStreams, cfg.replicas, cfg.maxAge)
 	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{
 		"database": func(c context.Context) bool { return pool.Ping(c) == nil },
@@ -219,6 +221,30 @@ func (cfg settings) run(ctx context.Context) error {
 	_ = nc.Drain()
 	pool.Close()
 	return err
+}
+
+// defaultAsyncMaxPending is the nats.go default for unacked async publishes.
+const defaultAsyncMaxPending = 256
+
+// asyncMaxPending returns the async publish limit. A batch is published
+// without waiting for acks, so the limit must cover the whole batch: above it
+// nats.go stalls 200 ms and then fails the batch with ErrTooManyStalledMsgs.
+func asyncMaxPending(batch int) int {
+	return max(defaultAsyncMaxPending, batch)
+}
+
+// logStartup logs the non-secret configuration once, after the settings are loaded.
+func logStartup(cfg settings, poolMax int32) {
+	names := make([]string, 0, len(cfg.relay.Tables))
+	for _, spec := range cfg.relay.Tables {
+		names = append(names, spec.Name)
+	}
+	slog.Info("evt-relay starting", "site", cfg.relay.Site, "relay", cfg.relay.Name, "tables", names,
+		"start_mode", cfg.relay.StartMode, "batch_size", cfg.relay.BatchSize,
+		"async_max_pending", asyncMaxPending(cfg.relay.BatchSize),
+		"poll_interval", cfg.relay.PollInterval.String(), "status_poll_interval", cfg.relay.StatusInterval.String(),
+		"create_streams", cfg.createStreams, "stream_replicas", cfg.replicas, "stream_max_age", cfg.maxAge.String(),
+		"pool_max", poolMax)
 }
 
 func main() {

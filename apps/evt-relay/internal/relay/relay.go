@@ -49,6 +49,7 @@ type Relay struct {
 	mu      sync.Mutex
 	lag     map[string]int64
 	success map[string]int64
+	failing map[string]bool
 
 	// afterPublish runs after the acks and before the cursor update (tests).
 	afterPublish func() error
@@ -56,7 +57,7 @@ type Relay struct {
 
 // New registers metrics and reads db_epoch.
 func New(ctx context.Context, cfg Config, db *pgxpool.Pool, pub *publish.Publisher, meter metric.Meter) (*Relay, error) {
-	r := &Relay{cfg: cfg, db: db, pub: pub, lag: map[string]int64{}, success: map[string]int64{}}
+	r := &Relay{cfg: cfg, db: db, pub: pub, lag: map[string]int64{}, success: map[string]int64{}, failing: map[string]bool{}}
 	var e1, e2, e3, e4, e5 error
 	r.published, e1 = meter.Int64Counter("jammy_evt_relay_published")
 	r.errorsTotal, e2 = meter.Int64Counter("jammy_evt_relay_poll_errors")
@@ -98,9 +99,11 @@ func (r *Relay) Run(ctx context.Context) error {
 		start = frontier
 	}
 	for _, spec := range r.cfg.Tables {
-		if _, err := cursor.Load(ctx, r.db, r.cfg.Name, spec.Name, start); err != nil {
+		c, err := cursor.Load(ctx, r.db, r.cfg.Name, spec.Name, start)
+		if err != nil {
 			return fmt.Errorf("cursor %s: %w", spec.Name, err)
 		}
+		slog.Info("evt relay cursor", "table", spec.Name, "xid", c.Xid)
 	}
 	if err := r.prepare(ctx); errors.Is(err, publish.ErrSubjectMismatch) {
 		return err
@@ -143,6 +146,9 @@ func (r *Relay) prepare(ctx context.Context) error {
 	if err != nil && ctx.Err() == nil {
 		r.errorsTotal.Add(ctx, 1, metric.WithAttributes(attribute.String("table", ""), attribute.String("stage", "prepare")))
 		slog.Warn("evt streams not ready", "error", err)
+	}
+	if err == nil {
+		slog.Info("evt streams ready", "site", r.cfg.Site)
 	}
 	return err
 }
@@ -187,6 +193,9 @@ func (r *Relay) Poll(ctx context.Context, spec tables.Spec) (int, error) {
 	table := attribute.String("table", spec.Name)
 	fail := func(stage string, err error) (int, error) {
 		r.errorsTotal.Add(ctx, 1, metric.WithAttributes(table, attribute.String("stage", stage)))
+		r.mu.Lock()
+		r.failing[spec.Name] = true
+		r.mu.Unlock()
 		return 0, err
 	}
 	began := time.Now()
@@ -231,6 +240,13 @@ func (r *Relay) Poll(ctx context.Context, spec tables.Spec) (int, error) {
 		return fail("cursor", err)
 	}
 	r.observe(spec.Name, batch.Xmax, next.Xid)
+	r.mu.Lock()
+	recovered := r.failing[spec.Name]
+	delete(r.failing, spec.Name)
+	r.mu.Unlock()
+	if recovered {
+		slog.Info("evt relay poll recovered", "table", spec.Name, "xid", next.Xid)
+	}
 	return len(msgs), nil
 }
 

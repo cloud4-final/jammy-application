@@ -1,11 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloud4-final/jammy-application/apps/evt-relay/internal/relay"
+	"github.com/cloud4-final/jammy-application/apps/evt-relay/internal/tables"
 )
 
 var evtVars = []string{
@@ -122,5 +128,34 @@ func TestLoadSubsetAndOverrides(t *testing.T) {
 	}
 	if !slices.Equal(cfg.classes(), []string{"instruction", "status"}) {
 		t.Fatalf("classes = %v", cfg.classes())
+	}
+}
+
+func TestAsyncMaxPendingCoversBatch(t *testing.T) {
+	for batch, want := range map[int]int{1: 256, 256: 256, 500: 500, 10000: 10000} {
+		if got := asyncMaxPending(batch); got != want {
+			t.Fatalf("asyncMaxPending(%d) = %d, want %d", batch, got, want)
+		}
+	}
+}
+
+func TestLogStartupSummary(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	cfg := settings{createStreams: true, replicas: 3, maxAge: 72 * time.Hour}
+	cfg.relay = relay.Config{Name: "evt-relay", Site: "a", StartMode: "all", BatchSize: 500,
+		Tables: tables.All()[:2], PollInterval: 2 * time.Second, StatusInterval: 30 * time.Second}
+	logStartup(cfg, 2)
+	var entry map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+		t.Fatalf("log %q: %v", logs.String(), err)
+	}
+	if entry["level"] != "INFO" || entry["msg"] != "evt-relay starting" || entry["site"] != "a" ||
+		entry["relay"] != "evt-relay" || entry["start_mode"] != "all" || entry["batch_size"] != float64(500) ||
+		entry["async_max_pending"] != float64(500) || entry["pool_max"] != float64(2) ||
+		entry["create_streams"] != true || entry["stream_replicas"] != float64(3) {
+		t.Fatalf("startup log = %v", entry)
 	}
 }

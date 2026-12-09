@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -173,6 +174,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	logStartup(cfg, pool.Config().MaxConns)
 	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{"postgres": store.Ping})
 	if err := probe.Start(); err != nil {
 		return err
@@ -188,6 +190,13 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	return serve(ctx, listener, handler, probe, drainTimeout(cfg.ShutdownTimeout))
+}
+
+// logStartup logs the non-secret configuration once, after the settings are loaded.
+func logStartup(cfg settings, poolMax int32) {
+	slog.Info("instruction-api starting", "site", cfg.SiteID, "http_port", cfg.HTTPPort, "admin_port", cfg.AdminPort,
+		"pool_max", poolMax, "write_fence", cfg.fence != nil, "control_events", cfg.controlEvents,
+		"max_body_bytes", cfg.options.MaxBody, "post_paths", cfg.options.PostPaths)
 }
 
 // serve runs the public server until ctx is canceled, then marks the probe

@@ -25,6 +25,8 @@ type response struct {
 	status int
 	header http.Header
 	body   []byte
+	// label overrides the result label derived from the status.
+	label string
 }
 
 func problem(code string) response {
