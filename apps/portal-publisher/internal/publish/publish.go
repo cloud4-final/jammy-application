@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -99,6 +100,7 @@ type Publisher struct {
 	queryTimeout  time.Duration
 	retryMinute   *time.Time
 	LastMinute    *time.Time
+	lastPublished atomic.Int64 // unix seconds of the last minute written, 0 before the first
 }
 
 // New joins the S3 prefix and the portal prefix, skipping empty parts.
@@ -113,6 +115,26 @@ func New(db Querier, store Store, bucket, s3Prefix, portalPrefix string, counter
 		db: db, store: store, bucket: bucket, prefix: strings.Join(parts, "/"),
 		counter: counter, uploadTimeout: uploadTimeout, queryTimeout: queryTimeout,
 	}
+}
+
+// InitCounters adds 0 to every result so each series exists before its first event.
+func (p *Publisher) InitCounters(ctx context.Context) {
+	for _, result := range []string{"ok", "skipped", "error"} {
+		p.counter.Add(ctx, 0, metric.WithAttributes(attribute.String("result", result)))
+	}
+}
+
+// ObserveLastMinute registers the gauge holding the unix time of the last
+// published minute. It reports nothing before the first publication.
+func (p *Publisher) ObserveLastMinute(meter metric.Meter) error {
+	_, err := meter.Int64ObservableGauge("jammy_portal_publish_last_minute_seconds",
+		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
+			if last := p.lastPublished.Load(); last > 0 {
+				o.Observe(last)
+			}
+			return nil
+		}))
+	return err
 }
 
 // Prefix returns the joined object key prefix.
@@ -162,6 +184,11 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 		p.LastMinute = &minute
 		if len(tenants) == 0 {
 			result = "skipped"
+			slog.InfoContext(ctx, "portal minute skipped", "minute", isoformat(minute), "reason", "no summary rows")
+		} else {
+			p.lastPublished.Store(minute.Unix())
+			slog.InfoContext(ctx, "portal minute published", "minute", isoformat(minute),
+				"tenants", len(tenants), "objects", 2*len(tenants))
 		}
 	}
 	p.counter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("result", result)))

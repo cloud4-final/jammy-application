@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/json"
@@ -44,6 +45,25 @@ func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handle
 	return &app{pool: pool, cfg: cfg, post: submitProxy{cfg.upstream, cfg.secret, upstream, time.Now}}
 }
 
+// requestTimeout bounds the queries of one request.
+const requestTimeout = 5 * time.Second
+
+func requestContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), requestTimeout)
+}
+
+// logAuthFailure names the user only when it is a configured account, so
+// attacker-chosen names and passwords never reach the log.
+func (a *app) logAuthFailure(r *http.Request) {
+	attrs := []any{"remote_addr", r.RemoteAddr, "path", route(strings.ToValidUTF8(r.URL.Path, "\uFFFD"))}
+	if name, _, ok := r.BasicAuth(); ok {
+		if _, known := a.cfg.users[name]; known {
+			attrs = append(attrs, "user", name)
+		}
+	}
+	slog.Warn("dashboard authentication failed", append(attrs, "user_known", len(attrs) > 4)...)
+}
+
 func writeJSON(w http.ResponseWriter, status int, contentType string, body any) {
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -59,12 +79,13 @@ func detail(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, "application/json", map[string]string{"detail": message})
 }
 
-func queryResponse(w http.ResponseWriter, data any, err error) {
+func queryResponse(w http.ResponseWriter, route string, data any, err error) {
 	switch {
 	case errors.Is(err, errStoredInstruction):
 		slog.Error("query failed", "error", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	case err != nil:
+		slog.Warn("query failed", "route", route, "error", err)
 		detail(w, 503, "Database unavailable")
 	case data == nil:
 		detail(w, 404, "Resource not found")
@@ -96,6 +117,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if !a.cfg.users.accepts(r.Header.Get("Authorization")) {
+		a.logAuthFailure(r)
 		w.Header().Set("WWW-Authenticate", `Basic realm="jammy-dashboard"`)
 		detail(w, 401, "Valid Basic authentication is required")
 		return
@@ -127,7 +149,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := r.Context()
+	ctx, cancel := requestContext(r)
+	defer cancel()
 	switch matched {
 	case "/":
 		serveAsset(w, r, "index.html")
@@ -135,11 +158,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveAsset(w, r, path.Clean(strings.TrimLeft(strings.TrimPrefix(p, matched), "/")))
 	case "/api/overview":
 		data, err := overview(ctx, a.pool, a.cfg.stateMaxAge)
-		queryResponse(w, data, err)
+		queryResponse(w, matched, data, err)
 	case "/api/instructions":
 		if limit, ok := integerQuery(w, r, "limit", 50, 200); ok {
 			data, err := instructions(ctx, a.pool, limit)
-			queryResponse(w, data, err)
+			queryResponse(w, matched, data, err)
 		}
 	case "/api/instructions/":
 		id := strings.TrimPrefix(p, matched)
@@ -148,14 +171,14 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data, err := instructionDetail(ctx, a.pool, id)
-		queryResponse(w, data, err)
+		queryResponse(w, matched, data, err)
 	case "/api/ranking":
 		data, err := ranking(ctx, a.pool, a.cfg.stateMaxAge)
-		queryResponse(w, data, err)
+		queryResponse(w, matched, data, err)
 	case "/api/anomalies":
 		if minutes, ok := integerQuery(w, r, "minutes", 60, 1440); ok {
 			data, err := anomalies(ctx, a.pool, minutes)
-			queryResponse(w, data, err)
+			queryResponse(w, matched, data, err)
 		}
 	case "/api/plants/":
 		id := strings.TrimPrefix(p, matched)
@@ -169,7 +192,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			instructionID = &selected
 		}
 		data, err := plantDetail(ctx, a.pool, id, instructionID, a.cfg.stateMaxAge, a.cfg.graceSeconds)
-		queryResponse(w, data, err)
+		queryResponse(w, matched, data, err)
 	}
 }
 

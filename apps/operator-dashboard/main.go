@@ -3,7 +3,8 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +21,8 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 )
 
 const service = "operator-dashboard"
@@ -76,7 +79,7 @@ func dashboardAdmin(next http.Handler) http.Handler {
 }
 
 func run(ctx context.Context, cfg config.Common, settings settings, poolConfig *pgxpool.Config) error {
-	_, shutdownTelemetry, err := obs.Setup(service, cfg)
+	meter, shutdownTelemetry, err := obs.Setup(service, cfg)
 	if err != nil {
 		return err
 	}
@@ -113,12 +116,64 @@ func run(ctx context.Context, cfg config.Common, settings settings, poolConfig *
 	if cfg.ShutdownTimeout > 2*time.Second {
 		drain = cfg.ShutdownTimeout - time.Second
 	}
-	return serve(ctx, listener, newApp(pool, settings, upstream), probe, drain)
+	handler, err := instrument(meter, newApp(pool, settings, upstream))
+	if err != nil {
+		return err
+	}
+	logStartup(settings, cfg.HTTPPort, cfg.AdminPort)
+	return serve(ctx, listener, handler, probe, drain)
+}
+
+func newServer(handler http.Handler) *http.Server {
+	return &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second,
+		WriteTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second}
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(status int) {
+	s.status = status
+	s.ResponseWriter.WriteHeader(status)
+}
+
+// instrument records http.server.request.duration like ingest-go. The route
+// label is the matched route group, never the raw path.
+func instrument(meter metric.Meter, next http.Handler) (http.Handler, error) {
+	duration, err := meter.Float64Histogram("http.server.request.duration", metric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		started := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(recorder, r)
+		matched := route(strings.ToValidUTF8(r.URL.Path, "\uFFFD"))
+		if matched == "" {
+			matched = "unmatched"
+		}
+		duration.Record(r.Context(), time.Since(started).Seconds(), metric.WithAttributes(
+			attribute.String("http.request.method", r.Method),
+			attribute.String("http.route", matched),
+			attribute.Int("http.response.status_code", recorder.status),
+		))
+	}), nil
+}
+
+func logStartup(cfg settings, httpPort, adminPort int) {
+	slog.Info("operator-dashboard started", "http_port", httpPort, "admin_port", adminPort,
+		"users", len(cfg.users), "upstream", cfg.upstream, "state_max_age_s", cfg.stateMaxAge,
+		"grace_s", cfg.graceSeconds)
+}
+
+func logStartupError(w io.Writer, err error) {
+	slog.New(slog.NewJSONHandler(w, nil)).Error("startup failed", "error", err)
 }
 
 func serve(ctx context.Context, listener net.Listener, handler http.Handler, probe *admin.Server, drain time.Duration) error {
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second,
-		IdleTimeout: 5 * time.Second}
+	server := newServer(handler)
 	finished := make(chan error, 1)
 	go func() { finished <- server.Serve(listener) }()
 	select {
@@ -137,7 +192,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, pro
 
 func main() {
 	if err := start(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		logStartupError(os.Stderr, err)
 		os.Exit(1)
 	}
 }
