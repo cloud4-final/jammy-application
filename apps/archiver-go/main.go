@@ -341,11 +341,12 @@ func (cfg settings) run(ctx context.Context) error {
 	}()
 	files, e1 := meter.Int64Counter("jammy_archiver_files")
 	bytes, e2 := meter.Int64Counter("jammy_archiver_upload_bytes")
+	rawBytes, e7 := meter.Int64Counter("jammy_archiver_raw_bytes")
 	duration, e3 := meter.Float64Histogram("jammy_archiver_upload_duration", metric.WithUnit("s"))
 	unacked, e4 := meter.Int64ObservableGauge("jammy_archiver_unacked_messages")
 	sealConflicts, e5 := meter.Int64Counter("jammy_archiver_seal_conflicts")
 	archived, e6 := newArchiveMetrics(meter, cfg.streams)
-	if err := errors.Join(e1, e2, e3, e4, e5, e6); err != nil {
+	if err := errors.Join(e1, e2, e3, e4, e5, e6, e7); err != nil {
 		return err
 	}
 	registration, err := meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
@@ -374,7 +375,8 @@ func (cfg settings) run(ctx context.Context) error {
 			bytes.Add(ctx, size)
 			duration.Record(ctx, elapsed.Seconds())
 		},
-		Written: func(ctx context.Context) { recordFile(ctx, "ok") },
+		UploadedRaw: func(ctx context.Context, n int64) { rawBytes.Add(ctx, n) },
+		Written:     func(ctx context.Context) { recordFile(ctx, "ok") },
 	}
 
 	var workers sync.WaitGroup

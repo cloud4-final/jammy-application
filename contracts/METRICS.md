@@ -34,6 +34,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Archiver | `jammy_archiver_messages_total` | `stream_name` (messages committed in an archive batch); every series starts at 0 |
 | Archiver | `jammy_archiver_rows_total` | `stream_name` (rows committed in an archive batch); every series starts at 0 |
 | Archiver | `jammy_archiver_upload_bytes_total` | — |
+| Archiver | `jammy_archiver_raw_bytes_total` | — (uncompressed input bytes per uploaded Parquet file: sum over its rows of `len(event_id)+len(routing_key)+len(profile)+len(ingest_id)+len(payload)+28`, not NATS message length; added with `upload_bytes_total`; `rate(raw_bytes_total)/rate(upload_bytes_total)` is the compression ratio) |
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
 | Archiver | `jammy_archiver_seal_conflicts_total` | `ingest` (ingest instance that owns the conflicting hour) |
