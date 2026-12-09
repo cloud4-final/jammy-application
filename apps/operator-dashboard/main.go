@@ -170,7 +170,7 @@ func logStartup(cfg settings, httpPort, adminPort int) {
 }
 
 func logStartupError(w io.Writer, err error) {
-	fmt.Fprintln(w, err)
+	_, _ = fmt.Fprintln(w, err)
 }
 
 func serve(ctx context.Context, listener net.Listener, handler http.Handler, probe *admin.Server, drain time.Duration) error {
