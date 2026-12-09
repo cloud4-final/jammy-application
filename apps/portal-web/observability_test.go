@@ -162,7 +162,7 @@ func TestInstrumentRecordsRequestDuration(t *testing.T) {
 				method, _ := dp.Attributes.Value("http.request.method")
 				route, _ := dp.Attributes.Value("http.route")
 				status, _ := dp.Attributes.Value("http.response.status_code")
-				seen[method.AsString()+" "+route.AsString()+" "+status.Emit()] = true
+				seen[method.AsString()+" "+route.AsString()+" "+status.String()] = true
 			}
 		}
 	}
