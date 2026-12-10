@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -31,6 +32,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -52,6 +54,7 @@ var envNames = []string{
 	"CONTROL_EVENTS_ENABLED", "CONTROL_EVENTS_STREAM", "CONTROL_EVENTS_MAX_AGE", "CONTROL_EVENTS_MAX_BYTES",
 	"NATS_URL", "LEASE_LIVENESS_SECONDS", "DISPATCH_CYCLE_TIMEOUT_SECONDS",
 	"DISPATCH_DB_STATEMENT_TIMEOUT_SECONDS", "DISPATCH_DB_LOCK_TIMEOUT_SECONDS",
+	"HMAC_KEYS_FILE", "HMAC_MAX_SKEW_SECONDS", "HMAC_KEY_ID_HEADER", "HMAC_TIMESTAMP_HEADER", "HMAC_SIGNATURE_HEADER",
 }
 
 // clearEnv unsets every dispatcher setting for the test.
@@ -713,12 +716,9 @@ func TestMetricsNamesLabelsBuckets(t *testing.T) {
 	payload := `{"instruction_id":"inst-sqs-1","target_reduction_kw":"10.000","valid_from":"2026-11-23T01:00:00Z","valid_until":"2026-11-23T02:00:00Z"}`
 	conflicting := strings.Replace(payload, `"10.000"`, `"1.000"`, 1)
 	queue := &fakeQueue{batches: [][]types.Message{{
-		{Body: aws.String(payload), ReceiptHandle: aws.String("r1")},
-		{Body: aws.String(payload), ReceiptHandle: aws.String("r2")},
-		{Body: aws.String(conflicting), ReceiptHandle: aws.String("r3")},
-		{Body: aws.String("{}"), ReceiptHandle: aws.String("r4")},
+		signedMessage(payload, "r1"), signedMessage(payload, "r2"), signedMessage(conflicting, "r3"), signedMessage("{}", "r4"),
 	}}}
-	drain, err := sqsdrain.New(queue, "http://127.0.0.1:1/queue", meter, sqsdrain.Options{})
+	drain, err := sqsdrain.New(queue, "http://127.0.0.1:1/queue", meter, sqsdrain.Options{Auth: testAuth})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -860,7 +860,7 @@ func TestReadyzBoundsStalledAWSChecks(t *testing.T) {
 		if slices.Contains(stalled, "sqs") {
 			queue.stall = release
 		}
-		drain, err := sqsdrain.New(queue, "http://127.0.0.1:1/queue", sdkmetric.NewMeterProvider().Meter("test"), sqsdrain.Options{})
+		drain, err := sqsdrain.New(queue, "http://127.0.0.1:1/queue", sdkmetric.NewMeterProvider().Meter("test"), sqsdrain.Options{Auth: testAuth})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1095,5 +1095,43 @@ func TestCycleDeadlineKeepsLeadership(t *testing.T) {
 	l.cycleTimeout = 10 * time.Millisecond
 	if delay := l.cycle(t.Context(), t.Context()); delay != l.poll || ld.releases != 0 || d.expired != 1 {
 		t.Fatalf("delay=%v releases=%d expired=%d", delay, ld.releases, d.expired)
+	}
+}
+
+var testAuth = hmacauth.New(map[string][]byte{"router": []byte("test-secret")}, 300)
+
+func signedMessage(body, receipt string) types.Message {
+	ts := time.Now().Unix()
+	attr := func(v string) types.MessageAttributeValue {
+		return types.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String(v)}
+	}
+	return types.Message{Body: aws.String(body), ReceiptHandle: aws.String(receipt),
+		MessageAttributes: map[string]types.MessageAttributeValue{
+			"X-Jammy-Key-Id":    attr("router"),
+			"X-Jammy-Timestamp": attr(strconv.FormatInt(ts, 10)),
+			"X-Jammy-Signature": attr(hmacauth.Sign([]byte("test-secret"), ts, "POST", "/v1/instructions", []byte(body))),
+		}}
+}
+
+func TestSQSRequiresHMACKeys(t *testing.T) {
+	validEnv(t)
+	t.Setenv("SQS_QUEUE_URL", "https://sqs.example/jammy-commands.fifo")
+	if _, err := load(); err == nil || err.Error() != "HMAC_KEYS_FILE is required" {
+		t.Fatalf("got %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "keys.json")
+	if err := os.WriteFile(path, []byte(`{"router":"secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HMAC_KEYS_FILE", path)
+	t.Setenv("HMAC_MAX_SKEW_SECONDS", "0")
+	if _, err := load(); err == nil || err.Error() != "invalid HMAC_MAX_SKEW_SECONDS" {
+		t.Fatalf("got %v", err)
+	}
+	t.Setenv("HMAC_MAX_SKEW_SECONDS", "300")
+	t.Setenv("HMAC_SIGNATURE_HEADER", "X-Sig")
+	cfg, err := load()
+	if err != nil || cfg.sqsAuth == nil || cfg.sqsAuth.Headers().Signature != "X-Sig" {
+		t.Fatalf("%+v %v", cfg, err)
 	}
 }

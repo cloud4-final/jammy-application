@@ -89,9 +89,21 @@ func Sign(secret []byte, ts int64, method, path string, body []byte) string {
 // ValidateHeaders checks the HMAC headers without reading the body.
 // On failure it returns a problem code: bad_signature, unknown_key or stale_timestamp.
 func (a *Auth) ValidateHeaders(h http.Header) (Signed, string) {
-	keyID := h.Get(a.headers.KeyID)
-	timestamp := h.Get(a.headers.Timestamp)
-	signature := h.Get(a.headers.Signature)
+	return a.validate(h.Get(a.headers.KeyID), h.Get(a.headers.Timestamp), h.Get(a.headers.Signature), a.maxSkew)
+}
+
+// ValidateQueued checks signing values carried outside an HTTP request, such as queue
+// message attributes. The timestamp may be up to maxAge seconds plus the allowed skew
+// in the past and up to the allowed skew in the future. It returns the same problem
+// codes as ValidateHeaders.
+func (a *Auth) ValidateQueued(keyID, timestamp, signature string, maxAge int64) (Signed, string) {
+	return a.validate(keyID, timestamp, signature, maxAge+a.maxSkew)
+}
+
+// Headers returns the names that carry the key ID, timestamp and signature.
+func (a *Auth) Headers() Headers { return a.headers }
+
+func (a *Auth) validate(keyID, timestamp, signature string, maxPast int64) (Signed, string) {
 	if keyID == "" || !timestampPattern.MatchString(timestamp) || !signaturePattern.MatchString(signature) {
 		return Signed{}, "bad_signature"
 	}
@@ -103,11 +115,8 @@ func (a *Auth) ValidateHeaders(h http.Header) (Signed, string) {
 	if err != nil {
 		return Signed{}, "bad_signature"
 	}
-	skew := a.now().Unix() - ts
-	if skew < 0 {
-		skew = -skew
-	}
-	if skew > a.maxSkew {
+	age := a.now().Unix() - ts
+	if age > maxPast || -age > a.maxSkew {
 		return Signed{}, "stale_timestamp"
 	}
 	return Signed{KeyID: keyID, secret: secret, timestamp: ts, signature: signature}, ""

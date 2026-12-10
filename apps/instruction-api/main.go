@@ -53,43 +53,10 @@ func load() (settings, error) {
 	if err != nil {
 		return settings{}, err
 	}
-	keysFile, err := config.Lookup("HMAC_KEYS_FILE", "")
+	auth, err := hmacauth.FromEnv()
 	if err != nil {
 		return settings{}, err
 	}
-	if keysFile == "" {
-		return settings{}, errors.New("HMAC_KEYS_FILE is required")
-	}
-	skewValue, err := config.Lookup("HMAC_MAX_SKEW_SECONDS", "300")
-	if err != nil {
-		return settings{}, err
-	}
-	maxSkew, err := strconv.ParseInt(skewValue, 10, 64)
-	if err != nil || maxSkew < 1 {
-		return settings{}, errors.New("invalid HMAC_MAX_SKEW_SECONDS")
-	}
-	auth, err := hmacauth.Load(keysFile, maxSkew)
-	if err != nil {
-		return settings{}, err
-	}
-	var headers hmacauth.Headers
-	for _, header := range []struct {
-		name, fallback string
-		dest           *string
-	}{
-		{"HMAC_KEY_ID_HEADER", hmacauth.DefaultHeaders.KeyID, &headers.KeyID},
-		{"HMAC_TIMESTAMP_HEADER", hmacauth.DefaultHeaders.Timestamp, &headers.Timestamp},
-		{"HMAC_SIGNATURE_HEADER", hmacauth.DefaultHeaders.Signature, &headers.Signature},
-	} {
-		value, err := config.Lookup(header.name, header.fallback)
-		if err != nil {
-			return settings{}, err
-		}
-		if *header.dest = strings.TrimSpace(value); *header.dest == "" {
-			return settings{}, fmt.Errorf("invalid %s: must not be empty", header.name)
-		}
-	}
-	auth = auth.WithHeaders(headers)
 	bodyValue, err := config.Lookup("INSTRUCTION_MAX_BODY_BYTES", "65536")
 	if err != nil {
 		return settings{}, err

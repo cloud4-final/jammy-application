@@ -28,6 +28,7 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/dbx"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
 	"github.com/cloud4-final/jammy-application/libs/go/natsx"
@@ -66,6 +67,7 @@ type settings struct {
 	liveness         time.Duration // 0 unless LEASE_MODE=dynamodb
 	sqsURL           string
 	sqsEndpoint      string
+	sqsAuth          *hmacauth.Auth
 }
 
 // relaySettings configure the control event relay.
@@ -175,6 +177,12 @@ func load() (settings, error) {
 	}
 	if cfg.sqsEndpoint != "" && !lease.HTTPURL(cfg.sqsEndpoint) {
 		return settings{}, errors.New("invalid SQS_ENDPOINT")
+	}
+	if cfg.sqsURL != "" {
+		// SQS ingestion verifies the command router's signature; no keys, no start.
+		if cfg.sqsAuth, err = hmacauth.FromEnv(); err != nil {
+			return settings{}, err
+		}
 	}
 	return cfg, nil
 }
@@ -337,7 +345,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if cfg.sqsURL != "" {
 		client, receiver := newSQS(awsCfg, cfg.sqsEndpoint)
 		if drain, err = sqsdrain.New(client, cfg.sqsURL, meter, sqsdrain.Options{
-			Receiver: receiver, ControlEvents: cfg.controlEvents != nil, SiteID: cfg.SiteID,
+			Receiver: receiver, Auth: cfg.sqsAuth, ControlEvents: cfg.controlEvents != nil, SiteID: cfg.SiteID,
 		}); err != nil {
 			return err
 		}

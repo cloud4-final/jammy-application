@@ -20,6 +20,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/testdb"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -103,8 +104,27 @@ func (q *fakeQueue) releasedHandles() [][]string {
 	return out
 }
 
+var testSecret = []byte("test-secret")
+
+func testAuth() *hmacauth.Auth {
+	return hmacauth.New(map[string][]byte{"router": testSecret}, 300)
+}
+
+// message returns body signed by the router now.
 func message(body, receipt string) types.Message {
-	return types.Message{Body: aws.String(body), ReceiptHandle: aws.String(receipt)}
+	return signedAt(body, receipt, time.Now().Unix())
+}
+
+func signedAt(body, receipt string, ts int64) types.Message {
+	attr := func(v string) types.MessageAttributeValue {
+		return types.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String(v)}
+	}
+	return types.Message{Body: aws.String(body), ReceiptHandle: aws.String(receipt),
+		MessageAttributes: map[string]types.MessageAttributeValue{
+			"X-Jammy-Key-Id":    attr("router"),
+			"X-Jammy-Timestamp": attr(strconv.FormatInt(ts, 10)),
+			"X-Jammy-Signature": attr(hmacauth.Sign(testSecret, ts, "POST", "/v1/instructions", []byte(body))),
+		}}
 }
 
 func payload(t *testing.T, fields map[string]any) string {
@@ -130,6 +150,9 @@ func newDrain(t *testing.T, q Queue) (*Drain, *sdkmetric.ManualReader) {
 
 func newDrainWith(t *testing.T, q Queue, opts Options) (*Drain, *sdkmetric.ManualReader) {
 	t.Helper()
+	if opts.Auth == nil {
+		opts.Auth = testAuth()
+	}
 	reader := sdkmetric.NewManualReader()
 	d, err := New(q, "https://queue.example/instructions.fifo", sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), opts)
 	if err != nil {
@@ -251,7 +274,7 @@ func TestDrainOnlyAsHolderDeletesAfterCommit(t *testing.T) {
 	}
 	in := q.receives[len(q.receives)-1]
 	if aws.ToString(in.QueueUrl) != "https://queue.example/instructions.fifo" || in.MaxNumberOfMessages != 10 ||
-		in.WaitTimeSeconds != 20 || !slices.Equal(in.MessageAttributeNames, []string{"valid_until"}) {
+		in.WaitTimeSeconds != 20 || !slices.Equal(in.MessageAttributeNames, []string{"valid_until", "X-Jammy-Key-Id", "X-Jammy-Timestamp", "X-Jammy-Signature"}) {
 		t.Fatalf("receive %+v", in)
 	}
 
@@ -285,9 +308,7 @@ func TestSQSNulBytesInvalidWithoutPostgres(t *testing.T) {
 
 func routerMessage(body, receipt, validUntil string) types.Message {
 	msg := message(body, receipt)
-	msg.MessageAttributes = map[string]types.MessageAttributeValue{
-		ValidUntil: {DataType: aws.String("Number"), StringValue: aws.String(validUntil)},
-	}
+	msg.MessageAttributes[ValidUntil] = types.MessageAttributeValue{DataType: aws.String("Number"), StringValue: aws.String(validUntil)}
 	return msg
 }
 
@@ -587,5 +608,92 @@ func TestSQSDrainEventRoutingKeys(t *testing.T) {
 	received := events(t, pool, "instruction.received")
 	if len(received) != 1 || fmt.Sprint(received[0].Data["routing_keys"]) != "[solar-1 solar-2]" {
 		t.Fatalf("events %+v", received)
+	}
+}
+
+func TestSignatureVerifiedBeforeInsert(t *testing.T) {
+	now := time.Now().Unix()
+	body := futurePayload(t, "signed")
+	tampered := message(body, "tampered")
+	tampered.Body = aws.String(futurePayload(t, "other"))
+	wrongKey := message(body, "wrong-key")
+	wrongKey.MessageAttributes["X-Jammy-Signature"] = types.MessageAttributeValue{DataType: aws.String("String"),
+		StringValue: aws.String(hmacauth.Sign([]byte("other-secret"), now, "POST", "/v1/instructions", []byte(body)))}
+	unknownKey := message(body, "unknown-key")
+	unknownKey.MessageAttributes["X-Jammy-Key-Id"] = types.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String("other")}
+	missing := message(body, "missing")
+	delete(missing.MessageAttributes, "X-Jammy-Signature")
+	for _, msg := range []types.Message{
+		tampered, wrongKey, unknownKey, missing,
+		signedAt(body, "too-old", now-1300),
+		signedAt(body, "future", now+600),
+	} {
+		trace := []string{}
+		q := &fakeQueue{batches: [][]types.Message{{msg}}}
+		l := &fakeLeader{trace: &trace, row: "signed"}
+		d, reader := newDrain(t, q)
+		if !d.DrainOnce(context.Background(), l, activeSeq(true)) {
+			t.Fatal("drain failed")
+		}
+		if len(l.execs) != 0 || len(q.deleted) != 0 || !slices.Equal(results(t, reader), []string{"invalid"}) {
+			t.Fatalf("%s: execs %v deleted %v", aws.ToString(msg.ReceiptHandle), l.execs, q.deleted)
+		}
+	}
+	for _, msg := range []types.Message{message(body, "fresh"), signedAt(body, "queued-10m", now-600)} {
+		trace := []string{}
+		q := &fakeQueue{batches: [][]types.Message{{msg}}}
+		l := &fakeLeader{trace: &trace, row: "signed"}
+		d, reader := newDrain(t, q)
+		if !d.DrainOnce(context.Background(), l, activeSeq(true)) {
+			t.Fatal("drain failed")
+		}
+		if len(l.execs) != 1 || !slices.Equal(q.deleted, []string{aws.ToString(msg.ReceiptHandle)}) ||
+			!slices.Equal(results(t, reader), []string{"inserted"}) {
+			t.Fatalf("%s: execs %v deleted %v", aws.ToString(msg.ReceiptHandle), l.execs, q.deleted)
+		}
+	}
+}
+
+func TestCustomSignatureAttributeNames(t *testing.T) {
+	body := futurePayload(t, "custom")
+	msg := message(body, "custom")
+	for old, renamed := range map[string]string{"X-Jammy-Key-Id": "Kid", "X-Jammy-Timestamp": "Ts", "X-Jammy-Signature": "Sig"} {
+		msg.MessageAttributes[renamed] = msg.MessageAttributes[old]
+		delete(msg.MessageAttributes, old)
+	}
+	q := &fakeQueue{batches: [][]types.Message{{msg}}}
+	l := &fakeLeader{trace: &[]string{}, row: "custom"}
+	d, reader := newDrainWith(t, q, Options{Auth: testAuth().WithHeaders(hmacauth.Headers{KeyID: "Kid", Timestamp: "Ts", Signature: "Sig"})})
+	if !d.DrainOnce(context.Background(), l, activeSeq(true)) || !slices.Equal(results(t, reader), []string{"inserted"}) {
+		t.Fatal("custom attribute names not used")
+	}
+	if !slices.Equal(q.receives[0].MessageAttributeNames, []string{"valid_until", "Kid", "Ts", "Sig"}) {
+		t.Fatalf("receive %v", q.receives[0].MessageAttributeNames)
+	}
+}
+
+func TestNewRequiresAuthAndExportsZeroSeries(t *testing.T) {
+	meter := sdkmetric.NewMeterProvider().Meter("test")
+	if _, err := New(&fakeQueue{}, "u", meter, Options{}); err == nil {
+		t.Fatal("drain built without HMAC auth")
+	}
+	reader := sdkmetric.NewManualReader()
+	if _, err := New(&fakeQueue{}, "u", sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"), Options{Auth: testAuth()}); err != nil {
+		t.Fatal(err)
+	}
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, point := range rm.ScopeMetrics[0].Metrics[0].Data.(metricdata.Sum[int64]).DataPoints {
+		result, _ := point.Attributes.Value("result")
+		if point.Value == 0 {
+			got = append(got, result.AsString())
+		}
+	}
+	sort.Strings(got)
+	if !slices.Equal(got, []string{"conflict", "duplicate", "error", "expired", "inserted", "invalid"}) {
+		t.Fatalf("zero series %v", got)
 	}
 }

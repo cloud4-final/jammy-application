@@ -82,6 +82,11 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `COMMAND_TIMEOUT_SECONDS` | `10` | No | Command request timeout. |
 | `SQS_QUEUE_URL` | Empty | No | Empty disables SQS ingestion. The lease holder long-polls 20 s for up to 10 messages and deletes, without storing, messages whose `valid_until` attribute (Unix seconds, set by the command router) has passed. Unprocessed messages are made visible again at once when the lease is lost or a message fails. |
 | `SQS_ENDPOINT` | — | No | SQS endpoint override. |
+| `HMAC_KEYS_FILE` | — | When `SQS_QUEUE_URL` is set | Same file and format as instruction-api. The dispatcher does not start without it when SQS is configured. Every message must carry the command router's signature attributes; see the dispatcher README. |
+| `HMAC_MAX_SKEW_SECONDS` | `300` | No | Allowed future skew of the signature timestamp. A queued message may be up to 900 s (router `VALID_SEC`) plus this value old. |
+| `HMAC_KEY_ID_HEADER` | `X-Jammy-Key-Id` | No | SQS message attribute carrying the signing key ID. |
+| `HMAC_TIMESTAMP_HEADER` | `X-Jammy-Timestamp` | No | SQS message attribute carrying the Unix signing timestamp. |
+| `HMAC_SIGNATURE_HEADER` | `X-Jammy-Signature` | No | SQS message attribute carrying the HMAC-SHA256 hex digest. |
 | `DISPATCH_POLL_SECONDS` | `1` | No | Dispatch polling interval. |
 | `DISPATCH_CYCLE_TIMEOUT_SECONDS` | `60` | No | Deadline for the database work of one dispatch cycle; positive. A command already sent still records its result. |
 | `DISPATCH_DB_STATEMENT_TIMEOUT_SECONDS` | `15` | No | PostgreSQL `statement_timeout` for dispatcher connections; positive. |

@@ -101,3 +101,41 @@ func TestLoad(t *testing.T) {
 		t.Errorf("missing file: err = %v", err)
 	}
 }
+
+func TestValidateQueued(t *testing.T) {
+	now := time.Unix(1_795_392_000, 0)
+	auth := New(map[string][]byte{"k": []byte("secret")}, 300)
+	auth.now = func() time.Time { return now }
+	valid := Sign([]byte("secret"), now.Unix(), "POST", "/v1/instructions", []byte("{}"))
+	at := func(offset int64) string { return strconv.FormatInt(now.Unix()+offset, 10) }
+	cases := []struct {
+		name, key, timestamp, want string
+	}{
+		{"queued ten minutes", "k", at(-600), ""},
+		{"edge max age", "k", at(-1200), ""},
+		{"past max age", "k", at(-1201), "stale_timestamp"},
+		{"edge future skew", "k", at(300), ""},
+		{"future skew", "k", at(301), "stale_timestamp"},
+		{"max int timestamp", "k", "9223372036854775807", "stale_timestamp"},
+		{"unknown key", "other", at(0), "unknown_key"},
+		{"missing key", "", at(0), "bad_signature"},
+		{"missing timestamp", "k", "", "bad_signature"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, code := auth.ValidateQueued(c.key, c.timestamp, valid, 900); code != c.want {
+				t.Fatalf("code = %q, want %q", code, c.want)
+			}
+		})
+	}
+	if _, code := auth.ValidateQueued("k", at(0), "", 900); code != "bad_signature" {
+		t.Fatalf("missing signature: %q", code)
+	}
+	signed, code := auth.ValidateQueued("k", at(0), valid, 900)
+	if code != "" || !signed.Verify("POST", "/v1/instructions", []byte("{}")) || signed.Verify("POST", "/v1/instructions", []byte("{} ")) {
+		t.Fatalf("verify: code %q", code)
+	}
+	if auth.WithHeaders(Headers{KeyID: "a", Timestamp: "b", Signature: "c"}).Headers().Timestamp != "b" {
+		t.Fatal("headers not returned")
+	}
+}
