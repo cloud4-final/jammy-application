@@ -62,7 +62,7 @@ type replayer struct {
 	last    time.Time
 }
 
-// errAllTargets means no A ingest answered 202; the message is retried.
+// errAllTargets means no A ingest answered 202; the same message is retried.
 var errAllTargets = errors.New("no target answered 202")
 
 // Run replays until the consumer has nothing pending. It never deletes from the stream.
@@ -75,12 +75,7 @@ func (r *replayer) Run(ctx context.Context) error {
 		got := false
 		for msg := range batch.Messages() {
 			got = true
-			if err := r.handle(ctx, msg); errors.Is(err, errAllTargets) {
-				slog.Warn("Replay target unavailable; retrying", "error", err)
-				if err := msg.NakWithDelay(r.retry); err != nil {
-					return err
-				}
-			} else if err != nil {
+			if err := r.handle(ctx, msg); err != nil {
 				return err
 			}
 		}
@@ -117,7 +112,20 @@ func (r *replayer) handle(ctx context.Context, msg jetstream.Msg) error {
 	} else if !errors.Is(err, jetstream.ErrKeyNotFound) {
 		return err
 	}
+	// Keep the message while no target accepts it; the lease is read before every attempt.
 	receipt, err := r.replay(ctx, msg, meta.Sequence.Stream)
+	for errors.Is(err, errAllTargets) {
+		slog.Warn("No replay target answered 202; retrying", "stream_seq", meta.Sequence.Stream)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(r.retry):
+		}
+		if err := msg.InProgress(); err != nil {
+			return err
+		}
+		receipt, err = r.replay(ctx, msg, meta.Sequence.Stream)
+	}
 	if err != nil {
 		return err
 	}

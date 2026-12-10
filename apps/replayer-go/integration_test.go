@@ -47,6 +47,7 @@ type fakeIngest struct {
 	posts  []string
 	reject map[string]int
 	dup    map[string]bool
+	down   int // answer 503 to this many requests first
 }
 
 func newIngest(t *testing.T) *fakeIngest {
@@ -60,6 +61,14 @@ func newIngest(t *testing.T) *fakeIngest {
 			http.Error(w, "bad replay auth", http.StatusUnauthorized)
 			return
 		}
+		f.mu.Lock()
+		if f.down > 0 {
+			f.down--
+			f.mu.Unlock()
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		f.mu.Unlock()
 		var batch pb.EventBatch
 		check(t, proto.Unmarshal(decodeBody(t, r.Header.Get("Content-Encoding"), body), &batch))
 		f.mu.Lock()
@@ -250,6 +259,21 @@ func TestReplayAllTargetsDownRetries(t *testing.T) {
 	}
 }
 
+// TestReplayWaitsLongerThanFetchForTarget keeps the last message while A is
+// down for longer than one fetch wait (2 s), then replays it.
+func TestReplayWaitsLongerThanFetchForTarget(t *testing.T) {
+	f := newFixture(t)
+	f.publish("b1", time.Now(), false, "e1")
+	f.a2.down = 2
+	r, err := f.replayer(f.a2.URL)
+	check(t, err)
+	r.retry = 2500 * time.Millisecond
+	check(t, r.Run(t.Context()))
+	if got := f.a2.Posts(); len(got) != 1 || len(f.receipts()) != 1 {
+		t.Fatalf("posts %v, receipts %d", got, len(f.receipts()))
+	}
+}
+
 func TestReplayExpiredLeaseAborts(t *testing.T) {
 	f := newFixture(t)
 	f.publish("b1", time.Now(), false, "e1")
@@ -434,6 +458,12 @@ func TestLoadSettings(t *testing.T) {
 	t.Setenv("REPLAY_TARGETS", "10.100.7.10:31801")
 	if _, err := load(); err == nil {
 		t.Fatal("target without scheme accepted")
+	}
+	for _, bad := range []string{"http://10.100.7.10:31801/v1", "http://a?x=1", "ftp://a", "http://"} {
+		t.Setenv("REPLAY_TARGETS", bad)
+		if _, err := load(); err == nil {
+			t.Fatalf("target %q accepted", bad)
+		}
 	}
 	t.Setenv("REPLAY_TARGETS", "http://a")
 	check(t, os.WriteFile(keys, []byte(`{"other":"x"}`), 0o600))

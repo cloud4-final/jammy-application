@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -93,10 +94,13 @@ func load() (settings, error) {
 		return settings{}, fmt.Errorf("invalid REPLAY_TARGETS: %w", err)
 	}
 	for i, target := range cfg.targets {
-		if !strings.HasPrefix(target, "http://") && !strings.HasPrefix(target, "https://") {
-			return settings{}, errors.New("invalid REPLAY_TARGETS: expected http(s) base URLs")
+		// The signature covers the path /v1/batches, so a target is scheme://host[:port] only.
+		parsed, err := url.Parse(strings.TrimRight(target, "/"))
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+			parsed.Path != "" || parsed.RawQuery != "" || parsed.User != nil {
+			return settings{}, errors.New("invalid REPLAY_TARGETS: expected http(s)://host[:port] without a path")
 		}
-		cfg.targets[i] = strings.TrimRight(target, "/")
+		cfg.targets[i] = parsed.String()
 	}
 	// REPLAY_RATE_PER_SECOND caps POST attempts per second, failover attempts included.
 	rate, err := lookup("REPLAY_RATE_PER_SECOND", "5", true)
