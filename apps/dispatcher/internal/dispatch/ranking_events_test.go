@@ -416,7 +416,7 @@ func TestResumedDispatchReusesCommandWithoutSecondAllocation(t *testing.T) {
 	pool := setup(t)
 	insertInstruction(t, pool, "25.000", []byte("{}"))
 	ld := acquire(t, pool, "a")
-	_, pending, err := newDispatcher(t, eventOptions(ld, "", true)).claim(ctx, ld.Generation(), 0)
+	_, pending, _, err := newDispatcher(t, eventOptions(ld, "", true)).claim(ctx, ld.Generation(), 0)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("claim %v %v", pending, err)
 	}
