@@ -344,7 +344,7 @@ func TestSQSDrainAfterSiteSwitch(t *testing.T) {
 	for _, id := range append(slices.Clone(ids), ids[0]) {
 		// Sign like the AWS command router: the attributes carry the instruction-api request headers.
 		attrs := make(map[string]sqstypes.MessageAttributeValue)
-		for name, values := range s.config.signedHeaders(time.Now().Unix(), http.MethodPost, instructions, []byte(bodies[id])) {
+		for name, values := range s.signedHeaders(time.Now().Unix(), http.MethodPost, instructions, []byte(bodies[id])) {
 			if name != "Content-Type" {
 				attrs[name] = sqstypes.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String(values[0])}
 			}
