@@ -68,27 +68,26 @@ func TestStaleOwnerHourWithRecoveredOrphanIsSealed(t *testing.T) {
 
 	var results []string
 	restarted := newStaleArchiver(t, store, &results)
-	// a2 replaces a1 on the same stream.
-	checkStale(t, restarted, "a2", 3, staleHour.Add(75*time.Minute))
-	if _, ok := store.data[staleSeal]; ok {
-		t.Fatal("sealed before redeliveries had an interval to arrive")
-	}
-	// After a restart the owner gets lateness+grace from the first batch.
-	checkStale(t, restarted, "a2", 4, staleHour.Add(85*time.Minute))
+	// a2 replaces a1 on the same stream. The first batch after the restart is
+	// an old redelivery: it must not shorten the grace of unseen owners.
+	checkStale(t, restarted, "a2", 3, staleHour.Add(30*time.Minute))
+	checkStale(t, restarted, "a2", 4, staleHour.Add(75*time.Minute))
 	checkStale(t, restarted, "a2", 40, staleHour.Add(85*time.Minute))
+	checkStale(t, restarted, "a2", 41, staleHour.Add(85*time.Minute))
 	if _, ok := store.data[staleSeal]; ok {
-		t.Fatal("sealed within the grace of the first batch after the restart")
+		t.Fatal("sealed within the grace that follows a restart")
 	}
-	checkStale(t, restarted, "a2", 41, staleHour.Add(87*time.Minute))
-	checkStale(t, restarted, "a2", 42, staleHour.Add(87*time.Minute))
+	checkStale(t, restarted, "a2", 42, staleHour.Add(97*time.Minute))
+	checkStale(t, restarted, "a2", 43, staleHour.Add(97*time.Minute))
 
 	doc := readSeal(t, store, staleSeal)
 	want := []string{prefix + "a1-1-1.parquet", prefix + "a1-2-2.parquet"}
 	if !slices.Equal(doc.Files, want) || doc.Rows != 2 || doc.Watermark != staleHour.Add(time.Minute).Format(pq.Stamp) {
 		t.Fatalf("seal = %+v, want files %v, 2 rows, the owner's own watermark", doc, want)
 	}
-	if !slices.Equal(results, []string{"ok"}) {
-		t.Fatalf("seal results = %v, want [ok]", results)
+	// a2 seals its own hour 12 through Flush; a1 is the stale seal.
+	if !slices.Equal(results, []string{"ok", "ok"}) {
+		t.Fatalf("seal results = %v, want [ok ok]", results)
 	}
 
 	// The owner resumes: its later row for the sealed hour goes to raw-late/.
@@ -191,8 +190,9 @@ func TestOwnerReplacedAtRolloutHasBothHoursSealed(t *testing.T) {
 
 	rolled := newStaleArchiver(t, store, nil)
 	checkStale(t, rolled, "a2", 5, staleHour.Add(75*time.Minute))
-	checkStale(t, rolled, "a2", 6, staleHour.Add(87*time.Minute))
+	checkStale(t, rolled, "a2", 6, staleHour.Add(76*time.Minute))
 	checkStale(t, rolled, "a2", 60, staleHour.Add(88*time.Minute))
+	checkStale(t, rolled, "a2", 61, staleHour.Add(89*time.Minute))
 	if doc := readSeal(t, store, staleSeal); len(doc.Files) != 2 || doc.Rows != 2 {
 		t.Fatalf("hour H seal = %+v, want 2 files and 2 rows", doc)
 	}
@@ -217,6 +217,8 @@ func TestStaleSealIncludesFilesWrittenByAnotherProcess(t *testing.T) {
 	archive(t, old, "a1", 3, staleHour.Add(2*time.Minute))
 	checkStale(t, current, "a2", 4, staleHour.Add(75*time.Minute))
 	checkStale(t, current, "a2", 5, staleHour.Add(76*time.Minute))
+	checkStale(t, current, "a2", 6, staleHour.Add(88*time.Minute))
+	checkStale(t, current, "a2", 7, staleHour.Add(89*time.Minute))
 	if doc := readSeal(t, store, staleSeal); len(doc.Files) != 2 || doc.Rows != 2 {
 		t.Fatalf("seal = %+v, want both files of a1", doc)
 	}

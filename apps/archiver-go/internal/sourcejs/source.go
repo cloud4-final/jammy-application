@@ -102,7 +102,7 @@ type Archiver struct {
 	EnqueueRecovered func(ctx context.Context, key, sha256 string) error
 	// received and progress hold the newest receive time archived per ingest
 	// owner and per stream. settled is progress as of the last stale owner check.
-	// since is the newest receive time of this process's first batch.
+	// since is the newest receive time archived by the second check.
 	received, progress, settled map[string]time.Time
 	since, nextStale            time.Time
 }
@@ -285,8 +285,7 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 // seals the hours of stale owners. The check uses the progress of the previous
 // one, which leaves redeliveries of a stale owner an interval to arrive.
 func (a *Archiver) sealStale(ctx context.Context, deliveries []delivery) {
-	first := a.received == nil
-	if first {
+	if a.received == nil {
 		a.received, a.progress = make(map[string]time.Time), make(map[string]time.Time)
 	}
 	for _, d := range deliveries {
@@ -296,13 +295,15 @@ func (a *Archiver) sealStale(ctx context.Context, deliveries []delivery) {
 		if d.received.After(a.progress[d.stream]) {
 			a.progress[d.stream] = d.received
 		}
-		if first && d.received.After(a.since) {
-			a.since = d.received
-		}
 	}
 	now := time.Now()
 	if now.Before(a.nextStale) {
 		return
+	}
+	// A restarted process may receive an old redelivery first, so since waits
+	// for the batches of one interval.
+	if a.since.IsZero() && a.settled != nil {
+		a.since = slices.MaxFunc(slices.Collect(maps.Values(a.progress)), time.Time.Compare)
 	}
 	// The batch is already persisted, so a failure only delays the seal.
 	if err := a.index.SealStale(ctx, a.settled, a.received, a.since, a.Lateness, staleGrace); err != nil {
