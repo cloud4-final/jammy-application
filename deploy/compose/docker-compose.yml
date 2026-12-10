@@ -49,6 +49,7 @@ x-dispatcher-env: &dispatcher-env
   PLANT_GATEWAY_URL: http://plantsim:8080
   SQS_QUEUE_URL: http://elasticmq:9324/000000000000/jammy-instructions
   SQS_ENDPOINT: http://elasticmq:9324
+  HMAC_KEYS_FILE: /run/configs/hmac-keys.json
 
 services:
   pg-primary:
@@ -215,6 +216,9 @@ services:
       INSTANCE_ID: dispatcher-1
       LEASE_MODE: ${LEASE_MODE:-disabled}
       LEASE_AUTO_ACQUIRE: "true"
+    configs:
+      - source: local-hmac-keys
+        target: /run/configs/hmac-keys.json
     ports:
       - "127.0.0.1:${ADMIN_PORT_DISPATCHER_1:-19094}:9090"
 
@@ -227,6 +231,9 @@ services:
       INSTANCE_ID: dispatcher-2
       LEASE_MODE: dynamodb
       LEASE_AUTO_ACQUIRE: "true"
+    configs:
+      - source: local-hmac-keys
+        target: /run/configs/hmac-keys.json
     ports:
       - "127.0.0.1:${ADMIN_PORT_DISPATCHER_2:-19095}:9090"
 

@@ -19,6 +19,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/instruction"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/leader"
 	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -36,7 +37,17 @@ const (
 	readyTimeout = time.Second
 	// releaseBatch is the most entries one ChangeMessageVisibilityBatch accepts.
 	releaseBatch = 10
+	// SignedMethod and SignedPath are the request the command router signs: it
+	// forwards the same body to instruction-api POST /v1/instructions.
+	SignedMethod = "POST"
+	SignedPath   = "/v1/instructions"
+	// QueuedMaxAge is the router's VALID_SEC: a queued message's signature timestamp
+	// may be this many seconds plus HMAC_MAX_SKEW_SECONDS old.
+	QueuedMaxAge = 900
 )
+
+// resultValues are the jammy_dispatcher_sqs_total result values, exported at 0 from start.
+var resultValues = []string{"inserted", "duplicate", "expired", "conflict", "invalid", "error"}
 
 // Receiver long-polls the queue.
 type Receiver interface {
@@ -56,6 +67,8 @@ type Leader interface {
 }
 
 type Options struct {
+	// Auth verifies the router's signature attributes; required.
+	Auth *hmacauth.Auth
 	// Receiver long-polls; nil uses the Queue, which must then implement Receiver.
 	Receiver Receiver
 	// ControlEvents writes instruction.received and instruction.status events.
@@ -73,12 +86,19 @@ type Drain struct {
 	siteID   string
 	now      func() time.Time
 	counter  metric.Int64Counter
+	auth     *hmacauth.Auth
 }
 
 func New(q Queue, url string, meter metric.Meter, opts Options) (*Drain, error) {
 	counter, err := meter.Int64Counter("jammy_dispatcher_sqs")
 	if err != nil {
 		return nil, err
+	}
+	if opts.Auth == nil {
+		return nil, errors.New("sqsdrain: no HMAC auth")
+	}
+	for _, result := range resultValues {
+		counter.Add(context.Background(), 0, metric.WithAttributes(attribute.String("result", result)))
 	}
 	receiver := opts.Receiver
 	if receiver == nil {
@@ -93,7 +113,7 @@ func New(q Queue, url string, meter metric.Meter, opts Options) (*Drain, error) 
 		now = time.Now
 	}
 	return &Drain{q: q, receiver: receiver, url: url, events: opts.ControlEvents, siteID: opts.SiteID,
-		now: now, counter: counter}, nil
+		now: now, counter: counter, auth: opts.Auth}, nil
 }
 
 // Ready reports whether the queue answers within one second.
@@ -116,9 +136,10 @@ func (d *Drain) DrainOnce(ctx context.Context, l Leader, active func(context.Con
 	if !active(ctx).Active {
 		return true
 	}
+	h := d.auth.Headers()
 	out, err := d.receiver.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
 		QueueUrl: &d.url, MaxNumberOfMessages: 10, WaitTimeSeconds: 20, // WaitSeconds
-		MessageAttributeNames: []string{ValidUntil},
+		MessageAttributeNames: []string{ValidUntil, h.KeyID, h.Timestamp, h.Signature},
 	})
 	if ctx.Err() != nil {
 		return true
@@ -167,6 +188,12 @@ func (d *Drain) handle(ctx context.Context, l Leader, msg types.Message) (string
 		slog.WarnContext(ctx, "Discarded expired SQS instruction", "instruction_id", instructionID(body))
 		return "expired", nil
 	}
+	if code := d.verify(msg); code != "" {
+		// Not deleted: the queue redrives it until the DLQ takes it.
+		slog.WarnContext(ctx, "SQS instruction rejected", "message_id", aws.ToString(msg.MessageId),
+			"reason", "invalid", "auth_error", code, "instruction_id", instructionID(body))
+		return "invalid", nil
+	}
 	result, err := d.insert(ctx, l, []byte(body))
 	if err == nil && (result == "invalid" || result == "conflict") {
 		// Neither is deleted: the queue redrives it until the DLQ takes it.
@@ -174,6 +201,28 @@ func (d *Drain) handle(ctx context.Context, l Leader, msg types.Message) (string
 			"reason", result, "instruction_id", instructionID(body))
 	}
 	return result, err
+}
+
+// verify checks the router's signature attributes against the body. It returns ""
+// or a code: missing_signature, bad_signature, unknown_key or stale_timestamp.
+func (d *Drain) verify(msg types.Message) string {
+	h := d.auth.Headers()
+	values := make([]string, 0, 3)
+	for _, name := range []string{h.KeyID, h.Timestamp, h.Signature} {
+		attr, ok := msg.MessageAttributes[name]
+		if !ok || attr.StringValue == nil {
+			return "missing_signature"
+		}
+		values = append(values, *attr.StringValue)
+	}
+	signed, code := d.auth.ValidateQueued(values[0], values[1], values[2], QueuedMaxAge)
+	if code != "" {
+		return code
+	}
+	if !signed.Verify(SignedMethod, SignedPath, []byte(aws.ToString(msg.Body))) {
+		return "bad_signature"
+	}
+	return ""
 }
 
 // release makes messages visible again at once, ten per request.

@@ -35,6 +35,20 @@ deleted without being stored and counted as `expired`. When the lease is lost or
 a message fails, the rest of the batch is made visible again at once with
 `ChangeMessageVisibilityBatch` (`VisibilityTimeout=0`).
 
+Every queued message must carry the command router's signature in the
+`X-Jammy-Key-Id`, `X-Jammy-Timestamp` and `X-Jammy-Signature` String message
+attributes (names follow the `HMAC_*_HEADER` settings). The dispatcher verifies
+them with the instruction-api keys (`HMAC_KEYS_FILE`) as a signature over
+`POST /v1/instructions` and the exact body, before any database write. Queued
+messages are legitimately older than the HTTP skew, so the timestamp may be up to
+900 s (router `VALID_SEC`) plus `HMAC_MAX_SKEW_SECONDS` in the past and up to
+`HMAC_MAX_SKEW_SECONDS` in the future. A missing attribute, unknown key, wrong
+signature or out-of-range timestamp counts as `invalid`: the message is not
+deleted and the queue redrives it to the DLQ. The warning log carries
+`auth_error` (`missing_signature`, `unknown_key`, `bad_signature` or
+`stale_timestamp`) and never a key or signature. With `SQS_QUEUE_URL` set and
+no valid `HMAC_KEYS_FILE`, the dispatcher fails at startup.
+
 In `dynamodb` mode `/livez` returns `503` when the lease loop has not begun an
 attempt for `LEASE_LIVENESS_SECONDS` (20 by default).
 

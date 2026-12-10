@@ -342,7 +342,14 @@ func TestSQSDrainAfterSiteSwitch(t *testing.T) {
 		return fenced, err
 	})
 	for _, id := range append(slices.Clone(ids), ids[0]) {
-		_, err := s.sqs.SendMessage(s.ctx, &sqs.SendMessageInput{QueueUrl: queue.QueueUrl, MessageBody: aws.String(bodies[id])})
+		// Sign like the AWS command router: the attributes carry the instruction-api request headers.
+		attrs := make(map[string]sqstypes.MessageAttributeValue)
+		for name, values := range s.signedHeaders(time.Now().Unix(), http.MethodPost, instructions, []byte(bodies[id])) {
+			if name != "Content-Type" {
+				attrs[name] = sqstypes.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String(values[0])}
+			}
+		}
+		_, err := s.sqs.SendMessage(s.ctx, &sqs.SendMessageInput{QueueUrl: queue.QueueUrl, MessageBody: aws.String(bodies[id]), MessageAttributes: attrs})
 		noError(t, err)
 	}
 	time.Sleep(10 * time.Second)
