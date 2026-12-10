@@ -166,6 +166,8 @@ func TestStaleSealKeepsExistingSeal(t *testing.T) {
 	store.data[staleSeal] = existing
 	checkStale(t, archiver, "a2", 2, staleHour.Add(75*time.Minute))
 	checkStale(t, archiver, "a2", 3, staleHour.Add(76*time.Minute))
+	checkStale(t, archiver, "a2", 4, staleHour.Add(88*time.Minute))
+	checkStale(t, archiver, "a2", 5, staleHour.Add(89*time.Minute))
 	if !slices.Equal(store.data[staleSeal], existing) {
 		t.Fatal("existing seal was overwritten")
 	}
@@ -221,5 +223,17 @@ func TestStaleSealIncludesFilesWrittenByAnotherProcess(t *testing.T) {
 	checkStale(t, current, "a2", 7, staleHour.Add(89*time.Minute))
 	if doc := readSeal(t, store, staleSeal); len(doc.Files) != 2 || doc.Rows != 2 {
 		t.Fatalf("seal = %+v, want both files of a1", doc)
+	}
+}
+
+// After a restart the owner itself is redelivered with an old receive time.
+func TestOldRedeliveryOfOwnerKeepsRestartGrace(t *testing.T) {
+	store := newMemoryObjects()
+	restarted := newStaleArchiver(t, store, nil)
+	checkStale(t, restarted, "a1", 1, staleHour)
+	checkStale(t, restarted, "a2", 2, staleHour.Add(75*time.Minute))
+	checkStale(t, restarted, "a2", 3, staleHour.Add(76*time.Minute))
+	if _, ok := store.data[staleSeal]; ok {
+		t.Fatal("sealed within the grace that follows a restart")
 	}
 }

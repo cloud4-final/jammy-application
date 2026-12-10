@@ -433,8 +433,8 @@ func (i *Index) sealHour(ctx context.Context, key hourKey, h *hour, watermark ti
 // SealStale seals the open hours of owners that can no longer add data, such
 // as a replaced ingest pod. progress holds, for each stream this process
 // consumes, a receive time up to which the stream is archived. received holds
-// the newest receive time archived per owner; since stands in for an owner
-// not seen by this process, such as after a restart. An owner is stale when its
+// the newest receive time archived per owner; since is the floor for it, so a
+// restart gives every owner the full grace. An owner is stale when its
 // newest event and receive times are more than lateness+grace behind progress
 // on every stream it wrote. An owner of any other stream is left alone: its
 // own archiver sees whether it is alive.
@@ -458,8 +458,9 @@ func (i *Index) SealStale(ctx context.Context, progress, received map[string]tim
 		if reached.IsZero() {
 			continue
 		}
-		last, seen := received[key.owner]
-		if !seen {
+		// Redeliveries after a restart may carry old receive times.
+		last := received[key.owner]
+		if since.After(last) {
 			last = since
 		}
 		silent := reached.Add(-lateness - grace)
