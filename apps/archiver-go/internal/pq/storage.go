@@ -18,7 +18,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit"
@@ -115,15 +114,16 @@ func (s S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	return output.Body, nil
 }
 
+// Exists lists the key as a prefix instead of sending HEAD: a missing key is
+// the normal case before a first write, and HEAD would count it as a 404
+// error in the S3 server's metrics. The key itself sorts first among keys
+// sharing its prefix.
 func (s S3) Exists(ctx context.Context, key string) (bool, error) {
-	_, err := s.Client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.Bucket, Key: &key})
+	output, err := s.Client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: &s.Bucket, Prefix: &key, MaxKeys: aws.Int32(1)})
 	if err != nil {
-		var response *awshttp.ResponseError
-		if errors.As(err, &response) && response.HTTPStatusCode() == 404 {
-			return false, nil
-		}
+		return false, err
 	}
-	return err == nil, err
+	return len(output.Contents) > 0 && aws.ToString(output.Contents[0].Key) == key, nil
 }
 
 func (s S3) List(ctx context.Context, prefix string) ([]string, error) {
