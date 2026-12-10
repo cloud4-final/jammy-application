@@ -100,7 +100,19 @@ type Archiver struct {
 	// EnqueueRecovered, when set, records an object that an earlier process
 	// uploaded without a manifest, before the manifest is rebuilt.
 	EnqueueRecovered func(ctx context.Context, key, sha256 string) error
+	// received and progress hold the newest receive time archived per ingest
+	// owner and per stream. settled is progress as of the last stale owner check.
+	// since is the newest receive time archived by the second check.
+	received, progress, settled map[string]time.Time
+	since, nextStale            time.Time
 }
+
+const (
+	// staleInterval separates stale owner checks. It exceeds nakMaxDelay, so a
+	// batch NAKed before one check is redelivered before the next.
+	staleInterval = 2 * time.Minute
+	staleGrace    = time.Minute
+)
 
 var errBatchID = errors.New("Nats-Msg-Id does not match batch_id")
 
@@ -108,6 +120,7 @@ type delivery struct {
 	msg            jetstream.Msg
 	stream, ingest string
 	seq            uint64
+	received       time.Time
 	rows           []pq.Row
 }
 
@@ -264,7 +277,39 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 			return err
 		}
 	}
+	a.sealStale(ctx, deliveries)
 	return nil
+}
+
+// sealStale notes the persisted receive times and, once per staleInterval,
+// seals the hours of stale owners. The check uses the progress of the previous
+// one, which leaves redeliveries of a stale owner an interval to arrive.
+func (a *Archiver) sealStale(ctx context.Context, deliveries []delivery) {
+	if a.received == nil {
+		a.received, a.progress = make(map[string]time.Time), make(map[string]time.Time)
+	}
+	for _, d := range deliveries {
+		if d.received.After(a.received[d.ingest]) {
+			a.received[d.ingest] = d.received
+		}
+		if d.received.After(a.progress[d.stream]) {
+			a.progress[d.stream] = d.received
+		}
+	}
+	now := time.Now()
+	if now.Before(a.nextStale) {
+		return
+	}
+	// A restarted process may receive an old redelivery first, so since waits
+	// for the batches of one interval.
+	if a.since.IsZero() && a.settled != nil {
+		a.since = slices.MaxFunc(slices.Collect(maps.Values(a.progress)), time.Time.Compare)
+	}
+	// The batch is already persisted, so a failure only delays the seal.
+	if err := a.index.SealStale(ctx, a.settled, a.received, a.since, a.Lateness, staleGrace); err != nil {
+		slog.WarnContext(ctx, "Stale owner seal failed", "error", err)
+	}
+	a.settled, a.nextStale = maps.Clone(a.progress), now.Add(staleInterval)
 }
 
 func decode(msg jetstream.Msg) (delivery, error) {
@@ -286,7 +331,7 @@ func decode(msg jetstream.Msg) (delivery, error) {
 	if batch.BatchId != headers.Get("Nats-Msg-Id") {
 		return delivery{}, errBatchID
 	}
-	d := delivery{msg: msg, stream: meta.Stream, ingest: ingest, seq: meta.Sequence.Stream, rows: make([]pq.Row, 0, len(batch.Events))}
+	d := delivery{msg: msg, stream: meta.Stream, ingest: ingest, seq: meta.Sequence.Stream, received: time.UnixMilli(ts), rows: make([]pq.Row, 0, len(batch.Events))}
 	for _, e := range batch.Events {
 		value, err := gate.ProjectPrimaryValue(e)
 		if err != nil {

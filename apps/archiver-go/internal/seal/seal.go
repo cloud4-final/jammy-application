@@ -66,7 +66,9 @@ type Index struct {
 	Manifests map[string]map[string]pq.Manifest
 	Orphans   map[string]map[string]struct{}
 	watermark map[string]time.Time
-	include   func(pq.Manifest) bool
+	// streams holds the JetStream streams of each owner's recorded files.
+	streams map[string]map[string]struct{}
+	include func(pq.Manifest) bool
 	// OnConflict is called with the owner when an existing seal differs.
 	OnConflict func(context.Context, string)
 	// OnSeal is called with the owner and the outcome of each seal attempt:
@@ -86,7 +88,7 @@ func LoadWithPrefix(ctx context.Context, store pq.Objects, keyPrefix string, inc
 	index := &Index{
 		Store: store, KeyPrefix: keyPrefix, Hours: make(map[hourKey]*hour), Refs: make(map[string]pq.Ref),
 		Manifests: make(map[string]map[string]pq.Manifest), Orphans: make(map[string]map[string]struct{}),
-		watermark: make(map[string]time.Time), include: include,
+		watermark: make(map[string]time.Time), streams: make(map[string]map[string]struct{}), include: include,
 	}
 	var lists [2][]string
 	listed := make(map[string]bool)
@@ -261,6 +263,12 @@ func (i *Index) Record(ref pq.Ref, manifest pq.Manifest, owner string) error {
 	i.Refs[ref.Key] = ref
 	prefix, _, _ := split(ref.Key)
 	if manifest.Source == "jetstream" {
+		if manifest.Stream != nil {
+			if i.streams[owner] == nil {
+				i.streams[owner] = make(map[string]struct{})
+			}
+			i.streams[owner][*manifest.Stream] = struct{}{}
+		}
 		if i.Manifests[prefix] == nil {
 			i.Manifests[prefix] = make(map[string]pq.Manifest)
 		}
@@ -287,36 +295,44 @@ func (i *Index) Warm(ctx context.Context, prefix, owner string) error {
 		return nil
 	}
 	if h.cold {
-		for _, p := range []string{prefix, LatePrefix(i.KeyPrefix, prefix)} {
-			keys, err := i.Store.List(ctx, p)
-			if err != nil {
-				return err
-			}
-			listed := make(map[string]bool, len(keys))
-			for _, key := range keys {
-				listed[key] = true
-			}
-			for _, key := range keys {
-				folder, name, _ := split(key)
-				refKey := strings.TrimSuffix(key, ".manifest.json") + ".parquet"
-				if o, ok := manifestOwner(name); folder != p || !ok || o != owner || !listed[refKey] {
-					continue
-				}
-				var manifest pq.Manifest
-				if err := pq.ReadJSON(ctx, i.Store, key, &manifest); err != nil {
-					return err
-				}
-				if i.include != nil && !i.include(manifest) {
-					continue
-				}
-				if err := i.Record(pq.Ref{Key: refKey, Rows: manifest.Rows, SHA256: manifest.SHA256}, manifest, owner); err != nil {
-					return err
-				}
-			}
+		if err := i.load(ctx, prefix, owner); err != nil {
+			return err
 		}
 		h.cold = false
 	}
 	h.used = time.Now()
+	return nil
+}
+
+// load records the owner's stored files of an hour and of its raw-late/ folder.
+func (i *Index) load(ctx context.Context, prefix, owner string) error {
+	for _, p := range []string{prefix, LatePrefix(i.KeyPrefix, prefix)} {
+		keys, err := i.Store.List(ctx, p)
+		if err != nil {
+			return err
+		}
+		listed := make(map[string]bool, len(keys))
+		for _, key := range keys {
+			listed[key] = true
+		}
+		for _, key := range keys {
+			folder, name, _ := split(key)
+			refKey := strings.TrimSuffix(key, ".manifest.json") + ".parquet"
+			if o, ok := manifestOwner(name); folder != p || !ok || o != owner || !listed[refKey] {
+				continue
+			}
+			var manifest pq.Manifest
+			if err := pq.ReadJSON(ctx, i.Store, key, &manifest); err != nil {
+				return err
+			}
+			if i.include != nil && !i.include(manifest) {
+				continue
+			}
+			if err := i.Record(pq.Ref{Key: refKey, Rows: manifest.Rows, SHA256: manifest.SHA256}, manifest, owner); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -359,49 +375,111 @@ func (i *Index) Flush(ctx context.Context, owner string, watermark time.Time, la
 		if key.owner != owner || h.sealed || len(h.files) == 0 || !Eligible(h.time, watermark, lateness, direct) {
 			continue
 		}
-		files := slices.Sorted(maps.Keys(h.files))
-		var rows int64
-		for _, file := range files {
-			rows += h.files[file].Rows
-		}
-		doc := Document{Files: files, Rows: rows, Watermark: watermark.UTC().Format(pq.Stamp), SealedAt: time.Now().UTC().Format(pq.Stamp)}
-		sealKey := key.prefix + "_SEALED-" + owner + ".json"
-		_, err := pq.PutJSON(ctx, i.Store, sealKey, &doc, func(existing Document) bool {
-			return existing.Rows == doc.Rows && existing.Watermark == doc.Watermark && slices.Equal(existing.Files, doc.Files)
-		})
-		if errors.Is(err, pq.ErrManifestConflict) {
-			// The stored seal is canonical: readers may already rely on it.
-			// Keep it and route later data for this hour to raw-late/.
-			h.sealed = true
-			var missing []string
-			var existing Document
-			if pq.ReadJSON(ctx, i.Store, sealKey, &existing) == nil {
-				for _, file := range files {
-					if !slices.Contains(existing.Files, file) {
-						missing = append(missing, file)
-					}
-				}
-			}
-			slog.ErrorContext(ctx, "Seal manifest conflict; existing seal kept", "key", sealKey, "missing_files", missing)
-			if i.OnConflict != nil {
-				i.OnConflict(ctx, owner)
-			}
-			i.reportSeal(ctx, owner, "conflict")
-			i.evict(key)
-			continue
-		}
-		if err != nil {
-			i.reportSeal(ctx, owner, "error")
+		if err := i.sealHour(ctx, key, h, watermark, "Hour sealed"); err != nil {
 			return err
 		}
-		slog.InfoContext(ctx, "Hour sealed", "key", sealKey, "files", len(files), "rows", rows)
-		i.reportSeal(ctx, owner, "ok")
-		h.sealed = true
-		i.evict(key)
 	}
 	for key, h := range i.Hours {
 		if key.owner == owner && h.sealed && !h.cold && time.Since(h.used) > evictIdle {
 			i.evict(key)
+		}
+	}
+	return nil
+}
+
+func (i *Index) sealHour(ctx context.Context, key hourKey, h *hour, watermark time.Time, message string) error {
+	files := slices.Sorted(maps.Keys(h.files))
+	var rows int64
+	for _, file := range files {
+		rows += h.files[file].Rows
+	}
+	doc := Document{Files: files, Rows: rows, Watermark: watermark.UTC().Format(pq.Stamp), SealedAt: time.Now().UTC().Format(pq.Stamp)}
+	sealKey := key.prefix + "_SEALED-" + key.owner + ".json"
+	_, err := pq.PutJSON(ctx, i.Store, sealKey, &doc, func(existing Document) bool {
+		return existing.Rows == doc.Rows && existing.Watermark == doc.Watermark && slices.Equal(existing.Files, doc.Files)
+	})
+	if errors.Is(err, pq.ErrManifestConflict) {
+		// The stored seal is canonical: readers may already rely on it.
+		// Keep it and route later data for this hour to raw-late/.
+		h.sealed = true
+		var missing []string
+		var existing Document
+		if pq.ReadJSON(ctx, i.Store, sealKey, &existing) == nil {
+			for _, file := range files {
+				if !slices.Contains(existing.Files, file) {
+					missing = append(missing, file)
+				}
+			}
+		}
+		slog.ErrorContext(ctx, "Seal manifest conflict; existing seal kept", "key", sealKey, "missing_files", missing)
+		if i.OnConflict != nil {
+			i.OnConflict(ctx, key.owner)
+		}
+		i.reportSeal(ctx, key.owner, "conflict")
+		i.evict(key)
+		return nil
+	}
+	if err != nil {
+		i.reportSeal(ctx, key.owner, "error")
+		return err
+	}
+	slog.InfoContext(ctx, message, "key", sealKey, "files", len(files), "rows", rows)
+	i.reportSeal(ctx, key.owner, "ok")
+	h.sealed = true
+	i.evict(key)
+	return nil
+}
+
+// SealStale seals the open hours of owners that can no longer add data, such
+// as a replaced ingest pod. progress holds, for each stream this process
+// consumes, a receive time up to which the stream is archived. received holds
+// the newest receive time archived per owner; since is the floor for it, so a
+// restart gives every owner the full grace. An owner is stale when its
+// newest event and receive times are more than lateness+grace behind progress
+// on every stream it wrote. An owner of any other stream is left alone: its
+// own archiver sees whether it is alive.
+func (i *Index) SealStale(ctx context.Context, progress, received map[string]time.Time,
+	since time.Time, lateness, grace time.Duration) error {
+	for key, h := range i.Hours {
+		if h.sealed || len(h.files) == 0 {
+			continue
+		}
+		var reached time.Time
+		for stream := range i.streams[key.owner] {
+			at, consumed := progress[stream]
+			if !consumed {
+				reached = time.Time{}
+				break
+			}
+			if reached.IsZero() || at.Before(reached) {
+				reached = at
+			}
+		}
+		if reached.IsZero() {
+			continue
+		}
+		// Redeliveries after a restart may carry old receive times.
+		last := received[key.owner]
+		if since.After(last) {
+			last = since
+		}
+		silent := reached.Add(-lateness - grace)
+		stale := func() bool { return i.watermark[key.owner].Before(silent) && last.Before(silent) }
+		if !stale() || !Eligible(h.time, reached.Add(-grace), lateness, false) {
+			continue
+		}
+		// Another process on the same consumer, such as the pod a rollout
+		// replaces, may have written files after this index was loaded.
+		if err := i.load(ctx, key.prefix, key.owner); err != nil {
+			return err
+		}
+		if !stale() {
+			continue
+		}
+		// The seal records the owner's own watermark, as Flush does, so a
+		// restart does not advance a resumed owner's watermark.
+		if err := i.sealHour(ctx, key, h, i.watermark[key.owner], "Stale owner hour sealed"); err != nil {
+			return err
 		}
 	}
 	return nil

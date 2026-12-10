@@ -17,6 +17,13 @@ closed partition before it writes and verifies the S3 files. It records the
 partition manifest, detaches the partition, and drops it in one database
 transaction. Rows for hours that were already sealed go to `raw-late/`.
 
+An ingest that stops, such as a replaced pod, no longer advances its own
+watermark. The archiver seals its remaining hours (`Stale owner hour sealed`)
+once the stream it wrote to has been archived `SEAL_LATENESS` plus one minute
+past the owner's last data and past the end of the hour. The check runs every
+two minutes while batches arrive, so an idle stream seals nothing until traffic
+resumes. Data from a sealed owner that arrives later goes to `raw-late/`.
+
 ## Secondary store (dual write)
 
 `ARCHIVE_SECONDARY_ENABLED=true` copies each Parquet data object to a second S3
