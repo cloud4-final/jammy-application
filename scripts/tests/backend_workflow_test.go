@@ -200,6 +200,18 @@ func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
 	}
 }
 
+func TestRolesAnywhereImagesBundleSigningHelper(t *testing.T) {
+	for _, name := range []string{"dispatcher", "archiver-go"} {
+		body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
+		for _, marker := range []string{"FROM gcr.io/distroless/base-debian13:nonroot",
+			"/releases/1.8.6/", "sha256sum --check --strict",
+			"COPY --from=build /out/aws_signing_helper /usr/local/bin/aws_signing_helper",
+			"COPY --from=credential-process-shell /usr/bin/dash /bin/sh"} {
+			contains(t, body, marker)
+		}
+	}
+}
+
 func TestPathsFilterListsEveryDiscoveredService(t *testing.T) {
 	script := step(t, "Discover service Dockerfiles")
 	w := workflow(t)
