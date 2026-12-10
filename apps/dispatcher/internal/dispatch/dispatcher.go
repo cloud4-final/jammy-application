@@ -56,6 +56,7 @@ type Options struct {
 	// AllocationMode is ModeProportional (the default when empty) or ModeRanking.
 	AllocationMode   string
 	AbnormalLookback time.Duration // RANKING_ABNORMAL_LOOKBACK
+	MinRemaining     time.Duration // minimum remaining validity when waiting on active curtailment
 	// ControlEvents writes control events in the transaction of each state change.
 	ControlEvents bool
 	SiteID        string
@@ -68,9 +69,10 @@ type Dispatcher struct {
 	url     string
 	leader  Leader
 	lease   *lease.Lease
-	timeout time.Duration
-	maxAge  time.Duration
-	mode    string
+	timeout      time.Duration
+	maxAge       time.Duration
+	minRemaining time.Duration
+	mode         string
 	ranking *ranking.Allocator
 	events  bool
 	siteID  string
@@ -129,7 +131,7 @@ func New(opts Options) (*Dispatcher, error) {
 	d := &Dispatcher{
 		http: client, url: strings.TrimRight(opts.GatewayURL, "/") + "/v1/commands",
 		leader: opts.Leader, lease: l, timeout: opts.CommandTimeout, maxAge: opts.MaxAge,
-		mode: mode, events: opts.ControlEvents,
+		minRemaining: opts.MinRemaining, mode: mode, events: opts.ControlEvents,
 		ranking: ranking.New(ranking.Config{Mode: mode, AbnormalLookback: opts.AbnormalLookback,
 			StateMaxAge: opts.MaxAge, Events: opts.ControlEvents, SiteID: opts.SiteID}),
 		siteID: opts.SiteID, clock: clock, commands: commands, duration: duration,
@@ -163,12 +165,12 @@ func (d *Dispatcher) DispatchOne(ctx, stop, gateway context.Context) (bool, erro
 	}
 	generation := d.leader.Generation()
 	started := time.Now()
-	inst, pending, err := d.claim(ctx, generation, active.Epoch)
+	inst, pending, didWork, err := d.claim(ctx, generation, active.Epoch)
 	if errors.Is(err, errFenceLost) {
 		return false, nil
 	}
 	if err != nil || inst == nil {
-		return false, err
+		return didWork, err
 	}
 	defer func() { d.duration.Record(ctx, time.Since(started).Seconds()) }()
 
@@ -287,30 +289,21 @@ func (d *Dispatcher) RefreshRanking(ctx context.Context) error {
 	return err
 }
 
-// rankingWindow keeps ranking mode to one dispatched instruction window at a time.
-const rankingWindow = `
-			AND (status = 'dispatching' OR NOT EXISTS (
-				SELECT 1 FROM jammy.instructions AS prior
-				WHERE prior.status IN ('dispatched', 'partially_dispatched')
-				  AND prior.valid_until > now()
-			))`
-
-func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64) (*claimed, []command, error) {
+func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64) (*claimed, []command, bool, error) {
 	var inst *claimed
 	var pending []command
+	var didWork bool
 	tx := func(fn func(leader.DB) error) error { return d.leader.Tx(ctx, fn) }
-	window := ""
 	if d.mode == ModeRanking {
 		tx = func(fn func(leader.DB) error) error { return d.rankingTx(ctx, generation, epoch, fn) }
-		window = rankingWindow
 	}
 	err := tx(func(tx leader.DB) error {
-		inst, pending = nil, nil
+		inst, pending, didWork = nil, nil, false
 		var row claimed
 		err := tx.QueryRow(ctx, `
 			SELECT instruction_id, body, (target_reduction_kw * 1000)::bigint, valid_until, status
 			FROM jammy.instructions
-			WHERE status IN ('accepted','dispatching') AND valid_from <= now() AND now() < valid_until`+window+`
+			WHERE status IN ('accepted','dispatching') AND valid_from <= now() AND now() < valid_until
 			ORDER BY (status = 'dispatching') DESC, received_at, instruction_id
 			LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&row.id, &row.body, &row.targetMilli, &row.validUntil, &row.status)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -320,8 +313,29 @@ func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64) (*claim
 			return err
 		}
 		if row.status == "accepted" {
-			if err := d.allocate(ctx, tx, &row, generation, epoch); err != nil {
+			hasCommands, activeExcluded, err := d.allocate(ctx, tx, &row, generation, epoch)
+			if err != nil {
 				return err
+			}
+			if !hasCommands && activeExcluded {
+				if row.validUntil.Sub(d.clock()) <= d.minRemaining {
+					if _, err := tx.Exec(ctx, `
+						WITH updated AS (
+							UPDATE jammy.instructions SET status = 'expired'
+							WHERE instruction_id = $1 AND status = 'accepted'
+							RETURNING instruction_id
+						)
+						INSERT INTO jammy.control_events
+							(event_type, site_id, instruction_id, generation, epoch, data)
+						SELECT 'instruction.status', $2, instruction_id, $3, $4,
+							jsonb_build_object('status', 'expired', 'previous_status', 'accepted')
+						FROM updated WHERE $5`,
+						row.id, d.siteID, generation, epoch, d.events); err != nil {
+						return err
+					}
+					didWork = true
+				}
+				return nil
 			}
 			if _, err := tx.Exec(ctx, `
 				WITH updated AS (
@@ -368,9 +382,10 @@ func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64) (*claim
 			return err
 		}
 		inst = &row
+		didWork = true
 		return nil
 	})
-	return inst, pending, err
+	return inst, pending, didWork, err
 }
 
 // routingKeys returns the stored body's routing keys: nil for all assets.
@@ -397,26 +412,28 @@ func routingKeys(body []byte) (keys []string, ok bool) {
 	return usable, true
 }
 
-func (d *Dispatcher) allocate(ctx context.Context, tx leader.DB, inst *claimed, generation, epoch int64) error {
+func (d *Dispatcher) allocate(ctx context.Context, tx leader.DB, inst *claimed, generation, epoch int64) (bool, bool, error) {
 	keys, ok := routingKeys(inst.body)
 	if !ok {
 		slog.WarnContext(ctx, "Instruction body is unreadable; allocating no commands")
-		return nil
+		return false, false, nil
 	}
 	var shares map[string]int64
+	var activeExcluded bool
 	if d.mode == ModeRanking {
 		result, _, err := d.ranking.Allocate(ctx, tx, ranking.Input{
 			InstructionID: inst.id, TargetMilli: inst.targetMilli, RoutingKeys: keys,
 			Generation: generation, Epoch: epoch,
 		})
 		if err != nil {
-			return err
+			return false, false, err
 		}
 		shares = result.Allocations
+		activeExcluded = result.HasActiveExclusion
 	} else {
 		var err error
 		if shares, err = d.proportional(ctx, tx, inst, keys); err != nil {
-			return err
+			return false, false, err
 		}
 	}
 	batch := &pgx.Batch{}
@@ -431,16 +448,16 @@ func (d *Dispatcher) allocate(ctx context.Context, tx leader.DB, inst *claimed, 
 		}
 	}
 	if batch.Len() == 0 {
-		return nil
+		return false, activeExcluded, nil
 	}
 	results := tx.SendBatch(ctx, batch)
 	for range batch.Len() {
 		if _, err := results.Exec(); err != nil {
 			_ = results.Close()
-			return err
+			return false, activeExcluded, err
 		}
 	}
-	return results.Close()
+	return true, activeExcluded, results.Close()
 }
 
 // proportional splits the target across the selected solar assets by fresh power.

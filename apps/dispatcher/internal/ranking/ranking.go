@@ -29,6 +29,9 @@ const MaxFutureSeconds = 300
 // ModeRanking is the ALLOCATION_MODE value that enables ranking.
 const ModeRanking = "ranking"
 
+// ReasonActiveCurtailment marks an asset currently curtailed by another active instruction.
+const ReasonActiveCurtailment = "active_curtailment"
+
 type Config struct {
 	// Mode is ALLOCATION_MODE. Refresh does nothing unless it is ModeRanking.
 	Mode string
@@ -73,8 +76,9 @@ type Input struct {
 // Result maps every selected normal asset to its share in milli-kilowatts
 // (zero shares included) and the status that share implies.
 type Result struct {
-	Allocations map[string]int64
-	Status      string
+	Allocations        map[string]int64
+	Status             string
+	HasActiveExclusion bool
 }
 
 type Exclusion struct {
@@ -216,10 +220,14 @@ func (a *Allocator) refresh(ctx context.Context, tx pgx.Tx, generation, epoch in
 	})
 }
 
-// Allocate refreshes the ranking in tx, records abnormal selected assets in
+// Allocate refreshes the ranking in tx, records excluded selected assets in
 // jammy.allocation_exclusions and splits TargetMilli greedily in rank order.
 func (a *Allocator) Allocate(ctx context.Context, tx pgx.Tx, in Input) (Result, []Exclusion, error) {
 	rows, err := a.refresh(ctx, tx, in.Generation, in.Epoch)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	active, err := activeCurtailedAssets(ctx, tx, in.InstructionID)
 	if err != nil {
 		return Result{}, nil, err
 	}
@@ -232,15 +240,24 @@ func (a *Allocator) Allocate(ctx context.Context, tx pgx.Tx, in Input) (Result, 
 	}
 	var ranked []Row
 	var exclusions []Exclusion
+	hasActiveExclusion := false
 	for _, row := range rows {
 		if selected != nil && !selected[row.AssetID] {
 			continue
 		}
-		if len(row.Abnormal) > 0 {
-			exclusions = append(exclusions, Exclusion{AssetID: row.AssetID, Reasons: row.Abnormal})
+		reasons := slices.Clone(row.Abnormal)
+		if active[row.AssetID] {
+			reasons = append(reasons, ReasonActiveCurtailment)
+			hasActiveExclusion = true
+		}
+		if len(reasons) > 0 {
+			exclusions = append(exclusions, Exclusion{AssetID: row.AssetID, Reasons: reasons})
 		} else {
 			ranked = append(ranked, row)
 		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM jammy.allocation_exclusions WHERE instruction_id = $1", in.InstructionID); err != nil {
+		return Result{}, nil, err
 	}
 	if len(exclusions) > 0 {
 		batch := &pgx.Batch{}
@@ -248,14 +265,39 @@ func (a *Allocator) Allocate(ctx context.Context, tx pgx.Tx, in Input) (Result, 
 			batch.Queue(`
             INSERT INTO jammy.allocation_exclusions (instruction_id, asset_id, reasons)
             VALUES ($1, $2, $3)
-            ON CONFLICT (instruction_id, asset_id) DO NOTHING
+            ON CONFLICT (instruction_id, asset_id) DO UPDATE SET reasons = EXCLUDED.reasons
             `, in.InstructionID, e.AssetID, e.Reasons)
 		}
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return Result{}, nil, err
 		}
 	}
-	return allocateRanked(in.TargetMilli, ranked), exclusions, nil
+	res := allocateRanked(in.TargetMilli, ranked)
+	res.HasActiveExclusion = hasActiveExclusion
+	return res, exclusions, nil
+}
+
+func activeCurtailedAssets(ctx context.Context, tx pgx.Tx, instructionID string) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT c.asset_id
+		FROM jammy.commands AS c
+		JOIN jammy.instructions AS i USING (instruction_id)
+		WHERE c.instruction_id <> $1
+		  AND c.status IN ('pending', 'acked')
+		  AND i.status IN ('dispatching', 'dispatched', 'partially_dispatched')
+		  AND i.valid_until > now()`, instructionID)
+	if err != nil {
+		return nil, err
+	}
+	assets, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(assets))
+	for _, id := range assets {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // allocateRanked ports allocate.py allocate_ranked: take each asset's power in

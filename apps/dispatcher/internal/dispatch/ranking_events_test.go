@@ -153,7 +153,7 @@ func TestRankedDispatchUsesRankAndRecordsInScopeExclusions(t *testing.T) {
 	}
 }
 
-func TestRankedDispatchWaitsForPreviousWindowAndRotatesAckedPlants(t *testing.T) {
+func TestRankedDispatchExcludesActivePlantsAndDispatchesRemaining(t *testing.T) {
 	for _, target := range []string{"25", "100"} {
 		t.Run(target, func(t *testing.T) {
 			ctx := context.Background()
@@ -169,24 +169,10 @@ func TestRankedDispatchWaitsForPreviousWindowAndRotatesAckedPlants(t *testing.T)
 			})
 			d := newDispatcher(t, rankingOptions(acquire(t, pool, "a"), server.URL))
 			if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
-				t.Fatalf("dispatch %v %v", claimed, err)
+				t.Fatalf("dispatch first %v %v", claimed, err)
 			}
-			if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
-				t.Fatalf("claimed during the previous window: %v %v", claimed, err)
-			}
-			if commands, status := statuses(t, pool, second); len(commands) != 0 || status != "accepted" {
-				t.Fatalf("second %v %s", commands, status)
-			}
-			exec(t, pool, "UPDATE jammy.instructions SET valid_until = now() WHERE instruction_id = $1", waiting)
-			if err := d.Expire(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if commands, status := statuses(t, pool, waiting); len(commands) != 0 || status != "expired" {
-				t.Fatalf("waiting %v %s", commands, status)
-			}
-			exec(t, pool, "UPDATE jammy.instructions SET valid_until = now() WHERE instruction_id = $1", first)
 			if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
-				t.Fatalf("dispatch %v %v", claimed, err)
+				t.Fatalf("dispatch second during first window %v %v", claimed, err)
 			}
 			var got []string
 			for _, body := range rec.all() {
@@ -197,6 +183,21 @@ func TestRankedDispatchWaitsForPreviousWindowAndRotatesAckedPlants(t *testing.T)
 			if !slices.Equal(got, []string{"solar-3=25.000"}) {
 				t.Fatalf("second sent %v", got)
 			}
+			// All three plants are now active; waiting stays accepted with active_curtailment exclusions.
+			if claimed, err := d.DispatchOne(ctx, ctx, ctx); claimed || err != nil {
+				t.Fatalf("claimed when all plants busy: %v %v", claimed, err)
+			}
+			if commands, status := statuses(t, pool, waiting); len(commands) != 0 || status != "accepted" {
+				t.Fatalf("waiting %v %s", commands, status)
+			}
+			exec(t, pool, "UPDATE jammy.instructions SET valid_until = now() WHERE instruction_id = $1", waiting)
+			if err := d.Expire(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if commands, status := statuses(t, pool, waiting); len(commands) != 0 || status != "expired" {
+				t.Fatalf("waiting %v %s", commands, status)
+			}
+			_ = first
 		})
 	}
 }

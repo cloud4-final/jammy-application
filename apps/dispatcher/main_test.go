@@ -94,7 +94,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.commandTimeout != 10*time.Second || cfg.poll != time.Second || cfg.graceSeconds != 120 ||
-		cfg.maxAge != 120*time.Second || cfg.tolerance != "0.05" || cfg.lease.Mode != "disabled" || cfg.sqsURL != "" ||
+		cfg.maxAge != 900*time.Second || cfg.tolerance != "0.05" || cfg.lease.Mode != "disabled" || cfg.sqsURL != "" ||
 		cfg.allocationMode != "proportional" || cfg.abnormalLookback != 15*time.Minute || cfg.controlEvents != nil ||
 		cfg.liveness != 0 {
 		t.Fatalf("defaults %+v", cfg)
