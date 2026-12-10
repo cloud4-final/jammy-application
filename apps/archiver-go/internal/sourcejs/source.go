@@ -102,8 +102,9 @@ type Archiver struct {
 	EnqueueRecovered func(ctx context.Context, key, sha256 string) error
 	// received and progress hold the newest receive time archived per ingest
 	// owner and per stream. settled is progress as of the last stale owner check.
+	// since is the newest receive time of this process's first batch.
 	received, progress, settled map[string]time.Time
-	nextStale                   time.Time
+	since, nextStale            time.Time
 }
 
 const (
@@ -284,7 +285,8 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 // seals the hours of stale owners. The check uses the progress of the previous
 // one, which leaves redeliveries of a stale owner an interval to arrive.
 func (a *Archiver) sealStale(ctx context.Context, deliveries []delivery) {
-	if a.received == nil {
+	first := a.received == nil
+	if first {
 		a.received, a.progress = make(map[string]time.Time), make(map[string]time.Time)
 	}
 	for _, d := range deliveries {
@@ -294,13 +296,16 @@ func (a *Archiver) sealStale(ctx context.Context, deliveries []delivery) {
 		if d.received.After(a.progress[d.stream]) {
 			a.progress[d.stream] = d.received
 		}
+		if first && d.received.After(a.since) {
+			a.since = d.received
+		}
 	}
 	now := time.Now()
 	if now.Before(a.nextStale) {
 		return
 	}
 	// The batch is already persisted, so a failure only delays the seal.
-	if err := a.index.SealStale(ctx, a.settled, a.received, a.Lateness, staleGrace); err != nil {
+	if err := a.index.SealStale(ctx, a.settled, a.received, a.since, a.Lateness, staleGrace); err != nil {
 		slog.WarnContext(ctx, "Stale owner seal failed", "error", err)
 	}
 	a.settled, a.nextStale = maps.Clone(a.progress), now.Add(staleInterval)

@@ -295,36 +295,44 @@ func (i *Index) Warm(ctx context.Context, prefix, owner string) error {
 		return nil
 	}
 	if h.cold {
-		for _, p := range []string{prefix, LatePrefix(i.KeyPrefix, prefix)} {
-			keys, err := i.Store.List(ctx, p)
-			if err != nil {
-				return err
-			}
-			listed := make(map[string]bool, len(keys))
-			for _, key := range keys {
-				listed[key] = true
-			}
-			for _, key := range keys {
-				folder, name, _ := split(key)
-				refKey := strings.TrimSuffix(key, ".manifest.json") + ".parquet"
-				if o, ok := manifestOwner(name); folder != p || !ok || o != owner || !listed[refKey] {
-					continue
-				}
-				var manifest pq.Manifest
-				if err := pq.ReadJSON(ctx, i.Store, key, &manifest); err != nil {
-					return err
-				}
-				if i.include != nil && !i.include(manifest) {
-					continue
-				}
-				if err := i.Record(pq.Ref{Key: refKey, Rows: manifest.Rows, SHA256: manifest.SHA256}, manifest, owner); err != nil {
-					return err
-				}
-			}
+		if err := i.load(ctx, prefix, owner); err != nil {
+			return err
 		}
 		h.cold = false
 	}
 	h.used = time.Now()
+	return nil
+}
+
+// load records the owner's stored files of an hour and of its raw-late/ folder.
+func (i *Index) load(ctx context.Context, prefix, owner string) error {
+	for _, p := range []string{prefix, LatePrefix(i.KeyPrefix, prefix)} {
+		keys, err := i.Store.List(ctx, p)
+		if err != nil {
+			return err
+		}
+		listed := make(map[string]bool, len(keys))
+		for _, key := range keys {
+			listed[key] = true
+		}
+		for _, key := range keys {
+			folder, name, _ := split(key)
+			refKey := strings.TrimSuffix(key, ".manifest.json") + ".parquet"
+			if o, ok := manifestOwner(name); folder != p || !ok || o != owner || !listed[refKey] {
+				continue
+			}
+			var manifest pq.Manifest
+			if err := pq.ReadJSON(ctx, i.Store, key, &manifest); err != nil {
+				return err
+			}
+			if i.include != nil && !i.include(manifest) {
+				continue
+			}
+			if err := i.Record(pq.Ref{Key: refKey, Rows: manifest.Rows, SHA256: manifest.SHA256}, manifest, owner); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -425,11 +433,13 @@ func (i *Index) sealHour(ctx context.Context, key hourKey, h *hour, watermark ti
 // SealStale seals the open hours of owners that can no longer add data, such
 // as a replaced ingest pod. progress holds, for each stream this process
 // consumes, a receive time up to which the stream is archived. received holds
-// the newest receive time archived per owner. An owner is stale when its
+// the newest receive time archived per owner; since stands in for an owner
+// not seen by this process, such as after a restart. An owner is stale when its
 // newest event and receive times are more than lateness+grace behind progress
 // on every stream it wrote. An owner of any other stream is left alone: its
 // own archiver sees whether it is alive.
-func (i *Index) SealStale(ctx context.Context, progress, received map[string]time.Time, lateness, grace time.Duration) error {
+func (i *Index) SealStale(ctx context.Context, progress, received map[string]time.Time,
+	since time.Time, lateness, grace time.Duration) error {
 	for key, h := range i.Hours {
 		if h.sealed || len(h.files) == 0 {
 			continue
@@ -448,9 +458,21 @@ func (i *Index) SealStale(ctx context.Context, progress, received map[string]tim
 		if reached.IsZero() {
 			continue
 		}
+		last, seen := received[key.owner]
+		if !seen {
+			last = since
+		}
 		silent := reached.Add(-lateness - grace)
-		if !i.watermark[key.owner].Before(silent) || !received[key.owner].Before(silent) ||
-			!Eligible(h.time, reached.Add(-grace), lateness, false) {
+		stale := func() bool { return i.watermark[key.owner].Before(silent) && last.Before(silent) }
+		if !stale() || !Eligible(h.time, reached.Add(-grace), lateness, false) {
+			continue
+		}
+		// Another process on the same consumer, such as the pod a rollout
+		// replaces, may have written files after this index was loaded.
+		if err := i.load(ctx, key.prefix, key.owner); err != nil {
+			return err
+		}
+		if !stale() {
 			continue
 		}
 		// The seal records the owner's own watermark, as Flush does, so a

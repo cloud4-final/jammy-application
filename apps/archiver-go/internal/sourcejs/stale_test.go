@@ -73,7 +73,14 @@ func TestStaleOwnerHourWithRecoveredOrphanIsSealed(t *testing.T) {
 	if _, ok := store.data[staleSeal]; ok {
 		t.Fatal("sealed before redeliveries had an interval to arrive")
 	}
-	checkStale(t, restarted, "a2", 4, staleHour.Add(76*time.Minute))
+	// After a restart the owner gets lateness+grace from the first batch.
+	checkStale(t, restarted, "a2", 4, staleHour.Add(85*time.Minute))
+	checkStale(t, restarted, "a2", 40, staleHour.Add(85*time.Minute))
+	if _, ok := store.data[staleSeal]; ok {
+		t.Fatal("sealed within the grace of the first batch after the restart")
+	}
+	checkStale(t, restarted, "a2", 41, staleHour.Add(87*time.Minute))
+	checkStale(t, restarted, "a2", 42, staleHour.Add(87*time.Minute))
 
 	doc := readSeal(t, store, staleSeal)
 	want := []string{prefix + "a1-1-1.parquet", prefix + "a1-2-2.parquet"}
@@ -184,7 +191,8 @@ func TestOwnerReplacedAtRolloutHasBothHoursSealed(t *testing.T) {
 
 	rolled := newStaleArchiver(t, store, nil)
 	checkStale(t, rolled, "a2", 5, staleHour.Add(75*time.Minute))
-	checkStale(t, rolled, "a2", 6, staleHour.Add(76*time.Minute))
+	checkStale(t, rolled, "a2", 6, staleHour.Add(87*time.Minute))
+	checkStale(t, rolled, "a2", 60, staleHour.Add(88*time.Minute))
 	if doc := readSeal(t, store, staleSeal); len(doc.Files) != 2 || doc.Rows != 2 {
 		t.Fatalf("hour H seal = %+v, want 2 files and 2 rows", doc)
 	}
@@ -195,5 +203,21 @@ func TestOwnerReplacedAtRolloutHasBothHoursSealed(t *testing.T) {
 	checkStale(t, rolled, "a2", 8, staleHour.Add(136*time.Minute))
 	if doc := readSeal(t, store, next); len(doc.Files) != 2 || doc.Rows != 2 {
 		t.Fatalf("hour H+1 seal = %+v, want 2 files and 2 rows", doc)
+	}
+}
+
+// The process a rollout replaces writes a file after the new one has loaded
+// its index; the new one never receives that owner's batches.
+func TestStaleSealIncludesFilesWrittenByAnotherProcess(t *testing.T) {
+	store := newMemoryObjects()
+	old := newStaleArchiver(t, store, nil)
+	archive(t, old, "a1", 1, staleHour)
+	current := newStaleArchiver(t, store, nil)
+	archive(t, current, "a2", 2, staleHour.Add(time.Minute))
+	archive(t, old, "a1", 3, staleHour.Add(2*time.Minute))
+	checkStale(t, current, "a2", 4, staleHour.Add(75*time.Minute))
+	checkStale(t, current, "a2", 5, staleHour.Add(76*time.Minute))
+	if doc := readSeal(t, store, staleSeal); len(doc.Files) != 2 || doc.Rows != 2 {
+		t.Fatalf("seal = %+v, want both files of a1", doc)
 	}
 }
