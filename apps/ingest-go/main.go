@@ -19,6 +19,7 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/dbx"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
@@ -51,6 +52,7 @@ func (cfg settings) summary() []any {
 		"max_body_bytes", cfg.intake.MaxBody, "max_decoded_bytes", cfg.intake.MaxDecoded,
 		"max_inflight", cfg.intake.Inflight, "inflight_bytes", cfg.intake.InflightBytes,
 		"gate_max_past", cfg.intake.Gate.MaxPast.String(), "gate_max_future", cfg.intake.Gate.MaxFuture.String(),
+		"replay_enabled", cfg.intake.Replay != nil,
 	}
 	if cfg.PipelineMode == "jetstream" {
 		retention, discard := "limits", "new"
@@ -143,6 +145,19 @@ func load() (settings, error) {
 		return settings{}, errors.New("invalid INGEST_MAX_INFLIGHT")
 	}
 	cfg.intake.Inflight = int(inflight)
+	// INGEST_REPLAY_KEYS_FILE enables the authenticated replay contract. It holds
+	// {"replay": "<secret>"}; without it every replay request is rejected.
+	replayKeys, err := config.Lookup("INGEST_REPLAY_KEYS_FILE", "")
+	if err != nil {
+		return settings{}, err
+	}
+	if replayKeys != "" {
+		auth, err := hmacauth.Load(replayKeys, 300)
+		if err != nil {
+			return settings{}, errors.New("invalid INGEST_REPLAY_KEYS_FILE")
+		}
+		cfg.intake.Replay = auth.WithHeaders(hmacauth.ReplayHeaders)
+	}
 	if cfg.replicas, err = replicas("JS_REPLICAS", "1"); err != nil {
 		return settings{}, err
 	}

@@ -248,3 +248,26 @@ func TestStartupSummaryHasNoSecrets(t *testing.T) {
 		t.Fatalf("summary leaks the NATS URL: %s", text)
 	}
 }
+
+func TestReplayKeysEnv(t *testing.T) {
+	t.Setenv("SITE_ID", "test")
+	t.Setenv("PIPELINE_MODE", "jetstream")
+	t.Setenv("NATS_URL", "nats://localhost")
+	t.Setenv("INGEST_STREAM", "raw-a1")
+	cfg, err := load()
+	if err != nil || cfg.intake.Replay != nil {
+		t.Fatalf("replay enabled without INGEST_REPLAY_KEYS_FILE: %v", err)
+	}
+	keys := filepath.Join(t.TempDir(), "keys.json")
+	if err := os.WriteFile(keys, []byte(`{"replay":"secret"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INGEST_REPLAY_KEYS_FILE", keys)
+	if cfg, err = load(); err != nil || cfg.intake.Replay == nil {
+		t.Fatalf("replay not enabled: %v", err)
+	}
+	t.Setenv("INGEST_REPLAY_KEYS_FILE", filepath.Join(t.TempDir(), "missing.json"))
+	if _, err := load(); err == nil || err.Error() != "invalid INGEST_REPLAY_KEYS_FILE" {
+		t.Fatalf("missing key file: %v", err)
+	}
+}

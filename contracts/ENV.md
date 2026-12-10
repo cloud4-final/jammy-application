@@ -141,9 +141,29 @@ instruction-api does not connect to NATS.
 | `QUARANTINE_MAX_AGE` | `168h` | No | Quarantine stream retention age. |
 | `QUARANTINE_MAX_BYTES` | `1GiB` | No | Quarantine stream storage limit. |
 | `QUARANTINE_REPLICAS` | `JS_REPLICAS` | No | Quarantine stream replica count, 1 to 5. Read by ingest-go. |
+| `INGEST_REPLAY_KEYS_FILE` | Empty | No | Ingest-go. JSON file `{"replay": "<secret>"}` that enables the replay contract. A request with any `X-Jammy-Replay-*` header must carry `X-Jammy-Replay-Key-Id: replay`, `X-Jammy-Replay-Timestamp` (Unix seconds, within 300 s), `X-Jammy-Replay-Signature` = hex HMAC-SHA256 over `ts\nmethod\npath\nsha256(body)\nreceived_at_ms`, and `X-Jammy-Replay-Received-At-Ms`. Then the gate and `Jammy-Received-At-Ms` use that original time; the request duration metric still counts from the real start. A bad or missing signature gets `401`, an invalid received time `400`. Empty: every replay request gets `401`. Requests without replay headers are unchanged. |
 | `PUBLISH_RETRY_TOTAL` | `3s` | No | Ingest-go, `jetstream` mode. Total time to retry one raw-stream publish while the stream has no responder or a 1-second attempt times out (JetStream leader change). Whole number with `s`, `m` or `h`. When it runs out, ingest answers 503 with `Retry-After: 2`. |
 
 JetStream uses file storage, no stream compression, and a 2-minute duplicate window. Quarantine uses Limits retention and discard-new. Ingest-go reports policy drift on existing streams and leaves configuration changes to the stream owner. Direct-db ingest claims `processed_batches('ingest', batch_id)` in the same transaction as its raw and quarantine writes. A conflict skips both writes. The same event ID in different batches is outside batch deduplication. Each owner deletes only its own claim rows older than one day every 10 minutes.
+
+## replayer
+
+`apps/replayer-go` runs as a Site B Job after Site A returns. It reads `REPLAY_STREAM` through a durable consumer and POSTs each batch, with its original `batch_id`, body and receive time, to the first `REPLAY_TARGETS` URL that answers `202`. Before every POST it reads the DynamoDB lease with ConsistentRead and stops unless `holder` is `REPLAY_LEASE_HOLDER`, the epoch equals the one seen at start, and `expires_at` is in the future; it never writes the lease. It stores a receipt in `REPLAY_RECEIPTS_BUCKET`, keyed by stream sequence, before its ACK, and reuses a stored receipt after a restart without a second POST. A duplicate answer records the accepted and rejected counts as `null` (unknown). It never deletes from the stream and refuses a stream whose retention is not `limits`. It exits 0 when nothing is pending. Metrics: `jammy_replayer_batches{result=accepted|duplicate|reused}` and `jammy_replayer_pending`.
+
+`replayer reconcile -parquet-dir DIR [-consumer processor]` reads `NATS_URL`, `REPLAY_STREAM`, `REPLAY_RECEIPTS_BUCKET` and the Site A `DATABASE_URL`. It prints `seq, batch_id, events, verdict, reason` per message: `MISSING` (no `processed_batches` claim, or an event ID absent from the Parquet files), `UNVERIFIED` (no receipt, a duplicate receipt, fewer accepted than events, or a claim older than the replay POST, which may be an earlier partial accept) or `OK`. It exits 0 only when every batch is `OK`, 2 otherwise. Delete from raw-b only after it exits 0.
+
+| Variable | Default | Required | Use |
+| --- | --- | --- | --- |
+| `REPLAY_STREAM` | `raw-b` | No | Buffer stream to replay. |
+| `REPLAY_CONSUMER` | `replayer` | No | Durable consumer name. |
+| `REPLAY_RECEIPTS_BUCKET` | `replay-receipts` | No | JetStream key-value bucket for receipts, created with the stream's replica count. |
+| `REPLAY_TARGETS` | — | Yes | Comma-separated Site A ingest base URLs, tried in order. |
+| `REPLAY_KEYS_FILE` | — | Yes | The same JSON key file as `INGEST_REPLAY_KEYS_FILE`. |
+| `REPLAY_RATE_PER_SECOND` | `5` | No | Maximum POST attempts per second, failover attempts included. |
+| `REPLAY_LEASE_HOLDER` | — | Yes | Lease holder that must own the lease, Site A's `LEASE_HOLDER`. |
+| `LEASE_TABLE` | — | Yes | DynamoDB lease table. |
+| `LEASE_KEY_NAME`, `LEASE_KEY_VALUE` | `lease_id`, `db-primary` | No | Lease item key. |
+| `DYNAMODB_ENDPOINT` | Empty | No | DynamoDB endpoint override. |
 
 ## processor
 

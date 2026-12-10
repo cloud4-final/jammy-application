@@ -27,6 +27,18 @@ type Headers struct {
 // DefaultHeaders are the Jammy signing headers.
 var DefaultHeaders = Headers{KeyID: "X-Jammy-Key-Id", Timestamp: "X-Jammy-Timestamp", Signature: "X-Jammy-Signature"}
 
+// Replay contract: a replayed batch is signed with SignReplay under the key ID
+// ReplayKeyID, in ReplayHeaders, and carries its original receive time in
+// ReplayReceivedAtHeader.
+var ReplayHeaders = Headers{
+	KeyID: "X-Jammy-Replay-Key-Id", Timestamp: "X-Jammy-Replay-Timestamp", Signature: "X-Jammy-Replay-Signature",
+}
+
+const (
+	ReplayReceivedAtHeader = "X-Jammy-Replay-Received-At-Ms"
+	ReplayKeyID            = "replay"
+)
+
 // Auth holds the signing keys, the allowed clock skew in seconds and the header names.
 type Auth struct {
 	keys    map[string][]byte
@@ -80,9 +92,20 @@ func Load(path string, maxSkew int64) (*Auth, error) {
 
 // Sign returns the lowercase hex HMAC-SHA256 over "ts\nmethod\npath\nsha256(body)".
 func Sign(secret []byte, ts int64, method, path string, body []byte) string {
+	return sign(secret, ts, method, path, body, "")
+}
+
+// SignReplay returns the lowercase hex HMAC-SHA256 over
+// "ts\nmethod\npath\nsha256(body)\nreceived_at_ms". It binds the original
+// receive time of a replayed batch to the signature.
+func SignReplay(secret []byte, ts int64, method, path string, body []byte, receivedAtMs int64) string {
+	return sign(secret, ts, method, path, body, "\n"+strconv.FormatInt(receivedAtMs, 10))
+}
+
+func sign(secret []byte, ts int64, method, path string, body []byte, suffix string) string {
 	digest := sha256.Sum256(body)
 	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(strconv.FormatInt(ts, 10) + "\n" + method + "\n" + path + "\n" + hex.EncodeToString(digest[:])))
+	mac.Write([]byte(strconv.FormatInt(ts, 10) + "\n" + method + "\n" + path + "\n" + hex.EncodeToString(digest[:]) + suffix))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -125,5 +148,11 @@ func (a *Auth) validate(keyID, timestamp, signature string, maxPast int64) (Sign
 // Verify compares the signature against the method, raw path and body in constant time.
 func (s Signed) Verify(method, rawPath string, body []byte) bool {
 	expected := Sign(s.secret, s.timestamp, method, rawPath, body)
+	return hmac.Equal([]byte(s.signature), []byte(expected))
+}
+
+// VerifyReplay is Verify for a SignReplay signature.
+func (s Signed) VerifyReplay(method, rawPath string, body []byte, receivedAtMs int64) bool {
+	expected := SignReplay(s.secret, s.timestamp, method, rawPath, body, receivedAtMs)
 	return hmac.Equal([]byte(s.signature), []byte(expected))
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/cloud4-final/jammy-application/libs/go/codec"
 	"github.com/cloud4-final/jammy-application/libs/go/gate"
+	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 )
 
@@ -43,7 +45,13 @@ type Config struct {
 	Inflight            int
 	InflightBytes       int64
 	Gate                gate.Config
+	// Replay authenticates replayed batches. Nil rejects every request with replay headers.
+	Replay *hmacauth.Auth
 }
+
+// replayPrefix marks a replay request: any header with it must pass the
+// hmacauth replay contract.
+const replayPrefix = "X-Jammy-Replay-"
 
 // ValidateInflightBudget ensures a request at both size limits can be admitted.
 func (cfg Config) ValidateInflightBudget() error {
@@ -300,7 +308,47 @@ func (i *Intake) reserve(weight int64) bool {
 	return false
 }
 
+func isReplay(h http.Header) bool {
+	for name := range h {
+		if strings.HasPrefix(http.CanonicalHeaderKey(name), replayPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// replayHeaders checks a replay request before its body is read. It returns the
+// signed headers and the original receive time, or a nonzero status it wrote.
+func (i *Intake) replayHeaders(w http.ResponseWriter, r *http.Request) (hmacauth.Signed, int64, int) {
+	value := r.Header.Get(hmacauth.ReplayReceivedAtHeader)
+	receivedMs, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || receivedMs <= 0 || strings.TrimLeft(value, "0123456789") != "" {
+		return hmacauth.Signed{}, 0, problem(w, http.StatusBadRequest, "bad_request", "Bad Request", "Invalid "+hmacauth.ReplayReceivedAtHeader, "")
+	}
+	if i.config.Replay == nil {
+		return hmacauth.Signed{}, 0, problem(w, http.StatusUnauthorized, "unauthorized", "Unauthorized", "Replay is not enabled", "")
+	}
+	signed, code := i.config.Replay.ValidateHeaders(r.Header)
+	if code == "" && signed.KeyID != hmacauth.ReplayKeyID {
+		code = "unknown_key"
+	}
+	if code != "" {
+		return hmacauth.Signed{}, 0, problem(w, http.StatusUnauthorized, code, "Unauthorized", "Replay authentication failed", "")
+	}
+	return signed, receivedMs, 0
+}
+
 func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Request, received time.Time) int {
+	replay := isReplay(r.Header)
+	var signed hmacauth.Signed
+	var receivedMs int64
+	if replay {
+		var status int
+		if signed, receivedMs, status = i.replayHeaders(w, r); status != 0 {
+			slog.DebugContext(ctx, "Replay rejected", "status", status)
+			return status
+		}
+	}
 	wire, err := io.ReadAll(http.MaxBytesReader(w, r.Body, i.config.MaxBody))
 	if err != nil {
 		var limit *http.MaxBytesError
@@ -310,6 +358,15 @@ func (i *Intake) accept(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		}
 		slog.DebugContext(ctx, "Batch rejected", "status", http.StatusBadRequest, "reason", "body_interrupted", "error", err)
 		return problem(w, http.StatusBadRequest, "bad_request", "Bad Request", "Request body was interrupted", "")
+	}
+	if replay {
+		rawPath, _, _ := strings.Cut(r.RequestURI, "?")
+		if !signed.VerifyReplay(r.Method, rawPath, wire, receivedMs) {
+			slog.DebugContext(ctx, "Replay rejected", "status", http.StatusUnauthorized, "reason", "bad_signature")
+			return problem(w, http.StatusUnauthorized, "bad_signature", "Unauthorized", "Replay authentication failed", "")
+		}
+		// The gate and storage use the original receive time; the duration metric does not.
+		received = time.UnixMilli(receivedMs).UTC()
 	}
 	i.bytes.Add(ctx, int64(len(wire)), metric.WithAttributes(attribute.String("kind", "wire")))
 	media, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
