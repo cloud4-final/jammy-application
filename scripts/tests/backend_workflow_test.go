@@ -29,6 +29,7 @@ var services = []service{
 	{"ingest-go", "apps/ingest-go/Dockerfile"},
 	{"processor-go", "apps/processor-go/Dockerfile"},
 	{"archiver-go", "apps/archiver-go/Dockerfile"},
+	{"replayer-go", "apps/replayer-go/Dockerfile"},
 	{"evt-relay", "apps/evt-relay/Dockerfile"},
 	{"migrate", "apps/migrate/Dockerfile"},
 	{"plantsim", "tools/plantsim/Dockerfile"},

@@ -139,3 +139,31 @@ func TestValidateQueued(t *testing.T) {
 		t.Fatal("headers not returned")
 	}
 }
+
+func TestVerifyReplayBindsReceivedAt(t *testing.T) {
+	now := time.Unix(1_795_392_000, 0)
+	auth := New(map[string][]byte{"replay": []byte("secret")}, 300)
+	auth.now = func() time.Time { return now }
+	body := []byte("batch")
+	sig := SignReplay([]byte("secret"), now.Unix(), "POST", "/v1/batches", body, 1_795_391_000_000)
+	if sig == Sign([]byte("secret"), now.Unix(), "POST", "/v1/batches", body) {
+		t.Fatal("replay signature equals the plain signature")
+	}
+	h := http.Header{}
+	h.Set("X-Jammy-Key-Id", "replay")
+	h.Set("X-Jammy-Timestamp", strconv.FormatInt(now.Unix(), 10))
+	h.Set("X-Jammy-Signature", sig)
+	signed, code := auth.ValidateHeaders(h)
+	if code != "" {
+		t.Fatalf("validate: %s", code)
+	}
+	if !signed.VerifyReplay("POST", "/v1/batches", body, 1_795_391_000_000) {
+		t.Fatal("valid replay signature rejected")
+	}
+	if signed.VerifyReplay("POST", "/v1/batches", body, 1_795_391_000_001) {
+		t.Fatal("changed received_at_ms accepted")
+	}
+	if signed.Verify("POST", "/v1/batches", body) {
+		t.Fatal("replay signature accepted as a plain signature")
+	}
+}

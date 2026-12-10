@@ -57,6 +57,7 @@ jobs:
               ingest-go:apps/ingest-go/Dockerfile \
               processor-go:apps/processor-go/Dockerfile \
               archiver-go:apps/archiver-go/Dockerfile \
+              replayer-go:apps/replayer-go/Dockerfile \
               evt-relay:apps/evt-relay/Dockerfile \
               migrate:apps/migrate/Dockerfile \
               plantsim:tools/plantsim/Dockerfile; do
@@ -108,6 +109,7 @@ jobs:
             ingest-go: 'apps/ingest-go/**'
             processor-go: 'apps/processor-go/**'
             archiver-go: 'apps/archiver-go/**'
+            replayer-go: 'apps/replayer-go/**'
             evt-relay: 'apps/evt-relay/**'
             migrate: 'apps/migrate/**'
             plantsim: 'tools/plantsim/**'
@@ -436,7 +438,7 @@ jobs:
                 --retry-connrefused --retry-delay 1 "http://$address/healthz"
               exit 0
               ;;
-            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|processor-go|archiver-go|evt-relay)
+            instruction-api|operator-dashboard|dispatcher|portal-publisher|ingest-go|processor-go|archiver-go|replayer-go|evt-relay)
               ;;
             *) echo "Smoke test missing for $SERVICE" >&2; exit 1 ;;
           esac
