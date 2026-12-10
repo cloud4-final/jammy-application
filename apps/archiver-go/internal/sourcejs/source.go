@@ -208,6 +208,10 @@ func (a *Archiver) persist(ctx context.Context, deliveries []delivery) error {
 			return err
 		}
 		a.index = index
+		if err := a.recoverOrphans(ctx); err != nil {
+			a.index = nil
+			return err
+		}
 	}
 	a.index.OnConflict = a.SealConflict
 	a.index.OnSeal = nil

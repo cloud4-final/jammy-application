@@ -116,7 +116,7 @@ func load() (settings, error) {
 		return settings{}, err
 	}
 	cfg.graceSeconds = int64(grace / time.Second)
-	maxAge, err := config.Lookup("ALLOCATION_STATE_MAX_AGE", "120s")
+	maxAge, err := config.Lookup("ALLOCATION_STATE_MAX_AGE", "900s")
 	if err != nil {
 		return settings{}, err
 	}
@@ -327,6 +327,7 @@ func (cfg settings) run(ctx context.Context) error {
 		HTTP: &http.Client{}, GatewayURL: cfg.gatewayURL, Leader: ld, Lease: siteLease,
 		CommandTimeout: cfg.commandTimeout, MaxAge: cfg.maxAge, SiteID: cfg.SiteID, Meter: meter,
 		AllocationMode: cfg.allocationMode, AbnormalLookback: cfg.abnormalLookback,
+		MinRemaining:  time.Duration(cfg.graceSeconds) * time.Second,
 		ControlEvents: cfg.controlEvents != nil,
 	})
 	if err != nil {

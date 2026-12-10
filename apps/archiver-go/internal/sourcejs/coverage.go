@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,33 +27,82 @@ func (a *Archiver) covered(ctx context.Context, key group, seq uint64) (bool, er
 			if !ok || seq < first || seq > last {
 				continue
 			}
-			m, err := a.Archive.Inspect(ctx, object)
+			m, recovered, err := a.recoverOrphan(ctx, prefix, object, key.ingest)
 			if err != nil {
 				return false, err
 			}
-			if m.Stream == nil || *m.Stream != key.stream || len(m.SequenceRanges) == 0 {
-				continue
-			}
-			m.FirstSeq, m.LastSeq = &first, &last
-			if a.EnqueueRecovered != nil {
-				// Inspect fills the digest only for objects with coverage metadata.
-				if err := a.EnqueueRecovered(ctx, object, m.SHA256); err != nil {
-					return false, err
-				}
-			}
-			if _, err := pq.PutJSON(ctx, a.Archive.Objects, pq.ManifestKey(object), &m, nil); err != nil {
-				return false, err
-			}
-			ref := pq.Ref{Key: object, Rows: m.Rows, SHA256: m.SHA256}
-			if err := a.index.Record(ref, m, key.ingest); err != nil {
-				return false, err
-			}
-			if m.SchemaVersion == key.version && contains(m, seq) {
+			if recovered && m.Stream != nil && *m.Stream == key.stream && m.SchemaVersion == key.version && contains(m, seq) {
 				return true, nil
 			}
 		}
 	}
 	return false, nil
+}
+
+func (a *Archiver) recoverOrphan(ctx context.Context, prefix, object, ingest string) (pq.Manifest, bool, error) {
+	m, err := a.Archive.Inspect(ctx, object)
+	if err != nil {
+		return pq.Manifest{}, false, err
+	}
+	if m.Stream == nil || len(m.SequenceRanges) == 0 {
+		return pq.Manifest{}, false, nil
+	}
+	first, last, ok := bounds(object, prefix, ingest)
+	if !ok {
+		return pq.Manifest{}, false, nil
+	}
+	m.FirstSeq, m.LastSeq = &first, &last
+	if a.EnqueueRecovered != nil {
+		// Inspect fills the digest only for objects with coverage metadata.
+		if err := a.EnqueueRecovered(ctx, object, m.SHA256); err != nil {
+			return pq.Manifest{}, false, err
+		}
+	}
+	if _, err := pq.PutJSON(ctx, a.Archive.Objects, pq.ManifestKey(object), &m, nil); err != nil {
+		return pq.Manifest{}, false, err
+	}
+	ref := pq.Ref{Key: object, Rows: m.Rows, SHA256: m.SHA256}
+	if err := a.index.Record(ref, m, ingest); err != nil {
+		return pq.Manifest{}, false, err
+	}
+	return m, true, nil
+}
+
+func (a *Archiver) recoverOrphans(ctx context.Context) error {
+	for _, prefix := range slices.Sorted(maps.Keys(a.index.Orphans)) {
+		for _, object := range slices.Sorted(maps.Keys(a.index.Orphans[prefix])) {
+			ingest, ok := orphanIngest(object, prefix)
+			if !ok {
+				continue
+			}
+			if _, _, err := a.recoverOrphan(ctx, prefix, object, ingest); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func orphanIngest(object, prefix string) (string, bool) {
+	name, ok := strings.CutPrefix(object, prefix)
+	if !ok || !strings.HasSuffix(name, ".parquet") {
+		return "", false
+	}
+	stem := strings.TrimSuffix(name, ".parquet")
+	lastDash := strings.LastIndexByte(stem, '-')
+	if lastDash <= 0 {
+		return "", false
+	}
+	prevDash := strings.LastIndexByte(stem[:lastDash], '-')
+	if prevDash <= 0 {
+		return "", false
+	}
+	_, errA := strconv.ParseUint(stem[prevDash+1:lastDash], 10, 64)
+	_, errB := strconv.ParseUint(stem[lastDash+1:], 10, 64)
+	if errA != nil || errB != nil {
+		return "", false
+	}
+	return stem[:prevDash], true
 }
 
 func contains(m pq.Manifest, sequence uint64) bool {

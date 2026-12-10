@@ -18,6 +18,7 @@ const states = {
 const abnormal = {
   no_telemetry: "최신 계측 없음", over_capacity: "설비 용량 초과",
   drop: "출력 급락", command_failed: "최근 지시 실패",
+  active_curtailment: "선행 지시 이행 중",
 };
 const reasons = {
   excluded: "보류 · 이상 상태로 제외", not_reached: "보류 · 순번 도달 전에 목표 충족",
