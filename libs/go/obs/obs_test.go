@@ -14,6 +14,7 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	lognoop "go.opentelemetry.io/otel/log/noop"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -69,6 +70,34 @@ func TestSetupInitializesTracerWithoutOTLPEndpoint(t *testing.T) {
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	if carrier["traceparent"] == "" {
 		t.Fatal("expected traceparent header to be injected")
+	}
+}
+
+func TestSetupLogsExporterNoneKeepsLoggerProvider(t *testing.T) {
+	for _, tc := range []struct {
+		value    string
+		replaced bool
+	}{{"none", false}, {"", true}} {
+		t.Run("OTEL_LOGS_EXPORTER="+tc.value, func(t *testing.T) {
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4317")
+			t.Setenv("OTEL_LOGS_EXPORTER", tc.value)
+			prevTracer := otel.GetTracerProvider()
+			prevLogger := otel.GetLoggerProvider()
+			sentinel := lognoop.NewLoggerProvider()
+			otel.SetLoggerProvider(sentinel)
+			t.Cleanup(func() {
+				otel.SetTracerProvider(prevTracer)
+				otel.SetLoggerProvider(prevLogger)
+			})
+			_, shutdown, err := obs.Setup("dispatcher", config.Common{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = shutdown(context.Background()) })
+			if replaced := otel.GetLoggerProvider() != sentinel; replaced != tc.replaced {
+				t.Fatalf("logger provider replaced = %v, want %v", replaced, tc.replaced)
+			}
+		})
 	}
 }
 

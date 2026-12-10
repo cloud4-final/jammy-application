@@ -51,6 +51,12 @@ func Setup(service string, c config.Common) (metric.Meter, func(context.Context)
 	if err != nil {
 		return nil, nil, err
 	}
+	// OTEL_LOGS_EXPORTER=none keeps traces on OTLP and logs on stdout only.
+	logsExporter, err := config.Lookup("OTEL_LOGS_EXPORTER", "")
+	if err != nil {
+		return nil, nil, err
+	}
+	logsOff := strings.TrimSpace(logsExporter) == "none"
 	reg := prometheus.NewRegistry()
 	if err := reg.Register(collectors.NewGoCollector()); err != nil {
 		return nil, nil, err
@@ -75,12 +81,14 @@ func Setup(service string, c config.Common) (metric.Meter, func(context.Context)
 	traceOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res)}
 	var logs *sdklog.LoggerProvider
 	if endpoint != "" {
-		traceExporter, logExporter, err := exporters(ctx, endpoint)
+		traceExporter, logExporter, err := exporters(ctx, endpoint, !logsOff)
 		if err != nil {
 			return nil, nil, errors.Join(err, metrics.Shutdown(ctx))
 		}
 		traceOpts = append(traceOpts, sdktrace.WithBatcher(traceExporter))
-		logs = sdklog.NewLoggerProvider(sdklog.WithResource(res), sdklog.WithProcessor(sdklog.NewBatchProcessor(logExporter)))
+		if logExporter != nil {
+			logs = sdklog.NewLoggerProvider(sdklog.WithResource(res), sdklog.WithProcessor(sdklog.NewBatchProcessor(logExporter)))
+		}
 	}
 	traces := sdktrace.NewTracerProvider(traceOpts...)
 	otel.SetTracerProvider(traces)
@@ -102,7 +110,7 @@ func Setup(service string, c config.Common) (metric.Meter, func(context.Context)
 	return metrics.Meter(service), shutdown, nil
 }
 
-func exporters(ctx context.Context, endpoint string) (sdktrace.SpanExporter, sdklog.Exporter, error) {
+func exporters(ctx context.Context, endpoint string, withLogs bool) (sdktrace.SpanExporter, sdklog.Exporter, error) {
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, nil, errors.New("invalid OTEL_EXPORTER_OTLP_ENDPOINT")
@@ -110,6 +118,9 @@ func exporters(ctx context.Context, endpoint string) (sdktrace.SpanExporter, sdk
 	traces, err := otlptracegrpc.New(ctx, otlptracegrpc.WithEndpointURL(endpoint))
 	if err != nil {
 		return nil, nil, err
+	}
+	if !withLogs {
+		return traces, nil, nil
 	}
 	logs, err := otlploggrpc.New(ctx, otlploggrpc.WithEndpointURL(endpoint))
 	if err != nil {
