@@ -16,10 +16,16 @@ PROTO_BASE ?= main
 GO_PROTO_DIR := libs/go/pb/jammyv1
 
 .PHONY: proto contracts-check proto-lint proto-breaking proto-check migrations-check openapi-check
-.PHONY: go-test up-mvp up-split down seed e2e
+.PHONY: check go-test up-mvp up-split down seed e2e
 
 proto:
 	$(BUF) generate --output "$(PROTO_OUT)"
+
+check:
+	go vet ./...
+	golangci-lint run ./...
+	go test ./...
+	$(MAKE) contracts-check
 
 contracts-check:
 	$(MAKE) proto-lint

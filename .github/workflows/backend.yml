@@ -284,7 +284,7 @@ jobs:
 
   e2e:
     name: Go Compose E2E / ${{ matrix.arm }}
-    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.changes.outputs.backend == 'true')
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -326,7 +326,8 @@ jobs:
 
   images:
     name: Build and scan / ${{ matrix.service }}
-    if: ${{ !cancelled() && needs.changes.result == 'success' &&
+    if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      !cancelled() && needs.changes.result == 'success' &&
       needs.changes.outputs.services != '[]' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     needs: [changes, contracts, go]
@@ -615,3 +616,13 @@ jobs:
               printf '%s:%s -> %s (%s)\n' "$image" "$tag" "$source" "$want"
             done
           done < <(jq -r '.[] | [.service, .source] | @tsv' <<< "$RETAG")
+
+  ci-ok:
+    if: always()
+    needs: [changes, contracts, go, e2e, images]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require successful or skipped dependencies
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'all(.[]; . == "success" or . == "skipped")' <<< "$RESULTS"
