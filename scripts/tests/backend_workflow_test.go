@@ -328,20 +328,39 @@ func expectedServices(includeLegacy bool) []string {
 }
 
 func TestCheckJobsRunInParallel(t *testing.T) {
-	for _, name := range []string{"contracts", "go", "e2e"} {
+	for _, name := range []string{"contracts", "go"} {
 		j := job(t, name)
 		for _, line := range []string{"    needs: changes\n", "    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'\n"} {
 			contains(t, j, line)
 		}
 	}
-	for _, line := range []string{"arm: [mvp, split]", `run: make e2e ARM="$ARM"`} {
+	for _, line := range []string{
+		"    needs: changes\n",
+		"    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.changes.outputs.backend == 'true')\n",
+		"arm: [mvp, split]", `run: make e2e ARM="$ARM"`} {
 		contains(t, job(t, "e2e"), line)
 	}
 	images := job(t, "images")
 	for _, marker := range []string{"needs: [changes, contracts, go]",
+		"(github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&",
 		"!cancelled() && needs.changes.result == 'success'",
 		"!contains(needs.*.result, 'failure')", "!contains(needs.*.result, 'cancelled')", "needs.changes.outputs.services != '[]'"} {
 		contains(t, images, marker)
+	}
+}
+
+func TestCIOkGate(t *testing.T) {
+	ladder := job(t, "ladder-checks")
+	contains(t, ladder, "uses: cloud4-final/jammy-docs/.github/workflows/ci-checks.yml@main")
+	contains(t, ladder, "repo: jammy-application")
+	gate := job(t, "ci-ok")
+	for _, marker := range []string{
+		"if: always()",
+		"needs: [changes, contracts, go, e2e, images, ladder-checks]",
+		"RESULTS: ${{ toJSON(needs.*.result) }}",
+		`(length > 0) and all(.[]; . == "success" or . == "skipped")`,
+	} {
+		contains(t, gate, marker)
 	}
 }
 
