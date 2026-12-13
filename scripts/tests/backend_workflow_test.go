@@ -481,7 +481,3 @@ func TestNoCheckRemoved(t *testing.T) {
 	check(t, strings.Count(images, "exit-code: '1'") == 2 && strings.Count(images, "ignore-unfixed: true") == 2, "image scans do not preserve vulnerability gates")
 	check(t, !strings.Contains(workflow(t), "continue-on-error"), "workflow permits ignored check failures")
 }
-
-func TestCIOkNegativeProbe(t *testing.T) {
-	t.Fatal("intentional failure to verify ci-ok rejects a failed Go job")
-}
