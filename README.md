@@ -1,4 +1,5 @@
 # JAMMY 애플리케이션
+<!-- required check verification -->
 
 JAMMY의 데이터 수집, 처리, 보관과 제어 서비스를 담은 저장소입니다.
 
