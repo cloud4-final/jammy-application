@@ -619,9 +619,14 @@ jobs:
             done
           done < <(jq -r '.[] | [.service, .source] | @tsv' <<< "$RETAG")
 
+  ladder-checks:
+    uses: cloud4-final/jammy-docs/.github/workflows/ci-checks.yml@main
+    with:
+      repo: jammy-application
+
   ci-ok:
     if: always()
-    needs: [changes, contracts, go, e2e, images]
+    needs: [changes, contracts, go, e2e, images, ladder-checks]
     runs-on: ubuntu-24.04
     steps:
       - name: Require successful or skipped dependencies

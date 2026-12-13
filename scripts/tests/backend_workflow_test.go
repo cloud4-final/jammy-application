@@ -350,10 +350,13 @@ func TestCheckJobsRunInParallel(t *testing.T) {
 }
 
 func TestCIOkGate(t *testing.T) {
+	ladder := job(t, "ladder-checks")
+	contains(t, ladder, "uses: cloud4-final/jammy-docs/.github/workflows/ci-checks.yml@main")
+	contains(t, ladder, "repo: jammy-application")
 	gate := job(t, "ci-ok")
 	for _, marker := range []string{
 		"if: always()",
-		"needs: [changes, contracts, go, e2e, images]",
+		"needs: [changes, contracts, go, e2e, images, ladder-checks]",
 		"RESULTS: ${{ toJSON(needs.*.result) }}",
 		`(length > 0) and all(.[]; . == "success" or . == "skipped")`,
 	} {
