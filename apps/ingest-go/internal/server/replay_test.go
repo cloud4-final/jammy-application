@@ -3,6 +3,7 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -172,4 +173,21 @@ func TestReplayRejectedOnBadAuthOrParse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLeaseGateRejectsWith503(t *testing.T) {
+	sink := &captureSink{}
+	h := intake(t, sink, 4)
+	h.SetReady(true)
+	closed := errors.New("site lease renewal is too old")
+	h.SetGate(func(context.Context) error { return closed })
+	result := post(h, marshal(t, sample()), protobuf, "")
+	if result.Code != http.StatusServiceUnavailable || result.Header().Get("Retry-After") != "2" {
+		t.Fatalf("got HTTP %d %v, want 503 with Retry-After 2", result.Code, result.Header())
+	}
+	if len(sink.batches) != 0 {
+		t.Fatalf("gate must stop the batch before storage, stored %d", len(sink.batches))
+	}
+	h.SetGate(func(context.Context) error { return nil })
+	receipt(t, post(h, marshal(t, sample()), protobuf, ""))
 }

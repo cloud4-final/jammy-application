@@ -134,6 +134,7 @@ type Intake struct {
 	ready, draining   atomic.Bool
 	events, bytes     metric.Int64Counter
 	duration, storage metric.Float64Histogram
+	gate              func(context.Context) error
 }
 
 func New(cfg Config, sink Sink, meter metric.Meter) (*Intake, error) {
@@ -180,7 +181,10 @@ func (i *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (i *Intake) SetReady(value bool) { i.ready.Store(value) }
-func (i *Intake) Drain()              { i.draining.Store(true) }
+
+// SetGate adds a check that runs before each batch. A non-nil error answers 503.
+func (i *Intake) SetGate(gate func(context.Context) error) { i.gate = gate }
+func (i *Intake) Drain()                                   { i.draining.Store(true) }
 func (i *Intake) Ready(context.Context) bool {
 	return i.ready.Load() && !i.draining.Load()
 }
@@ -274,6 +278,14 @@ func (i *Intake) submit(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")
 		status = unavailable(w)
 		return
+	}
+	if i.gate != nil {
+		if err := i.gate(ctx); err != nil {
+			w.Header().Set("Connection", "close")
+			slog.DebugContext(ctx, "Batch rejected", "status", http.StatusServiceUnavailable, "reason", "lease_stale", "error", err)
+			status = unavailable(w)
+			return
+		}
 	}
 	select {
 	case i.slots <- struct{}{}:
