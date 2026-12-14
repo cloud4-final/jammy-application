@@ -135,6 +135,7 @@ type Intake struct {
 	events, bytes     metric.Int64Counter
 	duration, storage metric.Float64Histogram
 	gate              func(context.Context) error
+	gateRejected      metric.Int64Counter
 }
 
 func New(cfg Config, sink Sink, meter metric.Meter) (*Intake, error) {
@@ -142,9 +143,10 @@ func New(cfg Config, sink Sink, meter metric.Meter) (*Intake, error) {
 		return nil, err
 	}
 	i := &Intake{config: cfg, sink: sink, slots: make(chan struct{}, cfg.Inflight)}
-	var eventsErr, bytesErr, durationErr, storageErr, inflightErr, limitErr error
+	var eventsErr, bytesErr, durationErr, storageErr, inflightErr, limitErr, gateErr error
 	i.events, eventsErr = meter.Int64Counter("jammy_ingest_events")
 	i.bytes, bytesErr = meter.Int64Counter("jammy_ingest_bytes")
+	i.gateRejected, gateErr = meter.Int64Counter("jammy_ingest_lease_gate_rejected")
 	i.duration, durationErr = meter.Float64Histogram("http.server.request.duration", metric.WithUnit("s"))
 	i.storage, storageErr = meter.Float64Histogram("jammy_ingest_store_duration", metric.WithUnit("s"))
 	_, inflightErr = meter.Int64ObservableGauge(
@@ -170,10 +172,13 @@ func New(cfg Config, sink Sink, meter metric.Meter) (*Intake, error) {
 			i.events.Add(context.Background(), 0, eventLabels("rejected", reason))
 		}
 	}
+	if gateErr == nil {
+		i.gateRejected.Add(context.Background(), 0)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+route, i.submit)
 	i.handler = mux
-	return i, errors.Join(eventsErr, bytesErr, durationErr, storageErr, inflightErr, limitErr)
+	return i, errors.Join(eventsErr, bytesErr, durationErr, storageErr, inflightErr, limitErr, gateErr)
 }
 
 func (i *Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -282,6 +287,7 @@ func (i *Intake) submit(w http.ResponseWriter, r *http.Request) {
 	if i.gate != nil {
 		if err := i.gate(ctx); err != nil {
 			w.Header().Set("Connection", "close")
+			i.gateRejected.Add(ctx, 1)
 			slog.DebugContext(ctx, "Batch rejected", "status", http.StatusServiceUnavailable, "reason", "lease_stale", "error", err)
 			status = unavailable(w)
 			return

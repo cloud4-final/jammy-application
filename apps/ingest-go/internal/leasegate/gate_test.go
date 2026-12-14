@@ -104,3 +104,28 @@ func TestReadsAtMostOncePerSecond(t *testing.T) {
 		t.Fatalf("want 2 reads, got %d", db.reads)
 	}
 }
+
+type blockingRow struct{ ctx context.Context }
+
+func (r blockingRow) Scan(...any) error {
+	<-r.ctx.Done()
+	return r.ctx.Err()
+}
+
+type blockingDB struct{}
+
+func (blockingDB) QueryRow(ctx context.Context, _ string, _ ...any) pgx.Row {
+	return blockingRow{ctx}
+}
+
+func TestStuckReadIsBounded(t *testing.T) {
+	g := New("jammy-a", 165*time.Second, blockingDB{})
+	g.timeout = 10 * time.Millisecond
+	start := time.Now()
+	if err := g.Check(context.Background()); err == nil {
+		t.Fatal("want reject when the first read never completes")
+	}
+	if time.Since(start) > time.Second {
+		t.Fatalf("stuck read held Check for %v", time.Since(start))
+	}
+}

@@ -19,15 +19,20 @@ import (
 // ErrStale means the site lease has not been renewed within the grace period.
 var ErrStale = errors.New("site lease renewal is too old")
 
+// queryTimeout bounds one lease read. Check holds its lock during the read, so
+// a stuck database must not stall every request for longer than this.
+const queryTimeout = 500 * time.Millisecond
+
 type rowQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
 type Gate struct {
-	siteID string
-	grace  time.Duration
-	db     rowQuerier
-	now    func() time.Time
+	siteID  string
+	grace   time.Duration
+	db      rowQuerier
+	now     func() time.Time
+	timeout time.Duration
 
 	mu          sync.Mutex
 	checkedAt   time.Time // when the cached result was read
@@ -36,7 +41,7 @@ type Gate struct {
 }
 
 func New(siteID string, grace time.Duration, db rowQuerier) *Gate {
-	return &Gate{siteID: siteID, grace: grace, db: db, now: time.Now}
+	return &Gate{siteID: siteID, grace: grace, db: db, now: time.Now, timeout: queryTimeout}
 }
 
 // Check returns nil when the site may accept batches. It reads the database
@@ -51,6 +56,8 @@ func (g *Gate) Check(ctx context.Context) error {
 	}
 	g.checkedAt = now
 	var age float64
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
 	err := g.db.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM clock_timestamp() - renewed_at)::float8
 		FROM jammy.site_lease_state WHERE site_id = $1`, g.siteID).Scan(&age)
 	switch {
