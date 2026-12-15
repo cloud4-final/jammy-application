@@ -38,6 +38,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Archiver | `jammy_archiver_upload_duration_seconds` | — |
 | Archiver | `jammy_archiver_unacked_messages` | — |
 | Archiver | `jammy_archiver_seal_conflicts_total` | `ingest` (ingest instance that owns the conflicting hour) |
+| Archiver | `jammy_archiver_detach_lock_timeouts_total` | — (direct DB export attempts that failed with SQLSTATE `55P03` while taking the parent or child partition lock; present only when `PIPELINE_MODE=direct-db`; the retry wait grows 2 s doubling to 60 s and resets after an attempt without `55P03`) |
 | Archiver | `jammy_archiver_secondary_uploads_total` | `result` per copy attempt (`ok`, `skipped` for an equal existing object, `retry` for a network error, timeout, 408, 429 or 5xx, `failed` for another 4xx that is retried, or an error that terminates the entry); this and the metrics below are present only when `ARCHIVE_SECONDARY_ENABLED=true` |
 | Archiver | `jammy_archiver_secondary_cache_hits_total` | — |
 | Archiver | `jammy_archiver_secondary_upload_seconds` | — (buckets `0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60`) |

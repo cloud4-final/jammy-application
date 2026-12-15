@@ -17,8 +17,11 @@ import (
 )
 
 const (
-	partitionFormat   = "raw_events_2006010215"
-	advisoryLockQuery = `SELECT pg_try_advisory_xact_lock(hashtext('jammy'), hashtext('archive_exports'))`
+	partitionFormat       = "raw_events_2006010215"
+	minLockBackoff        = 2 * time.Second
+	maxLockBackoff        = 60 * time.Second
+	lockTimeoutAlertAfter = 10
+	advisoryLockQuery     = `SELECT pg_try_advisory_xact_lock(hashtext('jammy'), hashtext('archive_exports'))`
 )
 
 type Manifest struct {
@@ -36,6 +39,8 @@ type Exporter struct {
 	index      *seal.Index
 	lastExport string
 	pending    *preparedExport
+
+	lockTimeouts int
 }
 
 type stageGroup struct {
@@ -165,11 +170,8 @@ func (e *Exporter) ExportNext(ctx context.Context) (bool, error) {
 		exported = true
 		return nil
 	})
+	e.observe(err, prepared)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if prepared != nil && errors.As(err, &pgErr) && pgErr.Code == "55P03" {
-			e.pending = prepared
-		}
 		// Reload after ambiguous commit results and on another exporter taking
 		// the lock, so the next pass sees the authoritative DB state.
 		e.index = nil
@@ -188,6 +190,34 @@ func (e *Exporter) ExportNext(ctx context.Context) (bool, error) {
 		e.lastExport = prepared.part.Partition
 	}
 	return exported, e.flushCommitted(ctx)
+}
+
+func IsLockTimeout(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
+}
+
+func (e *Exporter) observe(err error, prepared *preparedExport) {
+	switch {
+	case err == nil:
+		e.lockTimeouts = 0
+	case IsLockTimeout(err):
+		e.lockTimeouts++
+		if prepared != nil {
+			e.pending = prepared
+		}
+	}
+}
+
+func (e *Exporter) LockBackoff() time.Duration {
+	if e.lockTimeouts == 0 {
+		return 0
+	}
+	return min(minLockBackoff<<min(e.lockTimeouts-1, 5), maxLockBackoff)
+}
+
+func (e *Exporter) LockTimeoutAlert() bool {
+	return e.lockTimeouts >= lockTimeoutAlertAfter
 }
 
 // syncIndex runs with the exporter lock held. Partitions export in order, so

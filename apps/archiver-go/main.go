@@ -346,7 +346,8 @@ func (cfg settings) run(ctx context.Context) error {
 	unacked, e4 := meter.Int64ObservableGauge("jammy_archiver_unacked_messages")
 	sealConflicts, e5 := meter.Int64Counter("jammy_archiver_seal_conflicts")
 	archived, e6 := newArchiveMetrics(meter, cfg.streams)
-	if err := errors.Join(e1, e2, e3, e4, e5, e6, e7); err != nil {
+	lockTimeouts, e8 := meter.Int64Counter("jammy_archiver_detach_lock_timeouts")
+	if err := errors.Join(e1, e2, e3, e4, e5, e6, e7, e8); err != nil {
 		return err
 	}
 	registration, err := meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
@@ -406,16 +407,22 @@ func (cfg settings) run(ctx context.Context) error {
 			for ctx.Err() == nil {
 				work, span := tracer.Start(context.WithoutCancel(ctx), "archive.export")
 				exported, err := exporter.ExportNext(work)
+				if exportdb.IsLockTimeout(err) {
+					lockTimeouts.Add(work, 1)
+				}
 				if err != nil {
 					reason := sourcejs.RetryReason(err)
 					recordRetry(work, reason)
 					span.RecordError(err)
 					span.SetStatus(codes.Error, err.Error())
 					slog.WarnContext(work, "Direct DB archive export failed", "reason", reason, "error", err)
+					if exporter.LockTimeoutAlert() {
+						slog.ErrorContext(work, "Direct DB archive parent lock not acquired", "backoff", exporter.LockBackoff(), "error", err)
+					}
 				}
 				span.End()
 				if err != nil {
-					pause(ctx, sourcejs.RetryWait)
+					pause(ctx, max(sourcejs.RetryWait, exporter.LockBackoff()))
 				} else if !exported {
 					pause(ctx, cfg.flushInterval)
 				}
