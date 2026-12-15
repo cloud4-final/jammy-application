@@ -60,7 +60,7 @@ func TestTimestampKeepsPythonJSONPresentation(t *testing.T) {
 		`"2026-12-07T23:00:00.100000Z"`: time.Date(2026, 12, 8, 8, 0, 0, 100_000_000, kst),
 		`"2026-12-07T23:00:00Z"`:        time.Date(2026, 12, 8, 8, 0, 0, 0, kst),
 	} {
-		data, err := json.Marshal(timestamp(value))
+		data, err := json.Marshal(timestamp{pgtype.Timestamptz{Time: value, Valid: true}})
 		if err != nil {
 			t.Fatal(err)
 		}

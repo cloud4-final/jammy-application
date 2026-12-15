@@ -255,3 +255,23 @@ func TestRoutingUnchanged(t *testing.T) {
 		})
 	}
 }
+
+func TestInfinityTimestampsKeepNumericJSON(t *testing.T) {
+	container := startPostgres(t, postgresImage)
+	dsn := "postgres://postgres:test@" + published(t, container) + "/postgres?sslmode=disable"
+	writable := testDatabase(t, dsn)
+	execSQL(t, writable, `
+		INSERT INTO jammy.assets VALUES ('plant-a', 'tenant-1', 'solar', 50);
+		INSERT INTO jammy.incidents (routing_key, profile, kind, window_start, window_end, details)
+		VALUES ('plant-a', 'solar', 'drop', '-infinity', 'infinity', '{}');
+		INSERT INTO jammy.instructions
+		    (instruction_id, body, body_sha256, target_reduction_kw, valid_from, valid_until, status, source, received_at)
+		VALUES ('open', '{}', 'hash', 1, '2026-12-01T09:00:00Z', 'infinity', 'dispatched', 'https', '2026-12-01T08:00:00Z')`)
+	h := newApp(testDashboardPool(t, dsn), testSettings(), nil)
+
+	anomalies := objects(t, h, "/api/anomalies?minutes=1440")
+	checkEqual(t, len(anomalies), 1)
+	assertFields(t, anomalies[0], jsonObject{"window_start": -1.0, "window_end": 1.0})
+	assertFields(t, objects(t, h, "/api/instructions")[0], jsonObject{"valid_until": 1.0})
+	assertStatus(t, get(h, "/api/plants/plant-a?instruction_id=open"), 200)
+}
