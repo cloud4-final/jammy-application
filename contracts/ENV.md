@@ -37,7 +37,9 @@ An invalid value fails startup. The shared [environment fixtures](testdata/env_c
 | `S3_ENDPOINT` | AWS endpoint | No | S3 endpoint override. |
 | `S3_REGION` | `ap-northeast-2` | No | S3 region. |
 | `S3_FORCE_PATH_STYLE` | `false` | No | Path-style S3 addressing. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | No | An empty value disables trace and log export. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Empty | No | OTLP gRPC endpoint (`http://` or `https://`). When unset or empty, no trace or log exporter is registered and export is disabled. |
+| `OTEL_TRACES_SAMPLER` | `parentbased_always_on` (SDK default) | No | OpenTelemetry Go SDK trace sampler (for example, `parentbased_traceidratio`). When unset, the SDK uses `parentbased_always_on` (100% sampling for root spans) whenever trace export is enabled. |
+| `OTEL_TRACES_SAMPLER_ARG` | — | No | Argument for `OTEL_TRACES_SAMPLER` (for example, `0.1` for `parentbased_traceidratio`). Unused when unset. |
 | `OTEL_RESOURCE_ATTRIBUTES` | Set by the chart | No | Includes `service.version` and `deployment.environment`. |
 | `GOMEMLIMIT` | Unset | No | Go runtime soft memory limit. The chart sets it from `goMemLimit` for Go pipeline services (ingest `1800MiB` with a `2Gi` limit, processor and archiver `900MiB` with a `1Gi` limit). Keep it below the container memory limit. |
 
