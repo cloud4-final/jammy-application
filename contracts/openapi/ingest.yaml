@@ -12,16 +12,26 @@ paths:
       summary: Store a batch of events
       description: >-
         The batch is an EventBatch message from envelope.proto. The response is
-        sent after JetStream PubAck or PostgreSQL commit. A batch with no accepted
-        events returns 202 only when every rejected event is confirmed stored in
-        quarantine; otherwise it returns 503, and a retry with the same batch_id
-        stores the missing events without duplicates. A single rejected event
-        larger than the broker payload limit returns 413. With
-        PIPELINE_MODE=jetstream, a batch with accepted events returns 202 even
-        when quarantine writes of its rejected events fail; those failures show
-        only in jammy_ingest_quarantine_failures. With PIPELINE_MODE=direct-db,
-        the quarantine write shares the batch transaction, so a quarantine
-        failure returns 503. Replays of a stored batch_id also return 202.
+        sent after JetStream PubAck or PostgreSQL commit.
+
+        With PIPELINE_MODE=jetstream, a batch with no accepted events returns
+        202 only when every rejected event is acknowledged by the quarantine
+        stream; otherwise it returns 503. A retry with the same batch_id and the
+        same event order stores the missing events without duplicates, within
+        the dedup window of the current stream (2 minutes by default; an
+        existing stream keeps its configured value). A single rejected event
+        larger than the broker payload limit returns 413. A batch with accepted
+        events returns 202 based on the raw acknowledgement even when quarantine
+        writes of its rejected events fail; the failure shows in
+        jammy_ingest_quarantine_failures and in a "Quarantine publish failed"
+        WARN log.
+
+        With PIPELINE_MODE=direct-db, the PostgreSQL commit decides the
+        response. The quarantine write shares the batch transaction, so a
+        quarantine failure returns 503. No quarantine stream acknowledgement and
+        no NATS payload limit apply.
+
+        Replays of a stored batch_id also return 202.
       parameters:
         - name: Content-Encoding
           in: header
