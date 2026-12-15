@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -177,7 +176,7 @@ type settings struct {
 func load() (settings, error) {
 	var cfg settings
 	var err error
-	if cfg.common, err = loadCommon(); err != nil {
+	if cfg.common, err = config.LoadCommonNoSite(); err != nil {
 		return cfg, err
 	}
 	prefix, err := s3x.Prefix()
@@ -205,37 +204,6 @@ func load() (settings, error) {
 		return cfg, errors.New("invalid SHUTDOWN_TIMEOUT_SECONDS")
 	}
 	return cfg, nil
-}
-
-// loadCommon builds the shared logging/telemetry settings. Unlike
-// config.LoadCommon it does not require SITE_ID, which existing portal-web
-// deployments do not set.
-func loadCommon() (config.Common, error) {
-	var c config.Common
-	var err error
-	if c.SiteID, err = config.Lookup("SITE_ID", ""); err != nil {
-		return c, err
-	}
-	hostname, _ := os.Hostname()
-	if c.InstanceID, err = config.Lookup("INSTANCE_ID", hostname); err != nil {
-		return c, err
-	}
-	if c.LogLevel, err = config.Lookup("LOG_LEVEL", "info"); err != nil {
-		return c, err
-	}
-	var level slog.Level
-	if level.UnmarshalText([]byte(c.LogLevel)) != nil {
-		return c, errors.New("invalid LOG_LEVEL")
-	}
-	// Default matches the other services so the chart can scrape one port.
-	port, err := config.Lookup("ADMIN_PORT", "9090")
-	if err != nil {
-		return c, err
-	}
-	if c.AdminPort, err = strconv.Atoi(port); err != nil || c.AdminPort < 1 || c.AdminPort > 65535 {
-		return c, errors.New("ADMIN_PORT must be between 1 and 65535")
-	}
-	return c, nil
 }
 
 func (cfg settings) logStartup(reports bool, accounts int) {
