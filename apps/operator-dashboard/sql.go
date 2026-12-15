@@ -88,7 +88,7 @@ const seriesSQL = `
 	`
 
 const selectedInstructionSQL = `
-	SELECT i.instruction_id, i.status, i.allocation_mode, i.valid_from, i.valid_until, i.body,
+	SELECT i.instruction_id, i.status, i.allocation_mode, i.valid_until, i.body,
 	       c.status AS command_status, m.verdict, e.reasons,
 	       date_trunc('minute', i.valid_from, 'UTC') AS start_minute,
 	       date_trunc('minute', grace_end, 'UTC')

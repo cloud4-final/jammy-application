@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -28,11 +29,43 @@ func TestSQLTypesKeepPythonJSONPresentation(t *testing.T) {
 		}
 		checkEqual(t, formatDecimal(n), want)
 	}
-	data, err := (row{"event_time": time.Date(2026, 12, 8, 8, 0, 0, 100_000_000, time.FixedZone("KST", 9*3600))}).MarshalJSON()
+}
+
+func TestNullDecimalMarshalsAsNull(t *testing.T) {
+	var null pgtype.Numeric
+	if err := null.Scan(nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]decimal{"zero value": {}, "scanned NULL": {null}} {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		checkEqual(t, string(data), "null")
+	}
+	var nan pgtype.Numeric
+	if err := nan.Scan("NaN"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(decimal{nan})
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkEqual(t, string(data), `{"event_time":"2026-12-07T23:00:00.100000Z"}`)
+	checkEqual(t, string(data), `"NaN"`)
+}
+
+func TestTimestampKeepsPythonJSONPresentation(t *testing.T) {
+	kst := time.FixedZone("KST", 9*3600)
+	for want, value := range map[string]time.Time{
+		`"2026-12-07T23:00:00.100000Z"`: time.Date(2026, 12, 8, 8, 0, 0, 100_000_000, kst),
+		`"2026-12-07T23:00:00Z"`:        time.Date(2026, 12, 8, 8, 0, 0, 0, kst),
+	} {
+		data, err := json.Marshal(timestamp{pgtype.Timestamptz{Time: value, Valid: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkEqual(t, string(data), want)
+	}
 }
 
 func TestQueryParity(t *testing.T) {
@@ -232,11 +265,11 @@ func TestCurrentOutputAtFreshnessBoundary(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				result, err := fetchOne(ctx, tx, overviewSQL, float64(cfg.stateMaxAge))
-				if err != nil {
+				var result Overview
+				if err := tx.QueryRow(ctx, overviewSQL, float64(cfg.stateMaxAge)).Scan(&result.TotalPowerKW, &result.PlantCount); err != nil {
 					t.Fatal(err)
 				}
-				if got := formatDecimal(result["total_power_kw"].(pgtype.Numeric)); got != tc.want {
+				if got := formatDecimal(result.TotalPowerKW.Numeric); got != tc.want {
 					t.Errorf("reading age %.0fs: got %s kW, want %s kW", tc.age, got, tc.want)
 				}
 			}
