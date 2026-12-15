@@ -1,0 +1,396 @@
+case defaults
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case all-overrides
+  site_id=site-a instance_id=inst-1 log_level=debug pipeline_mode=direct-db
+  http_port=8081 admin_port=9091 shutdown_timeout=40s
+  database_url=set nats_url=set
+  name=relay-2 subject_site=b start_mode=now tables=instructions,summary_1m
+  batch_size=10000 lookback=24h0m0s poll_interval=5s status_interval=2m0s
+  prepare_retry=30s batch_timeout=38s
+  create_streams=true replicas=5 max_age=1h0m0s classes=instruction,status
+case shutdown-timeout-floor
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=1s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=1s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case shutdown-timeout-zero
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=0s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=1s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case database-url-unset
+  error=DATABASE_URL is required
+case nats-url-empty
+  error=NATS_URL is required
+case nats-url-http
+  error=invalid NATS_URL
+case site-id-empty
+  error=SITE_ID is required
+case pipeline-bogus
+  error=invalid PIPELINE_MODE
+case admin-port-plus
+  error=ADMIN_PORT must be between 1 and 65535
+case http-port-zero
+  error=HTTP_PORT must be between 1 and 65535
+case subject-site-upper
+  error=EVT_SUBJECT_SITE must match ^[a-z0-9][a-z0-9-]*$
+case subject-site-dash
+  error=EVT_SUBJECT_SITE must match ^[a-z0-9][a-z0-9-]*$
+case subject-site-digit-dash
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=1-a start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case subject-site-empty
+  error=EVT_SUBJECT_SITE is required
+case relay-name-empty
+  error=EVT_RELAY_NAME must not be empty
+case tables-empty
+  error=EVT_TABLES: expected comma-separated nonempty items without spaces
+case tables-double-comma
+  error=EVT_TABLES: expected comma-separated nonempty items without spaces
+case tables-space
+  error=EVT_TABLES: expected comma-separated nonempty items without spaces
+case tables-unknown
+  error=EVT_TABLES has unknown table "raw_events"
+case tables-duplicate
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=commands
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction
+case tables-single
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=status
+case start-mode-empty
+  error=EVT_START_MODE must be all or now
+case start-mode-latest
+  error=EVT_START_MODE must be all or now
+case start-mode-now
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=now tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case create-empty
+  error=EVT_CREATE_STREAMS: expected true or false
+case create-yes
+  error=EVT_CREATE_STREAMS: expected true or false
+case create-true-upper
+  error=EVT_CREATE_STREAMS: expected true or false
+case create-true
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=true replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case batch-empty
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case batch-zero
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case batch-one
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=1 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case batch-max
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=10000 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case batch-over
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case batch-negative
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case batch-plus
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=5 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case batch-leading-zero
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=7 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case batch-space
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case batch-text
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case batch-huge
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case replicas-empty
+  error=EVT_STREAM_REPLICAS must be from 1 to 5
+case replicas-zero
+  error=EVT_STREAM_REPLICAS must be from 1 to 5
+case replicas-one
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=1 max_age=72h0m0s classes=instruction,sequence,status
+case replicas-five
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=5 max_age=72h0m0s classes=instruction,sequence,status
+case replicas-six
+  error=EVT_STREAM_REPLICAS must be from 1 to 5
+case replicas-plus
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=2 max_age=72h0m0s classes=instruction,sequence,status
+case poll-empty
+  error=invalid duration for "EVT_POLL_INTERVAL": duration is empty
+case poll-zero
+  error=EVT_POLL_INTERVAL must be at least 1s
+case poll-ms
+  error=invalid duration for "EVT_POLL_INTERVAL": expected decimal digits
+case poll-one-second
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=1s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case poll-no-unit
+  error=invalid duration unit for "EVT_POLL_INTERVAL"
+case poll-hours
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=1h0m0s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case status-empty
+  error=invalid duration for "EVT_STATUS_POLL_INTERVAL": duration is empty
+case status-zero
+  error=EVT_STATUS_POLL_INTERVAL must be at least 1s
+case status-one-minute
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=1m0s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case lookback-empty
+  error=invalid duration for "EVT_SUMMARY_LOOKBACK": duration is empty
+case lookback-zero
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case lookback-max
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=24h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case lookback-over
+  error=EVT_SUMMARY_LOOKBACK must be at most 24h0m0s
+case lookback-minutes-over
+  error=EVT_SUMMARY_LOOKBACK must be at most 24h0m0s
+case lookback-no-unit
+  error=invalid duration unit for "EVT_SUMMARY_LOOKBACK"
+case max-age-empty
+  error=invalid duration for "EVT_STREAM_MAX_AGE": duration is empty
+case max-age-zero
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=0s classes=instruction,sequence,status
+case max-age-days
+  error=invalid duration unit for "EVT_STREAM_MAX_AGE"
+case max-age-large
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=9999h0m0s classes=instruction,sequence,status
+case max-age-overflow
+  error=invalid duration for "EVT_STREAM_MAX_AGE": invalid or out-of-range integer
+case file-batch
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=42 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-batch-overrides-env
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=42 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-batch-invalid
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case file-batch-empty-content
+  error=EVT_BATCH_SIZE must be from 1 to 10000
+case file-replicas
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=2 max_age=72h0m0s classes=instruction,sequence,status
+case file-poll
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=4s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-lookback-over
+  error=EVT_SUMMARY_LOOKBACK must be at most 24h0m0s
+case file-max-age
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=10h0m0s classes=instruction,sequence,status
+case file-tables
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=commands,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,status
+case file-subject-site
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=site-9 start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-relay-name
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=from-file subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-start-mode
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=now tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-create-streams
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=true replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-database-url
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-database-url-empty
+  error=DATABASE_URL is required
+case file-nats-url-invalid
+  error=invalid NATS_URL
+case file-site-id
+  site_id=site-from-file instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=25s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=23s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-shutdown-timeout
+  site_id=site-a instance_id=inst-1 log_level=info pipeline_mode=jetstream
+  http_port=8080 admin_port=9090 shutdown_timeout=1m0s
+  database_url=set nats_url=set
+  name=evt-relay subject_site=b start_mode=all tables=instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents
+  batch_size=500 lookback=2h0m0s poll_interval=2s status_interval=30s
+  prepare_retry=30s batch_timeout=58s
+  create_streams=false replicas=3 max_age=72h0m0s classes=instruction,sequence,status
+case file-unreadable-batch
+  error=EVT_BATCH_SIZE_FILE: cannot read setting
+case file-unreadable-replicas
+  error=EVT_STREAM_REPLICAS_FILE: cannot read setting
+case file-unreadable-poll
+  error=EVT_POLL_INTERVAL_FILE: cannot read setting
+case file-unreadable-subject-site
+  error=EVT_SUBJECT_SITE_FILE: cannot read setting
+case file-unreadable-database-url
+  error=DATABASE_URL_FILE: cannot read setting
+case file-unreadable-max-age
+  error=EVT_STREAM_MAX_AGE_FILE: cannot read setting
