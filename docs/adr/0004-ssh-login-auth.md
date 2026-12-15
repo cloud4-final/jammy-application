@@ -2,15 +2,15 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Plan Reference:** D4
+- **Plan Reference:** D4 (`Final-Project` `feat/backend-platform`, `docs/superpowers/plans/2026-12-15-backend-improvement.md`)
 
 ## Context
 
-[`apps/ssh-login/main.go`](../../apps/ssh-login/main.go#L22-L25) runs a local HTTP reverse proxy (defaulting to `127.0.0.1:18081` for `operator-dashboard` and `127.0.0.1:18082` for `portal-web`, [`main.go`](../../apps/ssh-login/main.go#L297-L304)) intended for SSH-tunneled browser access:
+[`apps/ssh-login/main.go`](../../apps/ssh-login/main.go#L22-L24) defines constants for a local HTTP reverse proxy (defaulting to `127.0.0.1:18081` for `operator-dashboard` and `127.0.0.1:18082` for `portal-web`, [`main.go`](../../apps/ssh-login/main.go#L297-L304)) intended for SSH-tunneled browser access:
 
-- On form login (`POST /__ssh_login`, [`main.go`](../../apps/ssh-login/main.go#L161-L201)), it validates `username` and `password` by sending an HTTP Basic Auth request to the upstream root `/` ([`main.go`](../../apps/ssh-login/main.go#L172-L179)).
-- On success, it issues an `HttpOnly`, `SameSite=Strict` session cookie (`sessionTTL = 30m`, `maxSessions = 256`, [`main.go`](../../apps/ssh-login/main.go#L23-L24)) and stores the plaintext `user` and `password` in an in-memory `sessions` map ([`main.go`](../../apps/ssh-login/main.go#L48-L51), [`main.go`](../../apps/ssh-login/main.go#L243)).
-- On subsequent requests, `ssh-login` looks up the cookie and attaches `r.SetBasicAuth(account.user, account.password)` before proxying to the upstream ([`main.go`](../../apps/ssh-login/main.go#L140-L151)).
+- On form login (`POST /__ssh_login` dispatched at [`main.go`](../../apps/ssh-login/main.go#L127-L132), handled by `signIn` at [`main.go`](../../apps/ssh-login/main.go#L161-L201)), it validates `username` and `password` by sending an HTTP Basic Auth request to the upstream root `/` ([`main.go`](../../apps/ssh-login/main.go#L172-L179)).
+- On success, it issues an `HttpOnly`, `SameSite=Strict` session cookie (`sessionTTL = 30m`, `maxSessions = 256`, [`main.go`](../../apps/ssh-login/main.go#L23-L24)) and stores the plaintext `user` and `password` in an in-memory `sessions` map ([`main.go`](../../apps/ssh-login/main.go#L48-L51), [`main.go`](../../apps/ssh-login/main.go#L59), [`main.go`](../../apps/ssh-login/main.go#L243)).
+- On subsequent requests, `ssh-login` looks up the cookie, attaches `r.SetBasicAuth(account.user, account.password)`, and proxies to the upstream ([`main.go`](../../apps/ssh-login/main.go#L140-L151)).
 - Non-safe HTTP methods require a matching `Origin` header (`http://<r.Host>`, [`main.go`](../../apps/ssh-login/main.go#L119-L126)), and `Host` is restricted to `localhost` or `127.0.0.1` ([`main.go`](../../apps/ssh-login/main.go#L102-L118)).
 
 ## Options

@@ -2,20 +2,21 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-15
-- **Plan Reference:** A7
+- **Plan Reference:** A7 (`Final-Project` `feat/backend-platform`, `docs/superpowers/plans/2026-12-15-backend-improvement/verify-T3.md`, `verify-G1.md`)
 
 ## Context
 
-Verified in `verify-T3.md` (REVISE — verifier-confirmed) and `verify-G1.md`:
+Observed on 2026-12-15 in `verify-T3.md` (REVISE — verifier-confirmed) and `verify-G1.md` (`Final-Project`, `feat/backend-platform`):
 
-- **Application code:**
+- **Application code (`origin/main`):**
   - [`apps/processor-go/internal/state/store.go`](../../apps/processor-go/internal/state/store.go#L92-L95) (`Store.prune`) and [`apps/ingest-go/internal/sinkdb/sink.go`](../../apps/ingest-go/internal/sinkdb/sink.go#L31-L33) (`Sink.Prepare`) only prune `jammy.processed_batches` older than 1 day.
   - [`contracts/db/migrations/0001_init.up.sql`](../../contracts/db/migrations/0001_init.up.sql#L148-L179) (`ensure_partitions`) creates daily `summary_1m_YYYYMMDD` and hourly `raw_events_YYYYMMDDHH24` partitions, with no drop/retention logic.
-  - [`apps/archiver-go/internal/exportdb/export.go`](../../apps/archiver-go/internal/exportdb/export.go#L159-L162) only detaches and drops `raw_events` partitions (in `direct-db` mode). No code in `jammy-application` prunes `summary_1m` or `incidents`.
-- **Cluster & DB schedulers (`verify-T3.md`):** No retention `CronJob` or `Job` exists in `jammy-k8s` or the live cluster (0 `CronJob`s), `pg_cron` is not installed on `db-main` (`plpgsql` only), and no `db-main` host cron/systemd timer cleans these tables.
-- **Live table growth (`verify-T3.md`, verifier re-query):**
-  - `jammy.summary_1m`: **71 MB** across 16 partitions, **65,519 rows** (9 days accumulated, no retention).
-  - `jammy.incidents`: **1,112 kB (~1.1 MB)**, **3,740 rows** (14 days accumulated, no retention).
+  - [`apps/archiver-go/internal/exportdb/export.go`](../../apps/archiver-go/internal/exportdb/export.go#L159-L162) only detaches and drops `raw_events` partitions (in `direct-db` mode). No retention code for `summary_1m` or `incidents` was found in the repository.
+- **Cluster & DB schedulers (`2026-12-15`, `verify-T3.md`):** Within the inspected `jammy-k8s@88d56b2` manifests and Site A live cluster/DB schedulers, no retention job was observed: live `CronJob` count was `0`, `Job` listing contained only `1` gateway-CRD install Job (no retention Job), `db-main` had only `plpgsql` installed (no `pg_cron`), and no retention cron or `systemd` timer was found on `db-main`.
+- **Live table growth (`2026-12-15`, `verify-T3.md`):**
+  - `jammy.summary_1m`: **71 MB** across 16 child partitions, **65,519 rows** (verifier re-query at `2026-12-15 04:38:28 UTC`; 9-day span from earlier T3 query).
+  - `jammy.incidents`: **1,112 kB (~1.1 MB)**, **3,740 rows** (verifier re-query at `2026-12-15 04:38:28 UTC`; 14-day span from earlier T3 query).
+  - Current DB values after `2026-12-15 04:38:28 UTC` are unverified.
 
 **Ownership boundary:** Database roles, permissions, and DB-level settings (`ALTER ROLE`, `ALTER SYSTEM`, `pg_cron` installation) belong to another teammate. Any retention mechanism requiring new DB roles, privileges, or extensions must be coordinated with the DB owner.
 
