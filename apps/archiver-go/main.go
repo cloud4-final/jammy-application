@@ -418,7 +418,7 @@ func (cfg settings) run(ctx context.Context) error {
 					span.SetStatus(codes.Error, err.Error())
 					slog.WarnContext(work, "Direct DB archive export failed", "reason", reason, "error", err)
 					if lockTimeout && exporter.LockTimeoutAlert() {
-						slog.ErrorContext(work, "Direct DB archive parent lock not acquired", "backoff", exporter.LockBackoff(), "error", err)
+						slog.ErrorContext(work, "Direct DB archive export hit 55P03 lock_timeout repeatedly", "backoff", exporter.LockBackoff(), "error", err)
 					}
 				}
 				span.End()
