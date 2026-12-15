@@ -1,0 +1,78 @@
+== busy
+return=429
+status=429
+Content-Type=application/problem+json
+Retry-After=1
+body="{\"type\":\"https://jammy.dev/problems/too_many_requests\",\"title\":\"Too Many Requests\",\"status\":429,\"detail\":\"Ingest is busy\"}\n"
+== unavailable
+return=503
+status=503
+Content-Type=application/problem+json
+Retry-After=2
+body="{\"type\":\"https://jammy.dev/problems/unavailable\",\"title\":\"Unavailable\",\"status\":503,\"detail\":\"The batch was not stored or its storage was not confirmed; retry with the same batch_id\"}\n"
+== too_large_decoded
+return=413
+status=413
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/payload_too_large\",\"title\":\"Payload Too Large\",\"status\":413,\"detail\":\"decoded body exceeds size limit\"}\n"
+== too_large_request
+return=413
+status=413
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/payload_too_large\",\"title\":\"Payload Too Large\",\"status\":413,\"detail\":\"request body exceeds size limit\"}\n"
+== bad_request_invalid_batch
+return=400
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"invalid event batch\"}\n"
+== bad_request_html_chars
+return=400
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"syntax error: unexpected token \\u003chtml\\u003e \\u0026 \\\"quote\\\"\"}\n"
+== bad_request_unicode
+return=400
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"잘못된 본문\\u2028\"}\n"
+== bad_request_interrupted
+return=400
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Request body was interrupted\"}\n"
+== bad_request_replay_header
+return=400
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Invalid X-Jammy-Replay-Received-At-Ms\"}\n"
+== unauthorized_replay_disabled
+return=401
+status=401
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/unauthorized\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Replay is not enabled\"}\n"
+== unauthorized_replay_failed
+return=401
+status=401
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/stale_timestamp\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Replay authentication failed\"}\n"
+== bad_signature
+return=401
+status=401
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_signature\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Replay authentication failed\"}\n"
+== empty_detail
+return=400
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"\"}\n"
