@@ -41,10 +41,14 @@ func newUpstreamClient() *http.Client {
 	}
 }
 
-func problem(w http.ResponseWriter, status int, code, title string) {
-	writeJSON(w, status, "application/problem+json", map[string]any{
+func problem(w http.ResponseWriter, status int, code, title, detail string) {
+	body := map[string]any{
 		"type": "https://jammy.dev/problems/" + code, "title": title, "status": status,
-	})
+	}
+	if detail != "" {
+		body["detail"] = detail
+	}
+	writeJSON(w, status, "application/problem+json", body)
 }
 
 func sameOrigin(r *http.Request) bool {
@@ -60,24 +64,24 @@ func sameOrigin(r *http.Request) bool {
 func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	if !strings.EqualFold(strings.TrimSpace(mediaType), "application/json") {
-		problem(w, 415, "unsupported_media_type", "Content-Type must be application/json")
+		problem(w, 415, "unsupported_media_type", "Content-Type must be application/json", "")
 		return
 	}
 	if !sameOrigin(r) {
-		problem(w, 403, "invalid_origin", "A matching Origin is required")
+		problem(w, 403, "invalid_origin", "A matching Origin is required", "")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if len(body) > maxBody {
-		problem(w, 413, "payload_too_large", "Payload exceeds 64 KiB")
+		problem(w, 413, "payload_too_large", "Payload exceeds 64 KiB", "")
 		return
 	}
 	if err != nil {
-		problem(w, 400, "bad_request", "The request could not be processed")
+		problem(w, 400, "bad_request", "The request could not be processed", "")
 		return
 	}
 	if err := instruction.ValidateDashboard(body); err != nil {
-		problem(w, 422, "invalid_body", "The body does not match the instruction contract")
+		problem(w, 422, "invalid_body", "The body does not match the instruction contract", "")
 		return
 	}
 	user, _, _ := r.BasicAuth()
@@ -89,7 +93,7 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if data == nil {
 		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.InstructionID,
 			"error", err)
-		problem(w, 502, "upstream_unavailable", "Instruction API unavailable")
+		problem(w, 502, "upstream_unavailable", "Instruction API unavailable", "")
 		return
 	}
 	level := slog.LevelInfo

@@ -155,14 +155,21 @@ func TestQueryParity(t *testing.T) {
 		}
 		for _, path := range []string{"/api/instructions/unknown", "/api/instructions/round%00one",
 			"/api/plants/unknown", "/api/plants/met?instruction_id=unknown", "/api/plants/met?instruction_id=round%00one"} {
-			checkEqual(t, decodeResponse[jsonObject](t, get(h, path), 404), jsonObject{"detail": "Resource not found"})
+			checkEqual(t, decodeResponse[jsonObject](t, get(h, path), 404), jsonObject{
+				"type": "https://jammy.dev/problems/not_found", "title": "Resource not found", "status": float64(404),
+				"detail": "Resource not found",
+			})
 		}
 		checkEqual(t, len(objects(t, h, "/api/instructions?limit=201&limit=1.0")), 1)
 		parsing := decodeResponse[jsonObject](t, get(h, "/api/anomalies?minutes="), 422)
-		checkEqual(t, parsing, jsonObject{"detail": []any{jsonObject{
-			"type": "int_parsing", "loc": []any{"query", "minutes"}, "input": "",
-			"msg": "Input should be a valid integer, unable to parse string as an integer",
-		}}})
+		checkEqual(t, parsing, jsonObject{
+			"type": "https://jammy.dev/problems/validation_error", "title": "Request validation failed",
+			"status": float64(422),
+			"detail": []any{jsonObject{
+				"type": "int_parsing", "loc": []any{"query", "minutes"}, "input": "",
+				"msg": "Input should be a valid integer, unable to parse string as an integer",
+			}},
+		})
 	})
 
 	for _, tc := range []struct {

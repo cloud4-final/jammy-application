@@ -1,0 +1,170 @@
+[
+  {
+    "name": "401 no credentials",
+    "status": 401,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "Basic realm=\"jammy-dashboard\"",
+    "body": "{\"detail\":\"Valid Basic authentication is required\",\"status\":401,\"title\":\"Valid Basic authentication is required\",\"type\":\"https://jammy.dev/problems/unauthorized\"}"
+  },
+  {
+    "name": "401 wrong password",
+    "status": 401,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "Basic realm=\"jammy-dashboard\"",
+    "body": "{\"detail\":\"Valid Basic authentication is required\",\"status\":401,\"title\":\"Valid Basic authentication is required\",\"type\":\"https://jammy.dev/problems/unauthorized\"}"
+  },
+  {
+    "name": "404 unknown route",
+    "status": 404,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Not Found\",\"status\":404,\"title\":\"Not Found\",\"type\":\"https://jammy.dev/problems/not_found\"}"
+  },
+  {
+    "name": "404 missing static",
+    "status": 404,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Not Found\",\"status\":404,\"title\":\"Not Found\",\"type\":\"https://jammy.dev/problems/not_found\"}"
+  },
+  {
+    "name": "404 NUL instruction id",
+    "status": 404,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Resource not found\",\"status\":404,\"title\":\"Resource not found\",\"type\":\"https://jammy.dev/problems/not_found\"}"
+  },
+  {
+    "name": "404 NUL plant id",
+    "status": 404,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Resource not found\",\"status\":404,\"title\":\"Resource not found\",\"type\":\"https://jammy.dev/problems/not_found\"}"
+  },
+  {
+    "name": "405 api method",
+    "status": 405,
+    "content_type": "application/problem+json",
+    "allow": "GET",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Method Not Allowed\",\"status\":405,\"title\":\"Method Not Allowed\",\"type\":\"https://jammy.dev/problems/method_not_allowed\"}"
+  },
+  {
+    "name": "405 static method",
+    "status": 405,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Method Not Allowed\",\"status\":405,\"title\":\"Method Not Allowed\",\"type\":\"https://jammy.dev/problems/method_not_allowed\"}"
+  },
+  {
+    "name": "307 trailing slash",
+    "status": 307,
+    "content_type": "",
+    "allow": "",
+    "www_authenticate": "",
+    "body": ""
+  },
+  {
+    "name": "422 invalid limit",
+    "status": 422,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":[{\"input\":\"x\",\"loc\":[\"query\",\"limit\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"type\":\"int_parsing\"}],\"status\":422,\"title\":\"Request validation failed\",\"type\":\"https://jammy.dev/problems/validation_error\"}"
+  },
+  {
+    "name": "503 database unavailable",
+    "status": 503,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Database unavailable\",\"status\":503,\"title\":\"Database unavailable\",\"type\":\"https://jammy.dev/problems/database_unavailable\"}"
+  },
+  {
+    "name": "404 resource not found",
+    "status": 404,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Resource not found\",\"status\":404,\"title\":\"Resource not found\",\"type\":\"https://jammy.dev/problems/not_found\"}"
+  },
+  {
+    "name": "500 stored instruction",
+    "status": 500,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Internal Server Error\",\"status\":500,\"title\":\"Internal Server Error\",\"type\":\"https://jammy.dev/problems/internal_error\"}"
+  },
+  {
+    "name": "admin 404",
+    "status": 404,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Not Found\",\"status\":404,\"title\":\"Not Found\",\"type\":\"https://jammy.dev/problems/not_found\"}"
+  },
+  {
+    "name": "admin 405",
+    "status": 405,
+    "content_type": "application/problem+json",
+    "allow": "GET",
+    "www_authenticate": "",
+    "body": "{\"detail\":\"Method Not Allowed\",\"status\":405,\"title\":\"Method Not Allowed\",\"type\":\"https://jammy.dev/problems/method_not_allowed\"}"
+  },
+  {
+    "name": "submit 415",
+    "status": 415,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"status\":415,\"title\":\"Content-Type must be application/json\",\"type\":\"https://jammy.dev/problems/unsupported_media_type\"}"
+  },
+  {
+    "name": "submit 403",
+    "status": 403,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"status\":403,\"title\":\"A matching Origin is required\",\"type\":\"https://jammy.dev/problems/invalid_origin\"}"
+  },
+  {
+    "name": "submit 413",
+    "status": 413,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"status\":413,\"title\":\"Payload exceeds 64 KiB\",\"type\":\"https://jammy.dev/problems/payload_too_large\"}"
+  },
+  {
+    "name": "submit 422",
+    "status": 422,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"status\":422,\"title\":\"The body does not match the instruction contract\",\"type\":\"https://jammy.dev/problems/invalid_body\"}"
+  },
+  {
+    "name": "submit 502",
+    "status": 502,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"status\":502,\"title\":\"Instruction API unavailable\",\"type\":\"https://jammy.dev/problems/upstream_unavailable\"}"
+  },
+  {
+    "name": "submit upstream 409",
+    "status": 409,
+    "content_type": "application/problem+json",
+    "allow": "",
+    "www_authenticate": "",
+    "body": "{\"type\":\"https://jammy.dev/problems/conflict\",\"title\":\"Conflict\",\"status\":409}\n"
+  }
+]
