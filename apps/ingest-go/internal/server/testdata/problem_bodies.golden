@@ -70,3 +70,43 @@ status=401
 Content-Type=application/problem+json
 Retry-After=
 body="{\"type\":\"https://jammy.dev/problems/bad_signature\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Replay authentication failed\"}\n"
+== handler_replay_unknown_key
+status=401
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/unknown_key\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Replay authentication failed\"}\n"
+== handler_wire_limit
+status=413
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/payload_too_large\",\"title\":\"Payload Too Large\",\"status\":413,\"detail\":\"Request body exceeds the wire size limit\"}\n"
+== handler_unsupported_content_type
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"unsupported content type\"}\n"
+== handler_unsupported_content_encoding
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"unsupported content encoding\"}\n"
+== handler_invalid_zstd_frame
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"invalid zstd frame\"}\n"
+== handler_invalid_event_batch
+status=400
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"invalid event batch\"}\n"
+== handler_storage_max_payload
+status=413
+Content-Type=application/problem+json
+Retry-After=
+body="{\"type\":\"https://jammy.dev/problems/payload_too_large\",\"title\":\"Payload Too Large\",\"status\":413,\"detail\":\"Batch exceeds the storage max payload; split it into smaller batches\"}\n"
+== handler_storage_unavailable
+status=503
+Content-Type=application/problem+json
+Retry-After=2
+body="{\"type\":\"https://jammy.dev/problems/unavailable\",\"title\":\"Unavailable\",\"status\":503,\"detail\":\"The batch was not stored or its storage was not confirmed; retry with the same batch_id\"}\n"
