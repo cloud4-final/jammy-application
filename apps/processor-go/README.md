@@ -16,42 +16,11 @@ every `STATE_FLUSH_SECONDS`. The admin port serves `/livez`,
 
 ## `latest_state` crash loss and deferral
 
-In-memory `latest_state` entries (newest committed reading per routing key since
-the last successful flush) are lost on a crash, OOM, or `SIGKILL` (graceful
-shutdown runs `flushAtShutdown`). Because failed flushes are re-queued and
-retried, the loss window can exceed one `STATE_FLUSH_SECONDS` interval (`1`s
-default). JetStream redelivery does not recover lost `latest_state` updates:
-in `jetstream` mode, each batch is claimed in `processed_batches`, committed,
-and acknowledged independently of flushing; even if a crash occurs after
-`Commit` and before ACK and JetStream redelivers the batch, the
-`processed_batches` duplicate-claim path skips `CoalesceLatest`, so the
-stored value is only restored after a later event for the same routing key
-and a successful flush.
-
-Observed values, estimates, and unmeasured gaps (Site A, 4 `solar` keys):
-- Observed stream-level arrival p99 is `5.09s` (`raw-a1` `5.089s`, `raw-a2`
-  `5.091s` over 48 intervals each in a 240s `/jsz` poll); with a `1`s flush,
-  ~`6.1s` is an estimate valid only for that Site A 240s stream sample and a
-  successful flush.
-- 24h `summary_1m` per-minute approximation (`60.0/count`) shows p50 `5s` and
-  p99 `5.45s` (`5.4545s`, avg `5.002s`).
-- Event-level recovery p99, real allocation error across minute boundaries,
-  and the G1 criterion are **not confirmed** (unmeasured): `jammy.raw_events`
-  has 0 rows in `jetstream` mode and raw JetStream streams use `interest`
-  retention (messages are deleted after ACK). Observed 24h `summary_1m`
-  per-minute `(max - min)` range sums across the 4 `solar` keys are `1.67` kW
-  (sum of per-key p99s) and `20.51` kW (sum of per-key maxes); these do not
-  bound error across minute boundaries.
-- Reader-side guard: the dispatcher already defaults `ALLOCATION_STATE_MAX_AGE`
-  to `900s` (`apps/dispatcher/main.go:121`; PR #105 moves that default to a
-  shared constant and aligns the dashboard), treating older readings as
-  `no_telemetry` (zero output).
-- Same-tx upsert benchmark was inconclusive (`0` deadlocks/serialization
-  errors, but `+125%` p99 at `keys=4, writers=4` in `10s` x3 medians vs.
-  the opposite direction in one `30s` run). A change to same-tx upsert is
-  deferred until the typical curtailment target size (kW) is known; the
-  reference thresholds (observed range sum / 1%) are `167 kW` (by p99 range
-  sum) and `2,051 kW` (by max range sum), while actual compliance with the 1%
-  criterion remains unconfirmed.
+- **Crash loss**: in-memory latest values per routing key since the last successful flush are lost on crash/OOM/`SIGKILL` (`flushAtShutdown` runs on graceful stop). Failed flushes are re-queued, so the window can exceed one `STATE_FLUSH_SECONDS` (`1s` default).
+- **Redelivery**: an event whose batch is already claimed in `processed_batches` is skipped as a duplicate (claims older than 1 day are pruned, `store.go:92-94`). A later event overwrites DB `latest_state` only if its `event_time` is newer (`store.go:304-308`); a successful flush alone does not guarantee an update.
+- **Site A observations (4 `solar` keys)**: `raw_events` is empty and raw streams use `interest` retention (every interested consumer must ACK before deletion). A 240s `/jsz` poll (48 intervals/stream) measured stream arrival p99 `5.09s` (`raw-a1` `5.089s`, `raw-a2` `5.091s`); `+ 1s` flush gives a `~6.1s` estimate (assumes next message carries that key; excludes processing delay and restart time). 24h `summary_1m` (`60.0/count`) showed p50 `5s`, p99 `5.45s` (`5.4545s`, avg `5.002s`), and `(max - min)` range sums `1.67` kW (p99) and `20.51` kW (max).
+- **Unconfirmed**: key-level recovery and minute-boundary error were not measured, and the representative curtailment target is unknown, so the G1 criterion is unconfirmed (`167`/`2,051 kW` are arithmetic only: observed range sums / `0.01`).
+- **Same-tx deferral**: bench had `0` deadlocks/serialization errors, with `keys=4, writers=4` p99 `+125%` (`10s`×3 medians) vs. `255.3→47.19ms` (`30s`×1). Same-tx is deferred until those unconfirmed items are known.
+- **Dispatcher guard**: default `ALLOCATION_STATE_MAX_AGE` is `900s` (`apps/dispatcher/main.go:121`); stale values get `no_telemetry` and zero allocation in `ranking` (`ranking.go:117-118,195-197`) and weight `0` in `proportional` (`dispatch/dispatcher.go:423-435,471-476`).
 
 Run `go test -race ./apps/processor-go/...` with Docker running.
