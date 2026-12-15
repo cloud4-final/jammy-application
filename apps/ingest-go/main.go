@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb"
 	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/buildinfo"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/dbx"
 	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
@@ -50,7 +50,7 @@ type settings struct {
 // summary lists the effective settings for the startup line. It holds no URLs or credentials.
 func (cfg settings) summary() []any {
 	attrs := []any{
-		"version", buildVersion(), "site", cfg.SiteID, "mode", cfg.PipelineMode,
+		"version", buildinfo.Version(), "site", cfg.SiteID, "mode", cfg.PipelineMode,
 		"max_body_bytes", cfg.intake.MaxBody, "max_decoded_bytes", cfg.intake.MaxDecoded,
 		"max_inflight", cfg.intake.Inflight, "inflight_bytes", cfg.intake.InflightBytes,
 		"gate_max_past", cfg.intake.Gate.MaxPast.String(), "gate_max_future", cfg.intake.Gate.MaxFuture.String(),
@@ -72,18 +72,6 @@ func (cfg settings) summary() []any {
 			"lease_gate", cfg.leaseGrace.String())
 	}
 	return append(attrs, "write_fence", cfg.fence != nil)
-}
-
-// buildVersion is the VCS revision stamped into the binary, or "unknown".
-func buildVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" {
-				return setting.Value[:min(len(setting.Value), 12)]
-			}
-		}
-	}
-	return "unknown"
 }
 
 func load() (settings, error) {

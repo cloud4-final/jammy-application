@@ -1,6 +1,10 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+
+	problemlib "github.com/cloud4-final/jammy-application/libs/go/problem"
+)
 
 type problemSpec struct {
 	status        int
@@ -35,11 +39,6 @@ func problem(code string) response {
 
 func problemWithStatus(code string, status int) response {
 	spec := problems[code]
-	body := mustJSON(struct {
-		Type   string `json:"type"`
-		Title  string `json:"title"`
-		Status int    `json:"status"`
-		Detail string `json:"detail"`
-	}{"https://jammy.dev/problems/" + code, spec.title, status, spec.detail})
+	body := problemlib.JSON(code, spec.title, status, spec.detail)
 	return response{status: status, header: http.Header{"Content-Type": {"application/problem+json"}}, body: body}
 }

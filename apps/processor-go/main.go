@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"math"
 	"os"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/sourcejs"
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/state"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/buildinfo"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/dbx"
 	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
@@ -50,24 +50,12 @@ type settings struct {
 // summary lists the effective settings for the startup line. It holds no URLs or credentials.
 func (cfg settings) summary() []any {
 	return []any{
-		"version", buildVersion(), "site", cfg.SiteID, "mode", cfg.PipelineMode,
+		"version", buildinfo.Version(), "site", cfg.SiteID, "mode", cfg.PipelineMode,
 		"streams", cfg.streams, "consumer", cfg.consumer, "fetch_batch", cfg.fetch,
 		"max_ack_pending", cfg.maxPending, "max_deliver", cfg.maxDeliver, "ack_wait", cfg.ackWait.String(),
 		"state_flush", cfg.stateFlush.String(), "gate_max_past", cfg.lookback.String(),
 		"decode_limit_bytes", cfg.decodeLimit, "db_pool_max", cfg.dbPoolMax, "write_fence", cfg.fence != nil,
 	}
-}
-
-// buildVersion is the VCS revision stamped into the binary, or "unknown".
-func buildVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" {
-				return setting.Value[:min(len(setting.Value), 12)]
-			}
-		}
-	}
-	return "unknown"
 }
 
 func load() (settings, error) {
