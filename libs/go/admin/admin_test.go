@@ -2,8 +2,10 @@ package admin
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,22 +80,55 @@ func checkStatus(t *testing.T, server http.Handler, path string, want int) {
 }
 
 func TestPprofDisabledByDefault(t *testing.T) {
+	t.Setenv("ADMIN_PPROF", "")
 	server := New(9090, nil)
-	response := httptest.NewRecorder()
-	server.ServeHTTP(response, httptest.NewRequest("GET", "/debug/pprof/", nil))
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", response.Code)
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/profile", "/debug/pprof/cmdline", "/debug/pprof/symbol"} {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Errorf("%s status = %d, want 404", path, response.Code)
+		}
 	}
 }
 
 func TestPprofEnabledByEnv(t *testing.T) {
 	t.Setenv("ADMIN_PPROF", "true")
 	server := New(9090, nil)
-	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap?debug=1", "/debug/pprof/goroutine?debug=1", "/debug/pprof/profile?seconds=1"} {
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap?debug=1", "/debug/pprof/goroutine?debug=1", "/debug/pprof/profile?seconds=1", "/debug/pprof/cmdline"} {
 		response := httptest.NewRecorder()
 		server.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
 		if response.Code != http.StatusOK {
 			t.Errorf("%s status = %d, want 200", path, response.Code)
 		}
+	}
+}
+
+func TestPprofSymbolAcceptsPost(t *testing.T) {
+	t.Setenv("ADMIN_PPROF", "true")
+	server := New(9090, nil)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest("POST", "/debug/pprof/symbol", strings.NewReader("0x1")))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+}
+
+func TestPprofProfileOutlivesWriteTimeout(t *testing.T) {
+	t.Setenv("ADMIN_PPROF", "true")
+	server := New(9090, nil)
+	ts := httptest.NewUnstartedServer(server)
+	ts.Config.WriteTimeout = time.Second
+	ts.Start()
+	t.Cleanup(ts.Close)
+	response, err := http.Get(ts.URL + "/debug/pprof/profile?seconds=2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if _, err := io.Copy(io.Discard, response.Body); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
 	}
 }
