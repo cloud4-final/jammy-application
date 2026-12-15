@@ -8,10 +8,12 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"strconv"
 	"sync/atomic"
 	"time"
 
+	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/obs"
 )
 
@@ -35,6 +37,15 @@ func NewWithMiddleware(port int, checks map[string]func(context.Context) bool, w
 	})
 	mux.HandleFunc("GET /readyz", server.readyz)
 	mux.Handle("GET /metrics", obs.MetricsHandler())
+	if enabled, _ := config.Lookup("ADMIN_PPROF", "false"); enabled == "true" {
+		mux.HandleFunc("GET /debug/pprof/", pprof.Index)
+		mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+		mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("GET /debug/pprof/profile", func(w http.ResponseWriter, r *http.Request) {
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+			pprof.Profile(w, r)
+		})
+	}
 	var handler http.Handler = mux
 	if wrap != nil {
 		handler = wrap(handler)

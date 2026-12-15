@@ -76,3 +76,24 @@ func checkStatus(t *testing.T, server http.Handler, path string, want int) {
 		t.Fatalf("%s status = %d, want %d", path, response.Code, want)
 	}
 }
+
+func TestPprofDisabledByDefault(t *testing.T) {
+	server := New(9090, nil)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest("GET", "/debug/pprof/", nil))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", response.Code)
+	}
+}
+
+func TestPprofEnabledByEnv(t *testing.T) {
+	t.Setenv("ADMIN_PPROF", "true")
+	server := New(9090, nil)
+	for _, path := range []string{"/debug/pprof/", "/debug/pprof/heap?debug=1", "/debug/pprof/goroutine?debug=1", "/debug/pprof/profile?seconds=1"} {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		if response.Code != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", path, response.Code)
+		}
+	}
+}
