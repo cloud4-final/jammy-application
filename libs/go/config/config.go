@@ -33,25 +33,7 @@ func Lookup(name, fallback string) (string, error) {
 	return fallback, nil
 }
 
-// Env panics on unreadable configuration. Use Lookup to handle errors.
-func Env(name, def string) string {
-	value, err := Lookup(name, def)
-	if err != nil {
-		panic(err)
-	}
-	return value
-}
-
-// MustEnv requires a nonempty value.
-func MustEnv(name string) string {
-	value := Env(name, "")
-	if value == "" {
-		panic(name + " is required")
-	}
-	return value
-}
-
-func LoadCommon() (Common, error) {
+func lookupIdentity() (Common, error) {
 	var cfg Common
 	hostname, err := os.Hostname()
 	if err != nil {
@@ -64,13 +46,43 @@ func LoadCommon() (Common, error) {
 		{"SITE_ID", "", &cfg.SiteID},
 		{"INSTANCE_ID", hostname, &cfg.InstanceID},
 		{"LOG_LEVEL", "info", &cfg.LogLevel},
-		{"PIPELINE_MODE", "jetstream", &cfg.PipelineMode},
 	}
 	for _, setting := range settings {
 		*setting.dest, err = Lookup(setting.name, setting.fallback)
 		if err != nil {
-			return Common{}, err
+			return cfg, err
 		}
+	}
+	return cfg, nil
+}
+
+func LoadCommonNoSite() (Common, error) {
+	c, err := lookupIdentity()
+	if err != nil {
+		return c, err
+	}
+	var level slog.Level
+	if level.UnmarshalText([]byte(c.LogLevel)) != nil {
+		return c, errors.New("invalid LOG_LEVEL")
+	}
+	port, err := Lookup("ADMIN_PORT", "9090")
+	if err != nil {
+		return c, err
+	}
+	if c.AdminPort, err = strconv.Atoi(port); err != nil || c.AdminPort < 1 || c.AdminPort > 65535 {
+		return c, errors.New("ADMIN_PORT must be between 1 and 65535")
+	}
+	return c, nil
+}
+
+func LoadCommon() (Common, error) {
+	cfg, err := lookupIdentity()
+	if err != nil {
+		return Common{}, err
+	}
+	cfg.PipelineMode, err = Lookup("PIPELINE_MODE", "jetstream")
+	if err != nil {
+		return Common{}, err
 	}
 	if cfg.SiteID == "" {
 		return Common{}, errors.New("SITE_ID is required")
