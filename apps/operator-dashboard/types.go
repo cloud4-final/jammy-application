@@ -2,31 +2,25 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-type timestamp time.Time
-
-func (v *timestamp) Scan(src any) error {
-	t, ok := src.(time.Time)
-	if !ok {
-		return fmt.Errorf("cannot scan %T into timestamp", src)
-	}
-	*v = timestamp(t)
-	return nil
-}
+type timestamp struct{ pgtype.Timestamptz }
 
 func (v timestamp) MarshalJSON() ([]byte, error) {
-	t := time.Time(v)
+	if !v.Valid {
+		return []byte("null"), nil
+	}
+	if v.InfinityModifier != pgtype.Finite {
+		return json.Marshal(int8(v.InfinityModifier))
+	}
 	layout := "2006-01-02T15:04:05Z"
-	if t.Nanosecond() != 0 {
+	if v.Time.Nanosecond() != 0 {
 		layout = "2006-01-02T15:04:05.000000Z"
 	}
-	return json.Marshal(t.UTC().Format(layout))
+	return json.Marshal(v.Time.UTC().Format(layout))
 }
 
 type decimal struct{ pgtype.Numeric }
@@ -162,14 +156,14 @@ type AllocationReason struct {
 }
 
 type selectedInstruction struct {
-	AllocationMode *string   `db:"allocation_mode"`
-	Body           []byte    `db:"body"`
-	CommandStatus  *string   `db:"command_status"`
-	InstructionID  string    `db:"instruction_id"`
-	ObservedAt     time.Time `db:"observed_at"`
-	Reasons        []string  `db:"reasons"`
-	StartMinute    time.Time `db:"start_minute"`
-	Status         string    `db:"status"`
-	ValidUntil     time.Time `db:"valid_until"`
-	Verdict        *string   `db:"verdict"`
+	AllocationMode *string            `db:"allocation_mode"`
+	Body           []byte             `db:"body"`
+	CommandStatus  *string            `db:"command_status"`
+	InstructionID  string             `db:"instruction_id"`
+	ObservedAt     pgtype.Timestamptz `db:"observed_at"`
+	Reasons        []string           `db:"reasons"`
+	StartMinute    pgtype.Timestamptz `db:"start_minute"`
+	Status         string             `db:"status"`
+	ValidUntil     pgtype.Timestamptz `db:"valid_until"`
+	Verdict        *string            `db:"verdict"`
 }
