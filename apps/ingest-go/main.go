@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/leasegate"
 	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/server"
 	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkdb"
 	"github.com/cloud4-final/jammy-application/apps/ingest-go/internal/sinkjs"
@@ -43,6 +44,7 @@ type settings struct {
 	quarantineReps    int
 	publishRetryTotal time.Duration
 	fence             *leasefence.Fence
+	leaseGrace        time.Duration // 0: lease gate off
 }
 
 // summary lists the effective settings for the startup line. It holds no URLs or credentials.
@@ -66,7 +68,8 @@ func (cfg settings) summary() []any {
 			"stream", cfg.stream, "js_retention", retention, "js_discard", discard,
 			"js_replicas", cfg.replicas, "quarantine_replicas", cfg.quarantineReps,
 			"js_max_age", cfg.maxAge.String(), "js_max_bytes", cfg.maxBytes,
-			"publish_retry_total", cfg.publishRetryTotal.String())
+			"publish_retry_total", cfg.publishRetryTotal.String(),
+			"lease_gate", cfg.leaseGrace.String())
 	}
 	return append(attrs, "write_fence", cfg.fence != nil)
 }
@@ -206,6 +209,9 @@ func load() (settings, error) {
 		if strings.ContainsAny(cfg.stream, ">*. /\\\t\r\n") {
 			return settings{}, errors.New("invalid INGEST_STREAM")
 		}
+		if cfg.leaseGrace, err = leaseGate(); err != nil {
+			return settings{}, err
+		}
 	} else {
 		if _, err := dbx.LoadConfig(); err != nil {
 			return settings{}, err
@@ -216,6 +222,33 @@ func load() (settings, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// leaseGate reads the optional ingest lease gate. Only the active-site ingest
+// (A) enables it; the standby site always accepts into its own stream.
+func leaseGate() (time.Duration, error) {
+	value, err := config.Lookup("INGEST_LEASE_GATE", "false")
+	if err != nil {
+		return 0, err
+	}
+	enabled, err := config.ParseBool(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid INGEST_LEASE_GATE: %w", err)
+	}
+	if !enabled {
+		return 0, nil
+	}
+	if _, err := dbx.LoadConfig(); err != nil {
+		return 0, err
+	}
+	value, err = config.Lookup("INGEST_LEASE_GATE_SECONDS", "165")
+	if err != nil {
+		return 0, err
+	}
+	if number, err := strconv.ParseUint(value, 10, 63); err != nil || number == 0 {
+		return 0, errors.New("INGEST_LEASE_GATE_SECONDS must be a positive integer")
+	}
+	return config.ParseDuration("INGEST_LEASE_GATE_SECONDS", value)
 }
 
 // replicas reads a JetStream replica count. Only jetstream mode uses it.
@@ -280,6 +313,14 @@ func (cfg settings) run(ctx context.Context) error {
 	handler, err := server.New(cfg.intake, sink, meter)
 	if err != nil {
 		return err
+	}
+	if cfg.leaseGrace > 0 {
+		pool, err := dbx.Open(ctx)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		handler.SetGate(leasegate.New(cfg.SiteID, cfg.leaseGrace, pool).Check)
 	}
 	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{"store": handler.Ready})
 	if err := probe.Start(); err != nil {
