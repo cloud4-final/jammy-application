@@ -10,7 +10,7 @@ func JSON(code, title string, status int, detail string) []byte {
 		Type   string `json:"type"`
 		Title  string `json:"title"`
 		Status int    `json:"status"`
-		Detail string `json:"detail,omitempty"`
+		Detail string `json:"detail"`
 	}{"https://jammy.dev/problems/" + code, title, status, detail})
 	if err != nil {
 		panic(err)

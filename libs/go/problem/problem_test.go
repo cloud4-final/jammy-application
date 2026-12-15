@@ -7,9 +7,9 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/problem"
 )
 
-func TestProblemJSONOmitsEmptyDetail(t *testing.T) {
+func TestProblemJSONEmptyDetailIsSerialized(t *testing.T) {
 	got := string(problem.JSON("bad_request", "Bad Request", 400, ""))
-	want := `{"type":"https://jammy.dev/problems/bad_request","title":"Bad Request","status":400}`
+	want := `{"type":"https://jammy.dev/problems/bad_request","title":"Bad Request","status":400,"detail":""}`
 	if got != want {
 		t.Fatalf("got %s, want %s", got, want)
 	}
