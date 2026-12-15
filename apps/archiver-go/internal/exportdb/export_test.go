@@ -146,17 +146,27 @@ func TestFinalOtherErrorOrSuccessResetsStreak(t *testing.T) {
 	results := []error{errLockTimeout, errLockTimeout, errors.New("other"), errLockTimeout, nil}
 	i := 0
 	e.next = func(context.Context) (bool, error) { err := results[i]; i++; return false, err }
-	for range 3 {
-		e.ExportNext(context.Background())
+	for i := range 3 {
+		_, err := e.ExportNext(context.Background())
+		if want := i < 2; IsLockTimeout(err) != want {
+			t.Fatalf("ExportNext #%d err = %v, lock timeout want %v", i+1, err, want)
+		}
+		if err == nil {
+			t.Fatalf("ExportNext #%d err = nil, want error", i+1)
+		}
 	}
 	if got := e.LockBackoff(); got != 0 {
 		t.Fatalf("LockBackoff after other error = %v, want 0", got)
 	}
-	e.ExportNext(context.Background())
+	if _, err := e.ExportNext(context.Background()); !IsLockTimeout(err) {
+		t.Fatalf("ExportNext #4 err = %v, want lock timeout", err)
+	}
 	if got := e.LockBackoff(); got != 2*time.Second {
 		t.Fatalf("LockBackoff = %v, want 2s", got)
 	}
-	e.ExportNext(context.Background())
+	if _, err := e.ExportNext(context.Background()); err != nil {
+		t.Fatalf("ExportNext #5 err = %v, want nil", err)
+	}
 	if got := e.LockBackoff(); got != 0 {
 		t.Fatalf("LockBackoff after success = %v, want 0", got)
 	}
