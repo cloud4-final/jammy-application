@@ -93,3 +93,32 @@ func TestLockTimeoutAlertFromTenthConsecutive(t *testing.T) {
 		}
 	}
 }
+
+func TestOtherErrorResetsLockTimeoutStreak(t *testing.T) {
+	e := &Exporter{}
+	for range 9 {
+		e.observe(errLockTimeout, nil)
+	}
+	e.observe(errors.New("other"), nil)
+	e.observe(errLockTimeout, nil)
+	if got := e.LockBackoff(); got != 2*time.Second {
+		t.Fatalf("LockBackoff = %v, want 2s", got)
+	}
+	if e.LockTimeoutAlert() {
+		t.Fatal("alert raised after streak was broken")
+	}
+}
+
+func TestOtherErrorAfterAlertStreakClearsAlertAndBackoff(t *testing.T) {
+	e := &Exporter{}
+	for range 12 {
+		e.observe(errLockTimeout, nil)
+	}
+	e.observe(errors.New("other"), nil)
+	if e.LockTimeoutAlert() {
+		t.Fatal("alert still raised after non lock timeout error")
+	}
+	if got := e.LockBackoff(); got != 0 {
+		t.Fatalf("LockBackoff = %v, want 0", got)
+	}
+}

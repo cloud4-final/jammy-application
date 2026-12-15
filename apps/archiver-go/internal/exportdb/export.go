@@ -198,14 +198,13 @@ func IsLockTimeout(err error) bool {
 }
 
 func (e *Exporter) observe(err error, prepared *preparedExport) {
-	switch {
-	case err == nil:
+	if !IsLockTimeout(err) {
 		e.lockTimeouts = 0
-	case IsLockTimeout(err):
-		e.lockTimeouts++
-		if prepared != nil {
-			e.pending = prepared
-		}
+		return
+	}
+	e.lockTimeouts++
+	if prepared != nil {
+		e.pending = prepared
 	}
 }
 

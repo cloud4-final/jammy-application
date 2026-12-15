@@ -407,7 +407,8 @@ func (cfg settings) run(ctx context.Context) error {
 			for ctx.Err() == nil {
 				work, span := tracer.Start(context.WithoutCancel(ctx), "archive.export")
 				exported, err := exporter.ExportNext(work)
-				if exportdb.IsLockTimeout(err) {
+				lockTimeout := exportdb.IsLockTimeout(err)
+				if lockTimeout {
 					lockTimeouts.Add(work, 1)
 				}
 				if err != nil {
@@ -416,13 +417,15 @@ func (cfg settings) run(ctx context.Context) error {
 					span.RecordError(err)
 					span.SetStatus(codes.Error, err.Error())
 					slog.WarnContext(work, "Direct DB archive export failed", "reason", reason, "error", err)
-					if exporter.LockTimeoutAlert() {
+					if lockTimeout && exporter.LockTimeoutAlert() {
 						slog.ErrorContext(work, "Direct DB archive parent lock not acquired", "backoff", exporter.LockBackoff(), "error", err)
 					}
 				}
 				span.End()
-				if err != nil {
+				if lockTimeout {
 					pause(ctx, max(sourcejs.RetryWait, exporter.LockBackoff()))
+				} else if err != nil {
+					pause(ctx, sourcejs.RetryWait)
 				} else if !exported {
 					pause(ctx, cfg.flushInterval)
 				}
