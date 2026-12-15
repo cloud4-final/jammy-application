@@ -32,6 +32,9 @@ func (v timestamp) MarshalJSON() ([]byte, error) {
 type decimal struct{ pgtype.Numeric }
 
 func (v decimal) MarshalJSON() ([]byte, error) {
+	if !v.Valid || (v.Int == nil && !v.NaN && v.InfinityModifier == pgtype.Finite) {
+		return []byte("null"), nil
+	}
 	return json.Marshal(formatDecimal(v.Numeric))
 }
 
