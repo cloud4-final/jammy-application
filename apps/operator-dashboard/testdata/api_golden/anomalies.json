@@ -1,0 +1,1 @@
+[{"details":{},"kind":"over_capacity","routing_key":"plant-b","window_end":"<timestamp>","window_start":"<timestamp>"},{"details":{"kw":10.50,"big":12345678901234567890,"nested":{"list":[],"none":null}},"kind":"drop","routing_key":"plant-a","window_end":"<timestamp>","window_start":"<timestamp>"}]
