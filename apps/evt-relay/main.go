@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"regexp"
-	"strconv"
 	"time"
 
 	"github.com/cloud4-final/jammy-application/apps/evt-relay/internal/publish"
@@ -45,12 +44,9 @@ func load() (settings, error) {
 	}
 	cfg.Common = common
 	for _, name := range []string{"DATABASE_URL", "NATS_URL"} {
-		value, err := config.Lookup(name, "")
+		value, err := config.Required(name)
 		if err != nil {
 			return cfg, err
-		}
-		if value == "" {
-			return cfg, errors.New(name + " is required")
 		}
 		if name == "NATS_URL" {
 			if err := natsx.ValidateURL(value); err != nil {
@@ -58,96 +54,59 @@ func load() (settings, error) {
 			}
 		}
 	}
-	lookup := func(name, fallback string) string {
-		if err != nil {
-			return ""
-		}
-		var value string
-		value, err = config.Lookup(name, fallback)
-		return value
-	}
-
-	site := lookup("EVT_SUBJECT_SITE", "")
-	name := lookup("EVT_RELAY_NAME", service)
-	tableList := lookup("EVT_TABLES", "instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents")
-	startMode := lookup("EVT_START_MODE", "all")
-	create := lookup("EVT_CREATE_STREAMS", "false")
-	batch := lookup("EVT_BATCH_SIZE", "500")
-	replicas := lookup("EVT_STREAM_REPLICAS", "3")
-	if err != nil {
+	r := &cfg.relay
+	if r.Site, err = config.Required("EVT_SUBJECT_SITE"); err != nil {
 		return cfg, err
 	}
-	if site == "" {
-		return cfg, errors.New("EVT_SUBJECT_SITE is required")
-	}
-	if !siteToken.MatchString(site) {
+	if !siteToken.MatchString(r.Site) {
 		return cfg, errors.New("EVT_SUBJECT_SITE must match ^[a-z0-9][a-z0-9-]*$")
 	}
-	if name == "" {
+	if r.Name, err = config.Lookup("EVT_RELAY_NAME", service); err != nil {
+		return cfg, err
+	}
+	if r.Name == "" {
 		return cfg, errors.New("EVT_RELAY_NAME must not be empty")
 	}
-	names, err := config.ParseList(tableList)
-	if err != nil {
-		return cfg, fmt.Errorf("EVT_TABLES: %w", err)
-	}
-	specs, err := tables.Select(names)
+	names, err := config.List("EVT_TABLES", "instructions,commands,compliance,leader_generation,site_lease_state,summary_1m,incidents")
 	if err != nil {
 		return cfg, err
 	}
-	if startMode != "all" && startMode != "now" {
+	if r.Tables, err = tables.Select(names); err != nil {
+		return cfg, err
+	}
+	if r.StartMode, err = config.Lookup("EVT_START_MODE", "all"); err != nil {
+		return cfg, err
+	}
+	if r.StartMode != "all" && r.StartMode != "now" {
 		return cfg, errors.New("EVT_START_MODE must be all or now")
 	}
-	if cfg.createStreams, err = config.ParseBool(create); err != nil {
-		return cfg, fmt.Errorf("EVT_CREATE_STREAMS: %w", err)
+	if cfg.createStreams, err = config.Bool("EVT_CREATE_STREAMS", "false"); err != nil {
+		return cfg, err
 	}
-	batchSize, err := intRange("EVT_BATCH_SIZE", batch, 1, 10000)
+	batch, err := config.IntRange("EVT_BATCH_SIZE", "500", 1, 10000)
 	if err != nil {
 		return cfg, err
 	}
-	if cfg.replicas, err = intRange("EVT_STREAM_REPLICAS", replicas, 1, 5); err != nil {
+	replicas, err := config.IntRange("EVT_STREAM_REPLICAS", "3", 1, 5)
+	if err != nil {
 		return cfg, err
 	}
-
-	var poll, status, lookback time.Duration
-	for _, item := range []struct {
-		name, fallback string
-		dest           *time.Duration
-		min, max       time.Duration
-	}{
-		{"EVT_POLL_INTERVAL", "2s", &poll, time.Second, 0},
-		{"EVT_STATUS_POLL_INTERVAL", "30s", &status, time.Second, 0},
-		{"EVT_SUMMARY_LOOKBACK", "2h", &lookback, 0, 24 * time.Hour},
-		{"EVT_STREAM_MAX_AGE", "72h", &cfg.maxAge, 0, 0},
-	} {
-		value, err := config.Lookup(item.name, item.fallback)
-		if err != nil {
-			return cfg, err
-		}
-		if *item.dest, err = config.ParseDuration(item.name, value); err != nil {
-			return cfg, err
-		}
-		if *item.dest < item.min {
-			return cfg, fmt.Errorf("%s must be at least %s", item.name, item.min)
-		}
-		if item.max > 0 && *item.dest > item.max {
-			return cfg, fmt.Errorf("%s must be at most %s", item.name, item.max)
-		}
+	cfg.replicas, r.BatchSize = int(replicas), int(batch)
+	if r.PollInterval, err = config.DurationRange("EVT_POLL_INTERVAL", "2s", time.Second, 0); err != nil {
+		return cfg, err
 	}
-	cfg.relay = relay.Config{
-		Name: name, Site: site, StartMode: startMode, Tables: specs, BatchSize: batchSize,
-		Lookback: lookback, PollInterval: poll, StatusInterval: status,
-		PrepareRetry: 30 * time.Second,
-		BatchTimeout: max(time.Second, cfg.ShutdownTimeout-2*time.Second),
+	if r.StatusInterval, err = config.DurationRange("EVT_STATUS_POLL_INTERVAL", "30s", time.Second, 0); err != nil {
+		return cfg, err
 	}
+	if r.Lookback, err = config.DurationRange("EVT_SUMMARY_LOOKBACK", "2h", 0, 24*time.Hour); err != nil {
+		return cfg, err
+	}
+	if cfg.maxAge, err = config.Duration("EVT_STREAM_MAX_AGE", "72h"); err != nil {
+		return cfg, err
+	}
+	r.PrepareRetry = 30 * time.Second
+	r.BatchTimeout = max(time.Second, cfg.ShutdownTimeout-2*time.Second)
 	return cfg, nil
-}
-
-func intRange(name, value string, low, high int) (int, error) {
-	number, err := strconv.Atoi(value)
-	if err != nil || number < low || number > high {
-		return 0, fmt.Errorf("%s must be from %d to %d", name, low, high)
-	}
-	return number, nil
 }
 
 func (cfg settings) classes() []string {
