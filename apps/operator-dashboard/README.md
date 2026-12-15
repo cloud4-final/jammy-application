@@ -20,7 +20,7 @@ observed reductions shown from seeded compliance records are fixture data.
 | `DASHBOARD_USERS_FILE` | required | Path to a JSON object mapping Basic auth usernames to passwords |
 | `DASHBOARD_HMAC_SECRET_FILE` or `DASHBOARD_HMAC_SECRET` | required | HMAC secret for the fixed key ID `dashboard`. The file takes precedence. |
 | `INSTRUCTION_API_URL` | required | Instruction API HTTP(S) origin, such as `http://127.0.0.1:18080` |
-| `ALLOCATION_STATE_MAX_AGE` | `120s` | Maximum age for current output. Use the dispatcher’s setting. |
+| `ALLOCATION_STATE_MAX_AGE` | `900s` | Maximum age for current output. Use the dispatcher’s setting. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | Grace period before the observation bucket. Use the dispatcher’s setting. |
 | `HTTP_PORT` | `8080` | Authenticated dashboard |
 | `ADMIN_PORT` | `9090` | `/livez`, `/readyz` (PostgreSQL), and `/metrics` |

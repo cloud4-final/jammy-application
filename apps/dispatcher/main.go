@@ -118,7 +118,7 @@ func load() (settings, error) {
 		return settings{}, err
 	}
 	cfg.graceSeconds = int64(grace / time.Second)
-	maxAge, err := config.Lookup("ALLOCATION_STATE_MAX_AGE", "900s")
+	maxAge, err := config.Lookup("ALLOCATION_STATE_MAX_AGE", config.AllocationStateMaxAge)
 	if err != nil {
 		return settings{}, err
 	}

@@ -61,7 +61,7 @@ func loadSettings() (settings, error) {
 		name, fallback string
 		dest           *int64
 	}{
-		{"ALLOCATION_STATE_MAX_AGE", "120s", &cfg.stateMaxAge},
+		{"ALLOCATION_STATE_MAX_AGE", config.AllocationStateMaxAge, &cfg.stateMaxAge},
 		{"COMPLIANCE_GRACE_SECONDS", "120", &cfg.graceSeconds},
 	} {
 		value, err := config.Lookup(item.name, item.fallback)
