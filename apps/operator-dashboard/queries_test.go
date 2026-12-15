@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -27,6 +28,43 @@ func TestSQLTypesKeepPythonJSONPresentation(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkEqual(t, formatDecimal(n), want)
+	}
+}
+
+func TestNullDecimalMarshalsAsNull(t *testing.T) {
+	var null pgtype.Numeric
+	if err := null.Scan(nil); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]decimal{"zero value": {}, "scanned NULL": {null}} {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		checkEqual(t, string(data), "null")
+	}
+	var nan pgtype.Numeric
+	if err := nan.Scan("NaN"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(decimal{nan})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkEqual(t, string(data), `"NaN"`)
+}
+
+func TestTimestampKeepsPythonJSONPresentation(t *testing.T) {
+	kst := time.FixedZone("KST", 9*3600)
+	for want, value := range map[string]time.Time{
+		`"2026-12-07T23:00:00.100000Z"`: time.Date(2026, 12, 8, 8, 0, 0, 100_000_000, kst),
+		`"2026-12-07T23:00:00Z"`:        time.Date(2026, 12, 8, 8, 0, 0, 0, kst),
+	} {
+		data, err := json.Marshal(timestamp(value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkEqual(t, string(data), want)
 	}
 }
 
