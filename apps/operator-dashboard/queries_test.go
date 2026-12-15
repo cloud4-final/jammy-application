@@ -265,11 +265,11 @@ func TestCurrentOutputAtFreshnessBoundary(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				result, err := fetchOne(ctx, tx, overviewSQL, float64(cfg.stateMaxAge))
-				if err != nil {
+				var result Overview
+				if err := tx.QueryRow(ctx, overviewSQL, float64(cfg.stateMaxAge)).Scan(&result.TotalPowerKW, &result.PlantCount); err != nil {
 					t.Fatal(err)
 				}
-				if got := formatDecimal(result["total_power_kw"].(pgtype.Numeric)); got != tc.want {
+				if got := formatDecimal(result.TotalPowerKW.Numeric); got != tc.want {
 					t.Errorf("reading age %.0fs: got %s kW, want %s kW", tc.age, got, tc.want)
 				}
 			}
