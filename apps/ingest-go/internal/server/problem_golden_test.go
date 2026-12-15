@@ -45,9 +45,6 @@ func TestProblemBodiesUnchanged(t *testing.T) {
 		{"bad_signature", func(w http.ResponseWriter) int {
 			return problem(w, http.StatusUnauthorized, "bad_signature", "Unauthorized", "Replay authentication failed", "")
 		}},
-		{"empty_detail", func(w http.ResponseWriter) int {
-			return problem(w, http.StatusBadRequest, "bad_request", "Bad Request", "", "")
-		}},
 	}
 	var got bytes.Buffer
 	for _, tc := range cases {

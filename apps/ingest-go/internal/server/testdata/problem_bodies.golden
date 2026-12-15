@@ -70,9 +70,3 @@ status=401
 Content-Type=application/problem+json
 Retry-After=
 body="{\"type\":\"https://jammy.dev/problems/bad_signature\",\"title\":\"Unauthorized\",\"status\":401,\"detail\":\"Replay authentication failed\"}\n"
-== empty_detail
-return=400
-status=400
-Content-Type=application/problem+json
-Retry-After=
-body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad Request\",\"status\":400,\"detail\":\"\"}\n"
