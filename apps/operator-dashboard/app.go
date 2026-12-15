@@ -75,15 +75,19 @@ func writeJSON(w http.ResponseWriter, status int, contentType string, body any) 
 	_, _ = w.Write(data)
 }
 
+var detailCodes = map[int]string{
+	401: "unauthorized", 404: "not_found", 405: "method_not_allowed", 503: "database_unavailable",
+}
+
 func detail(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, "application/json", map[string]string{"detail": message})
+	problem(w, status, detailCodes[status], message, message)
 }
 
 func queryResponse(w http.ResponseWriter, route string, data any, err error) {
 	switch {
 	case errors.Is(err, errStoredInstruction):
 		slog.Error("query failed", "error", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		problem(w, http.StatusInternalServerError, "internal_error", "Internal Server Error", "Internal Server Error")
 	case err != nil:
 		slog.Warn("query failed", "route", route, "error", err)
 		detail(w, 503, "Database unavailable")
@@ -274,6 +278,9 @@ func integerQuery(w http.ResponseWriter, r *http.Request, name string, fallback,
 			return int(n.Int64()), true
 		}
 	}
-	writeJSON(w, 422, "application/json", map[string]any{"detail": []any{issue}})
+	writeJSON(w, 422, "application/problem+json", map[string]any{
+		"type": "https://jammy.dev/problems/validation_error", "title": "Request validation failed", "status": 422,
+		"detail": []any{issue},
+	})
 	return 0, false
 }

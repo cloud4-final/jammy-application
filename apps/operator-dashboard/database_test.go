@@ -134,8 +134,8 @@ func TestDashboardReconnectsAfterStandbyPromotion(t *testing.T) {
 	assertReadiness(t, probe, 200, "ok")
 
 	docker(t, "stop", "-t", "1", standby)
-	data := decodeResponse[map[string]string](t, get(h, "/api/overview"), 503)
-	if data["detail"] != "Database unavailable" {
+	data := decodeResponse[map[string]any](t, get(h, "/api/overview"), 503)
+	if data["detail"] != "Database unavailable" || data["title"] != "Database unavailable" {
 		t.Fatalf("unexpected database failure response: %v", data)
 	}
 	assertReadiness(t, probe, 503, "fail")

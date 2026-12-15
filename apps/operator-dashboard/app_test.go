@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -111,7 +112,7 @@ func TestPublicRoutesRequireBasicAuth(t *testing.T) {
 	for _, path := range []string{"/", "/static/app.js", "/api/overview"} {
 		for _, auth := range [][2]string{{"", ""}, {"unknown", "password"}, {"operator", "wrong"}} {
 			w := request(h, http.MethodGet, path, strings.NewReader(""), auth[0], auth[1])
-			data := decodeResponse[map[string]string](t, w, 401)
+			data := decodeResponse[map[string]any](t, w, 401)
 			secure := w.Header().Get("Content-Security-Policy") == "default-src 'self'; frame-ancestors 'none'" &&
 				w.Header().Get("X-Content-Type-Options") == "nosniff"
 			if !secure || w.Header().Get("WWW-Authenticate") != `Basic realm="jammy-dashboard"` ||
@@ -120,6 +121,64 @@ func TestPublicRoutesRequireBasicAuth(t *testing.T) {
 				t.Fatalf("%s: headers %v, body %v", path, w.Header(), data)
 			}
 		}
+	}
+}
+
+func TestErrorsAreProblemJSONWithLegacyDetail(t *testing.T) {
+	h := newApp(nil, testSettings(), nil)
+	unauthorized := request(h, http.MethodGet, "/api/overview", strings.NewReader(""), "", "")
+	notFound := get(h, "/nope")
+	notAllowed := request(h, http.MethodPost, "/api/overview", strings.NewReader(""), "operator", "password")
+	unavailable := httptest.NewRecorder()
+	queryResponse(unavailable, "/api/overview", nil, errors.New("connection refused"))
+	internal := httptest.NewRecorder()
+	queryResponse(internal, "/api/plants/", nil, errStoredInstruction)
+	for _, tc := range []struct {
+		w            *httptest.ResponseRecorder
+		status       int
+		code, phrase string
+	}{
+		{unauthorized, 401, "unauthorized", "Valid Basic authentication is required"},
+		{notFound, 404, "not_found", "Not Found"},
+		{notAllowed, 405, "method_not_allowed", "Method Not Allowed"},
+		{unavailable, 503, "database_unavailable", "Database unavailable"},
+		{internal, 500, "internal_error", "Internal Server Error"},
+	} {
+		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
+			if got := tc.w.Header().Get("Content-Type"); got != "application/problem+json" {
+				t.Fatalf("content type %q", got)
+			}
+			body := decodeResponse[map[string]any](t, tc.w, tc.status)
+			want := map[string]any{
+				"type": "https://jammy.dev/problems/" + tc.code, "title": tc.phrase,
+				"status": float64(tc.status), "detail": tc.phrase,
+			}
+			if len(body) != len(want) {
+				t.Fatalf("got %v, want %v", body, want)
+			}
+			for k, v := range want {
+				if body[k] != v {
+					t.Fatalf("%s: got %v, want %v", k, body[k], v)
+				}
+			}
+		})
+	}
+}
+
+func TestInvalidQueryIsProblemJSONWithLegacyDetail(t *testing.T) {
+	w := get(newApp(nil, testSettings(), nil), "/api/instructions?limit=x")
+	if got := w.Header().Get("Content-Type"); got != "application/problem+json" {
+		t.Fatalf("content type %q", got)
+	}
+	body := decodeResponse[map[string]any](t, w, 422)
+	issues, _ := body["detail"].([]any)
+	if len(body) != 4 || len(issues) != 1 || body["title"] != "Request validation failed" ||
+		body["type"] != "https://jammy.dev/problems/validation_error" || body["status"] != float64(422) {
+		t.Fatalf("got %v", body)
+	}
+	issue, _ := issues[0].(map[string]any)
+	if issue["type"] != "int_parsing" || issue["input"] != "x" {
+		t.Fatalf("legacy detail changed: %v", issue)
 	}
 }
 
