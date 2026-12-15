@@ -19,8 +19,6 @@ import (
 // ErrStale means the site lease has not been renewed within the grace period.
 var ErrStale = errors.New("site lease renewal is too old")
 
-// queryTimeout bounds one lease read. Check holds its lock during the read, so
-// a stuck database must not stall every request for longer than this.
 const queryTimeout = 500 * time.Millisecond
 
 type rowQuerier interface {
@@ -34,10 +32,10 @@ type Gate struct {
 	now     func() time.Time
 	timeout time.Duration
 
-	mu          sync.Mutex
-	checkedAt   time.Time // when the cached result was read
-	result      error     // cached result
-	confirmedAt time.Time // last time the lease was seen within grace
+	mu        sync.Mutex
+	checkedAt time.Time // when the cached result was read
+	result    error     // cached result
+	renewedAt time.Time
 }
 
 func New(siteID string, grace time.Duration, db rowQuerier) *Gate {
@@ -45,8 +43,8 @@ func New(siteID string, grace time.Duration, db rowQuerier) *Gate {
 }
 
 // Check returns nil when the site may accept batches. It reads the database
-// at most once per second. A failed read keeps the site open until grace has
-// passed since the last confirmed fresh lease.
+// at most once per second. A failed read keeps the site open only until grace
+// has passed since the last renewal seen in the database.
 func (g *Gate) Check(ctx context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -56,18 +54,23 @@ func (g *Gate) Check(ctx context.Context) error {
 	}
 	g.checkedAt = now
 	var age float64
-	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.timeout)
 	defer cancel()
 	err := g.db.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM clock_timestamp() - renewed_at)::float8
 		FROM jammy.site_lease_state WHERE site_id = $1`, g.siteID).Scan(&age)
 	switch {
-	case err == nil && time.Duration(age*float64(time.Second)) < g.grace:
-		g.confirmedAt = now
+	case err == nil:
+		elapsed := time.Duration(age * float64(time.Second))
+		g.renewedAt = now.Add(-elapsed)
 		g.result = nil
-	case err == nil || errors.Is(err, pgx.ErrNoRows):
+		if elapsed >= g.grace {
+			g.result = ErrStale
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		g.renewedAt = time.Time{}
 		g.result = ErrStale
-	case !g.confirmedAt.IsZero() && now.Sub(g.confirmedAt) < g.grace:
-		g.result = nil // temporary read failure inside the grace period
+	case !g.renewedAt.IsZero() && now.Sub(g.renewedAt) < g.grace:
+		g.result = nil
 	default:
 		g.result = err
 	}

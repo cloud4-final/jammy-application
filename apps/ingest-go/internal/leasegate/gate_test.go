@@ -129,3 +129,63 @@ func TestStuckReadIsBounded(t *testing.T) {
 		t.Fatalf("stuck read held Check for %v", time.Since(start))
 	}
 }
+
+func TestReadFailureDoesNotExtendGrace(t *testing.T) {
+	clock := time.Unix(1000, 0)
+	db := &fakeDB{row: fakeRow{age: 160}}
+	g := newGate(db, &clock)
+	if err := g.Check(context.Background()); err != nil {
+		t.Fatalf("want accept, got %v", err)
+	}
+	db.row = fakeRow{err: errors.New("connection refused")}
+	clock = clock.Add(2 * time.Second)
+	if err := g.Check(context.Background()); err != nil {
+		t.Fatalf("read failure inside grace should accept, got %v", err)
+	}
+	clock = clock.Add(10 * time.Second)
+	if err := g.Check(context.Background()); err == nil {
+		t.Fatal("read failure 172s after the renewal must reject")
+	}
+}
+
+func TestReadFailureDoesNotReopenStaleLease(t *testing.T) {
+	clock := time.Unix(1000, 0)
+	db := &fakeDB{row: fakeRow{age: 160}}
+	g := newGate(db, &clock)
+	_ = g.Check(context.Background())
+	db.row = fakeRow{age: 170}
+	clock = clock.Add(10 * time.Second)
+	if err := g.Check(context.Background()); !errors.Is(err, ErrStale) {
+		t.Fatalf("want ErrStale, got %v", err)
+	}
+	db.row = fakeRow{err: errors.New("connection refused")}
+	clock = clock.Add(2 * time.Second)
+	if err := g.Check(context.Background()); err == nil {
+		t.Fatal("read failure must not reopen a stale lease")
+	}
+	db.row = fakeRow{age: 1}
+	clock = clock.Add(2 * time.Second)
+	if err := g.Check(context.Background()); err != nil {
+		t.Fatalf("new renewal should reopen, got %v", err)
+	}
+}
+
+type ctxDB struct{ row fakeRow }
+
+func (d ctxDB) QueryRow(ctx context.Context, _ string, _ ...any) pgx.Row {
+	if err := ctx.Err(); err != nil {
+		return fakeRow{err: err}
+	}
+	return d.row
+}
+
+func TestCanceledRequestDoesNotFailTheRead(t *testing.T) {
+	clock := time.Unix(1000, 0)
+	g := New("jammy-a", 165*time.Second, ctxDB{fakeRow{age: 5}})
+	g.now = func() time.Time { return clock }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := g.Check(ctx); err != nil {
+		t.Fatalf("canceled request must not poison the shared read, got %v", err)
+	}
+}
