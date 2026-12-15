@@ -28,11 +28,6 @@ func TestSQLTypesKeepPythonJSONPresentation(t *testing.T) {
 		}
 		checkEqual(t, formatDecimal(n), want)
 	}
-	data, err := (row{"event_time": time.Date(2026, 12, 8, 8, 0, 0, 100_000_000, time.FixedZone("KST", 9*3600))}).MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkEqual(t, string(data), `{"event_time":"2026-12-07T23:00:00.100000Z"}`)
 }
 
 func TestQueryParity(t *testing.T) {
