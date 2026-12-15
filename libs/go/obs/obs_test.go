@@ -207,6 +207,28 @@ func TestMetricsIncludeGoAndProcessCollectors(t *testing.T) {
 	}
 }
 
+func TestMetricsIncludeGoCPUClasses(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	_, shutdown, err := obs.Setup("ingest", config.Common{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+	response := httptest.NewRecorder()
+	obs.MetricsHandler().ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
+	body := response.Body.String()
+	for _, name := range []string{
+		"go_cpu_classes_gc_total_cpu_seconds_total",
+		"go_cpu_classes_total_cpu_seconds_total",
+		"go_cpu_classes_idle_cpu_seconds_total",
+		"go_memstats_alloc_bytes",
+	} {
+		if !strings.Contains(body, name) {
+			t.Errorf("missing %s", name)
+		}
+	}
+}
+
 func TestMetricsKeepIngestLabel(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	meter, shutdown, err := obs.Setup("archiver", config.Common{})
