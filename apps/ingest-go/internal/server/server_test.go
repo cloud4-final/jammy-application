@@ -900,15 +900,17 @@ func TestQuarantineFullStillStoresAccepted(t *testing.T) {
 	}
 }
 
-func TestAllRejectedQuarantineFailureReturns202(t *testing.T) {
+func TestAllRejectedQuarantineFailureReturns503(t *testing.T) {
 	meter, reader := meterReader(t)
 	handler, js := streamWith(t, testRawMaxBytes, 1024, meter)
 	fillStream(t, js, "jammy.quarantine.raw-a1")
 	batch := sample()
 	batch.Events[0].EventId = "invalid id"
-	r := receipt(t, post(handler, marshal(t, batch), protobuf, ""))
-	if r.Duplicate || r.Rejected != 1 || quarantineFailures(t, reader)["bad_event_id"] != 1 {
-		t.Fatalf("unexpected receipt %+v", r)
+	if r := post(handler, marshal(t, batch), protobuf, ""); r.Code != 503 {
+		t.Fatalf("got HTTP %d, want 503", r.Code)
+	}
+	if got := quarantineFailures(t, reader)["bad_event_id"]; got != 1 {
+		t.Fatalf("quarantine failures = %d, want 1", got)
 	}
 }
 

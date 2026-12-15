@@ -4,6 +4,12 @@ Send a protobuf or ProtoJSON EventBatch to `POST /v1/batches`. Both formats acce
 one zstd frame via `Content-Encoding: zstd`. The receipt reports accepted and
 quarantined counts, rejection reasons, and the batch replay flag.
 
+Quarantine: a batch with no accepted events returns 202 only after every
+rejected event is acknowledged by the quarantine stream; otherwise it returns 503
+and the client retries with the same `batch_id`. For a batch with accepted events
+the quarantine write is best-effort and a failure shows only in
+`jammy_ingest_quarantine_failures`.
+
 Set `SITE_ID` and choose a `PIPELINE_MODE`. For `jetstream`, set `NATS_URL` and
 `INGEST_STREAM`. For `direct-db`, set `DATABASE_URL` or `DATABASE_URL_FILE` and
 apply the migrations before serving traffic. See [ENV.md](../../contracts/ENV.md)

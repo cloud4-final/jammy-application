@@ -92,7 +92,8 @@ func streamConfig(name, subject string, maxAge time.Duration, maxBytes int64, re
 
 // Prepare creates missing Limits streams and never modifies existing streams.
 // Interest streams require owner provisioning. Quarantine failures are logged
-// and counted in jammy_ingest_quarantine_failures without failing batches.
+// and counted in jammy_ingest_quarantine_failures. A batch whose events were all
+// rejected fails unless every quarantine write is acknowledged.
 func (s *Sink) Prepare(ctx context.Context) error {
 	if !s.connected() {
 		return errors.New("NATS unavailable")
@@ -289,7 +290,7 @@ func (s *Sink) Store(ctx context.Context, req server.Batch) (bool, error) {
 	}
 
 	if len(req.Result.Accepted) == 0 {
-		return s.quarantine(ctx, req, newMsg), nil
+		return s.quarantine(ctx, req, newMsg)
 	}
 	body, encoding := req.Wire, req.Encoding
 	if req.Media != protobuf || len(req.Result.Rejected) > 0 {
@@ -313,16 +314,16 @@ func (s *Sink) Store(ctx context.Context, req server.Batch) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	s.quarantine(ctx, req, newMsg)
+	_, _ = s.quarantine(ctx, req, newMsg)
 	return ack.Duplicate, nil
 }
 
-// quarantine publishes rejected events best-effort. Failures are counted and
-// logged but never returned. It reports true only when every publish succeeded
-// and each was a duplicate.
-func (s *Sink) quarantine(ctx context.Context, req server.Batch, newMsg func(string) *nats.Msg) bool {
+// quarantine publishes rejected events. Failures are counted and logged, and
+// the first one is returned. Store ignores it for batches with accepted events.
+// It reports true only when every publish succeeded and each was a duplicate.
+func (s *Sink) quarantine(ctx context.Context, req server.Batch, newMsg func(string) *nats.Msg) (bool, error) {
 	if len(req.Result.Rejected) == 0 {
-		return true
+		return true, nil
 	}
 	batchID := req.Envelope.BatchId
 	qctx, cancel := context.WithTimeout(ctx, quarantineBudget)
@@ -386,7 +387,7 @@ func (s *Sink) quarantine(ctx context.Context, req server.Batch, newMsg func(str
 		}
 	}
 	if firstErr == nil {
-		return allDuplicate
+		return allDuplicate, nil
 	}
 	var total int64
 	for reason, count := range failed {
@@ -394,7 +395,7 @@ func (s *Sink) quarantine(ctx context.Context, req server.Batch, newMsg func(str
 		s.failures.Add(ctx, count, metric.WithAttributes(attribute.String("reason", reason)))
 	}
 	slog.WarnContext(ctx, "Quarantine publish failed", "batch_id", batchID, "failed", total, "error", firstErr)
-	return false
+	return false, firstErr
 }
 
 // publish stores msg in stream, retrying within s.publishRetryTotal while the
