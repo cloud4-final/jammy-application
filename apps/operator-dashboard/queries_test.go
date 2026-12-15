@@ -186,6 +186,57 @@ func TestQueryParity(t *testing.T) {
 	}
 }
 
+func TestCurrentOutputAtFreshnessBoundary(t *testing.T) {
+	container := startPostgres(t, postgresImage)
+	dsn := "postgres://postgres:test@" + published(t, container) + "/postgres?sslmode=disable"
+	pool := testDatabase(t, dsn)
+	execSQL(t, pool, `
+		INSERT INTO jammy.assets (asset_id, tenant_id, profile, capacity_kw)
+		VALUES ('boundary', 'tenant', 'solar', 50)`)
+
+	for _, boundary := range []struct {
+		maxAge       string
+		fresh, stale float64
+	}{{"900s", 899, 901}, {"120s", 119, 121}} {
+		t.Run(boundary.maxAge, func(t *testing.T) {
+			setDashboardEnv(t)
+			t.Setenv("ALLOCATION_STATE_MAX_AGE", boundary.maxAge)
+			t.Setenv("ALLOCATION_STATE_MAX_AGE_FILE", "")
+			cfg, err := loadSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			ctx := t.Context()
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+
+			for _, tc := range []struct {
+				age  float64
+				want string
+			}{{boundary.fresh, "12.250"}, {boundary.stale, "0.000"}} {
+				_, err := tx.Exec(ctx, `
+					INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time)
+					VALUES ('boundary', 'solar', 12.25, now() - make_interval(secs => $1))
+					ON CONFLICT (routing_key) DO UPDATE SET event_time = EXCLUDED.event_time`, tc.age)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := fetchOne(ctx, tx, overviewSQL, float64(cfg.stateMaxAge))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := formatDecimal(result["total_power_kw"].(pgtype.Numeric)); got != tc.want {
+					t.Errorf("reading age %.0fs: got %s kW, want %s kW", tc.age, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func checkEqual(t *testing.T, got, want any) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {

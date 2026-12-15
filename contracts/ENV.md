@@ -93,7 +93,7 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 | `DISPATCH_DB_LOCK_TIMEOUT_SECONDS` | `3` | No | PostgreSQL `lock_timeout` for dispatcher connections; positive. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance check grace period. |
 | `COMPLIANCE_TOLERANCE` | `0.05` | No | Allowed shortfall as a fraction of target reduction, greater than 0 and at most 1. |
-| `ALLOCATION_STATE_MAX_AGE` | `120s` | No | Older solar readings contribute zero output to allocation (and mark plants `no_telemetry` in `ranking` mode). |
+| `ALLOCATION_STATE_MAX_AGE` | `900s` | No | Older solar readings contribute zero output to allocation (and mark plants `no_telemetry` in `ranking` mode). |
 | `ALLOCATION_MODE` | `proportional` | No | `proportional` or `ranking`. `ranking` refreshes `jammy.curtailment_ranking`, waits for active dispatched windows to end, and allocates in rank order. |
 | `RANKING_ABNORMAL_LOOKBACK` | `15m` | No | Lookback window (`s`, `m`, or `h`) for `over_capacity`, `drop`, and `command_failed` abnormal checks in `ranking` mode. |
 
@@ -120,7 +120,7 @@ instruction-api does not connect to NATS.
 | `DASHBOARD_USERS_FILE` | — | Yes | Path to a JSON object mapping non-empty usernames (without `:`) to non-empty Basic auth passwords. |
 | `DASHBOARD_HMAC_SECRET` / `DASHBOARD_HMAC_SECRET_FILE` | — | Yes | Signing secret for the fixed key ID `dashboard` when forwarding `POST /v1/instructions` to `instruction-api`. |
 | `INSTRUCTION_API_URL` | — | Yes | Base HTTP(S) origin URL for `instruction-api` (no path, userinfo, or fragment). |
-| `ALLOCATION_STATE_MAX_AGE` | `120s` | No | Maximum age for fresh solar `latest_state` readings in current output queries; match the dispatcher setting. |
+| `ALLOCATION_STATE_MAX_AGE` | `900s` | No | Maximum age for fresh solar `latest_state` readings in current output queries; match the dispatcher setting. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance grace period in seconds for computing plant detail observation buckets; match the dispatcher setting. |
 
 ## ingest

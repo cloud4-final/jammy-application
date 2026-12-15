@@ -54,6 +54,19 @@ func TestRequiredDashboardSettings(t *testing.T) {
 	}
 }
 
+func TestAllocationStateMaxAgeDefaultMatchesDispatcher(t *testing.T) {
+	setDashboardEnv(t)
+	t.Setenv("ALLOCATION_STATE_MAX_AGE_FILE", "")
+	if err := os.Unsetenv("ALLOCATION_STATE_MAX_AGE"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkEqual(t, cfg.stateMaxAge, int64(900))
+}
+
 func TestSecretFileTakesPrecedence(t *testing.T) {
 	setDashboardEnv(t)
 	t.Setenv("DASHBOARD_HMAC_SECRET_FILE", writeSetting(t, "file-key\n"))

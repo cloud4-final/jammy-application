@@ -206,7 +206,7 @@ SITE_ID=jammy-a \
   go run ./apps/operator-dashboard
 ```
 
-대시보드의 PostgreSQL 연결은 읽기 전용으로 시작한다. `ALLOCATION_STATE_MAX_AGE`를 설정하면 현재 출력 조회의 최신성 기준을 바꿀 수 있다. 기본값은 `120s`다. 서비스 테스트는 저장소 루트에서 `go test -race ./apps/operator-dashboard`로 실행한다.
+대시보드의 PostgreSQL 연결은 읽기 전용으로 시작한다. `ALLOCATION_STATE_MAX_AGE`를 설정하면 현재 출력 조회의 최신성 기준을 바꿀 수 있다. 기본값은 `900s`다. 서비스 테스트는 저장소 루트에서 `go test -race ./apps/operator-dashboard`로 실행한다.
 
 ## 7. 설치 확인
 
