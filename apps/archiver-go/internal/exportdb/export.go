@@ -41,6 +41,7 @@ type Exporter struct {
 	pending    *preparedExport
 
 	lockTimeouts int
+	next         func(context.Context) (bool, error)
 }
 
 type stageGroup struct {
@@ -67,6 +68,16 @@ type preparedExport struct {
 }
 
 func (e *Exporter) ExportNext(ctx context.Context) (bool, error) {
+	next := e.next
+	if next == nil {
+		next = e.exportNext
+	}
+	exported, err := next(ctx)
+	e.observe(err)
+	return exported, err
+}
+
+func (e *Exporter) exportNext(ctx context.Context) (bool, error) {
 	var exported, flushed bool
 	var prepared *preparedExport
 	err := pgx.BeginFunc(ctx, e.Pool, func(tx pgx.Tx) error {
@@ -170,8 +181,8 @@ func (e *Exporter) ExportNext(ctx context.Context) (bool, error) {
 		exported = true
 		return nil
 	})
-	e.observe(err, prepared)
 	if err != nil {
+		e.retain(err, prepared)
 		// Reload after ambiguous commit results and on another exporter taking
 		// the lock, so the next pass sees the authoritative DB state.
 		e.index = nil
@@ -197,13 +208,16 @@ func IsLockTimeout(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "55P03"
 }
 
-func (e *Exporter) observe(err error, prepared *preparedExport) {
-	if !IsLockTimeout(err) {
-		e.lockTimeouts = 0
+func (e *Exporter) observe(err error) {
+	if IsLockTimeout(err) {
+		e.lockTimeouts++
 		return
 	}
-	e.lockTimeouts++
-	if prepared != nil {
+	e.lockTimeouts = 0
+}
+
+func (e *Exporter) retain(err error, prepared *preparedExport) {
+	if prepared != nil && IsLockTimeout(err) {
 		e.pending = prepared
 	}
 }

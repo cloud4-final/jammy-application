@@ -1,6 +1,7 @@
 package exportdb
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,13 +35,13 @@ func TestLockTimeoutBackoffIsBounded(t *testing.T) {
 	}
 	want := []time.Duration{2, 4, 8, 16, 32, 60, 60, 60}
 	for i, w := range want {
-		e.observe(errLockTimeout, nil)
+		e.observe(errLockTimeout)
 		if got := e.LockBackoff(); got != w*time.Second {
 			t.Fatalf("LockBackoff after %d timeouts = %v, want %v", i+1, got, w*time.Second)
 		}
 	}
 	for range 100 {
-		e.observe(errLockTimeout, nil)
+		e.observe(errLockTimeout)
 	}
 	if got := e.LockBackoff(); got != 60*time.Second {
 		t.Fatalf("LockBackoff after many timeouts = %v, want 60s", got)
@@ -50,12 +51,12 @@ func TestLockTimeoutBackoffIsBounded(t *testing.T) {
 func TestLockTimeoutKeepsPreparedExport(t *testing.T) {
 	e := &Exporter{}
 	prepared := &preparedExport{part: Manifest{Partition: "raw_events_2026112300"}}
-	e.observe(errLockTimeout, prepared)
+	e.retain(errLockTimeout, prepared)
 	if e.pending != prepared {
 		t.Fatal("pending export not kept after lock timeout")
 	}
 	e.pending = nil
-	e.observe(errors.New("other"), prepared)
+	e.retain(errors.New("other"), prepared)
 	if e.pending != nil {
 		t.Fatal("pending export kept after non lock timeout error")
 	}
@@ -63,13 +64,13 @@ func TestLockTimeoutKeepsPreparedExport(t *testing.T) {
 
 func TestLockTimeoutResetsOnSuccess(t *testing.T) {
 	e := &Exporter{}
-	e.observe(errLockTimeout, nil)
-	e.observe(errLockTimeout, nil)
-	e.observe(nil, nil)
+	e.observe(errLockTimeout)
+	e.observe(errLockTimeout)
+	e.observe(nil)
 	if got := e.LockBackoff(); got != 0 {
 		t.Fatalf("LockBackoff after success = %v, want 0", got)
 	}
-	e.observe(errLockTimeout, nil)
+	e.observe(errLockTimeout)
 	if got := e.LockBackoff(); got != 2*time.Second {
 		t.Fatalf("LockBackoff after reset and one timeout = %v, want 2s", got)
 	}
@@ -87,7 +88,7 @@ func TestIsLockTimeout(t *testing.T) {
 func TestLockTimeoutAlertFromTenthConsecutive(t *testing.T) {
 	e := &Exporter{}
 	for i := 1; i <= 12; i++ {
-		e.observe(errLockTimeout, nil)
+		e.observe(errLockTimeout)
 		if got, want := e.LockTimeoutAlert(), i >= 10; got != want {
 			t.Fatalf("LockTimeoutAlert after %d timeouts = %v, want %v", i, got, want)
 		}
@@ -97,10 +98,10 @@ func TestLockTimeoutAlertFromTenthConsecutive(t *testing.T) {
 func TestOtherErrorResetsLockTimeoutStreak(t *testing.T) {
 	e := &Exporter{}
 	for range 9 {
-		e.observe(errLockTimeout, nil)
+		e.observe(errLockTimeout)
 	}
-	e.observe(errors.New("other"), nil)
-	e.observe(errLockTimeout, nil)
+	e.observe(errors.New("other"))
+	e.observe(errLockTimeout)
 	if got := e.LockBackoff(); got != 2*time.Second {
 		t.Fatalf("LockBackoff = %v, want 2s", got)
 	}
@@ -112,13 +113,51 @@ func TestOtherErrorResetsLockTimeoutStreak(t *testing.T) {
 func TestOtherErrorAfterAlertStreakClearsAlertAndBackoff(t *testing.T) {
 	e := &Exporter{}
 	for range 12 {
-		e.observe(errLockTimeout, nil)
+		e.observe(errLockTimeout)
 	}
-	e.observe(errors.New("other"), nil)
+	e.observe(errors.New("other"))
 	if e.LockTimeoutAlert() {
 		t.Fatal("alert still raised after non lock timeout error")
 	}
 	if got := e.LockBackoff(); got != 0 {
 		t.Fatalf("LockBackoff = %v, want 0", got)
+	}
+}
+
+func TestFinalResultDrivesLockTimeoutStreak(t *testing.T) {
+	e := &Exporter{}
+	e.next = func(context.Context) (bool, error) { return false, errLockTimeout }
+	want := []time.Duration{2, 4, 8, 16, 32, 60, 60, 60, 60, 60}
+	for i, w := range want {
+		if _, err := e.ExportNext(context.Background()); !IsLockTimeout(err) {
+			t.Fatalf("ExportNext err = %v", err)
+		}
+		if got := e.LockBackoff(); got != w*time.Second {
+			t.Fatalf("LockBackoff after %d final timeouts = %v, want %v", i+1, got, w*time.Second)
+		}
+		if got, wantAlert := e.LockTimeoutAlert(), i+1 >= 10; got != wantAlert {
+			t.Fatalf("LockTimeoutAlert after %d final timeouts = %v, want %v", i+1, got, wantAlert)
+		}
+	}
+}
+
+func TestFinalOtherErrorOrSuccessResetsStreak(t *testing.T) {
+	e := &Exporter{}
+	results := []error{errLockTimeout, errLockTimeout, errors.New("other"), errLockTimeout, nil}
+	i := 0
+	e.next = func(context.Context) (bool, error) { err := results[i]; i++; return false, err }
+	for range 3 {
+		e.ExportNext(context.Background())
+	}
+	if got := e.LockBackoff(); got != 0 {
+		t.Fatalf("LockBackoff after other error = %v, want 0", got)
+	}
+	e.ExportNext(context.Background())
+	if got := e.LockBackoff(); got != 2*time.Second {
+		t.Fatalf("LockBackoff = %v, want 2s", got)
+	}
+	e.ExportNext(context.Background())
+	if got := e.LockBackoff(); got != 0 {
+		t.Fatalf("LockBackoff after success = %v, want 0", got)
 	}
 }
