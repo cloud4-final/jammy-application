@@ -6,9 +6,11 @@ quarantined counts, rejection reasons, and the batch replay flag.
 
 Quarantine: a batch with no accepted events returns 202 only after every
 rejected event is acknowledged by the quarantine stream; otherwise it returns 503
-and the client retries with the same `batch_id`. For a batch with accepted events
-the quarantine write is best-effort and a failure shows only in
-`jammy_ingest_quarantine_failures`.
+and the client retries with the same `batch_id`. A single rejected event larger than
+the broker payload limit returns 413. With `PIPELINE_MODE=jetstream`, the quarantine
+write for a batch with accepted events is best-effort and a failure shows only in
+`jammy_ingest_quarantine_failures`. With `PIPELINE_MODE=direct-db`, the quarantine
+write shares the batch transaction, so a failure returns 503.
 
 Set `SITE_ID` and choose a `PIPELINE_MODE`. For `jetstream`, set `NATS_URL` and
 `INGEST_STREAM`. For `direct-db`, set `DATABASE_URL` or `DATABASE_URL_FILE` and

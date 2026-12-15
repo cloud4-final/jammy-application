@@ -906,8 +906,21 @@ func TestAllRejectedQuarantineFailureReturns503(t *testing.T) {
 	fillStream(t, js, "jammy.quarantine.raw-a1")
 	batch := sample()
 	batch.Events[0].EventId = "invalid id"
-	if r := post(handler, marshal(t, batch), protobuf, ""); r.Code != 503 {
+	r := post(handler, marshal(t, batch), protobuf, "")
+	if r.Code != 503 {
 		t.Fatalf("got HTTP %d, want 503", r.Code)
+	}
+	if got := r.Header().Get("Retry-After"); got != "2" {
+		t.Fatalf("Retry-After = %q, want 2", got)
+	}
+	if got := r.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/problem+json") {
+		t.Fatalf("Content-Type = %q, want application/problem+json", got)
+	}
+	var problem struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &problem); err != nil || !strings.HasSuffix(problem.Type, "/unavailable") {
+		t.Fatalf("problem type = %q (%v), want .../unavailable; body %s", problem.Type, err, r.Body.String())
 	}
 	if got := quarantineFailures(t, reader)["bad_event_id"]; got != 1 {
 		t.Fatalf("quarantine failures = %d, want 1", got)

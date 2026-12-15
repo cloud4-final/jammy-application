@@ -15,10 +15,13 @@ paths:
         sent after JetStream PubAck or PostgreSQL commit. A batch with no accepted
         events returns 202 only when every rejected event is confirmed stored in
         quarantine; otherwise it returns 503, and a retry with the same batch_id
-        stores the missing events without duplicates. A batch with accepted
-        events returns 202 even when quarantine writes of its rejected events
-        fail; those failures show only in jammy_ingest_quarantine_failures.
-        Replays of a stored batch_id also return 202.
+        stores the missing events without duplicates. A single rejected event
+        larger than the broker payload limit returns 413. With
+        PIPELINE_MODE=jetstream, a batch with accepted events returns 202 even
+        when quarantine writes of its rejected events fail; those failures show
+        only in jammy_ingest_quarantine_failures. With PIPELINE_MODE=direct-db,
+        the quarantine write shares the batch transaction, so a quarantine
+        failure returns 503. Replays of a stored batch_id also return 202.
       parameters:
         - name: Content-Encoding
           in: header
