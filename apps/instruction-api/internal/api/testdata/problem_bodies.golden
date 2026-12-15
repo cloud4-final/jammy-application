@@ -1,0 +1,72 @@
+== bad_request
+status=400
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad request\",\"status\":400,\"detail\":\"The request could not be processed.\"}"
+== bad_signature
+status=401
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/bad_signature\",\"title\":\"Invalid signature\",\"status\":401,\"detail\":\"Valid HMAC authentication is required.\"}"
+== conflict
+status=409
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/conflict\",\"title\":\"Instruction conflict\",\"status\":409,\"detail\":\"This instruction ID was used with a different body.\"}"
+== invalid_body
+status=422
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/invalid_body\",\"title\":\"Invalid body\",\"status\":422,\"detail\":\"The body does not match the instruction contract.\"}"
+== not_found
+status=404
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/not_found\",\"title\":\"Not found\",\"status\":404,\"detail\":\"The requested resource does not exist.\"}"
+== payload_too_large
+status=413
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/payload_too_large\",\"title\":\"Payload too large\",\"status\":413,\"detail\":\"The request body exceeds the configured size limit.\"}"
+== stale_epoch
+status=409
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/stale_epoch\",\"title\":\"Stale lease epoch\",\"status\":409,\"detail\":\"The lease epoch is older than the local site epoch.\"}"
+== stale_timestamp
+status=401
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/stale_timestamp\",\"title\":\"Stale timestamp\",\"status\":401,\"detail\":\"The request timestamp is outside the allowed skew.\"}"
+== unavailable
+status=503
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/unavailable\",\"title\":\"Unavailable\",\"status\":503,\"detail\":\"The service could not complete the request.\"}"
+== unknown_key
+status=401
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/unknown_key\",\"title\":\"Unknown key\",\"status\":401,\"detail\":\"The signing key is not recognized.\"}"
+== unavailable_500
+status=500
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/unavailable\",\"title\":\"Unavailable\",\"status\":500,\"detail\":\"The service could not complete the request.\"}"
+== bad_request_405
+status=405
+Content-Type=application/problem+json
+headers=1
+label=""
+body="{\"type\":\"https://jammy.dev/problems/bad_request\",\"title\":\"Bad request\",\"status\":405,\"detail\":\"The request could not be processed.\"}"

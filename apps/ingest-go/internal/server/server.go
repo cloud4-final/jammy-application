@@ -25,6 +25,7 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/gate"
 	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
 	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
+	problemlib "github.com/cloud4-final/jammy-application/libs/go/problem"
 )
 
 const route = "/v1/batches"
@@ -482,13 +483,6 @@ func problem(w http.ResponseWriter, status int, code, title, detail, retry strin
 	if retry != "" {
 		w.Header().Set("Retry-After", retry)
 	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(struct {
-		Type   string `json:"type"`
-		Title  string `json:"title"`
-		Status int    `json:"status"`
-		Detail string `json:"detail"`
-	}{"https://jammy.dev/problems/" + code, title, status, detail})
+	problemlib.Write(w, status, code, title, detail)
 	return status
 }
