@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloud4-final/jammy-application/libs/go/codec"
 	"github.com/cloud4-final/jammy-application/libs/go/hmacauth"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -37,6 +38,7 @@ type Receipt struct {
 	Duplicate    bool   `json:"duplicate"`
 	Accepted     *int   `json:"accepted"`
 	Rejected     *int   `json:"rejected"`
+	SourceSHA256 string `json:"source_sha256,omitempty"`
 }
 
 // ingestReceipt is the 202 body of A ingest.
@@ -48,15 +50,17 @@ type ingestReceipt struct {
 }
 
 type replayer struct {
-	consumer jetstream.Consumer
-	receipts jetstream.KeyValue
-	lease    interface{ Check(context.Context) error }
-	client   *http.Client
-	targets  []string
-	secret   []byte
-	interval time.Duration // minimum time between POSTs (rate limit)
-	retry    time.Duration // wait after every target failed
-	now      func() time.Time
+	consumer  jetstream.Consumer
+	stream    jetstream.Stream
+	selection []selectedBatch
+	receipts  jetstream.KeyValue
+	lease     interface{ Check(context.Context) error }
+	client    *http.Client
+	targets   []string
+	secret    []byte
+	interval  time.Duration // minimum time between POSTs (rate limit)
+	retry     time.Duration // wait after every target failed
+	now       func() time.Time
 
 	batches metric.Int64Counter
 	last    time.Time
@@ -67,6 +71,9 @@ var errAllTargets = errors.New("no target answered 202")
 
 // Run replays until the consumer has nothing pending. It never deletes from the stream.
 func (r *replayer) Run(ctx context.Context) error {
+	if len(r.selection) != 0 {
+		return r.runSelected(ctx)
+	}
 	for {
 		batch, err := r.consumer.Fetch(1, jetstream.FetchMaxWait(2*time.Second))
 		if err != nil {
@@ -113,7 +120,7 @@ func (r *replayer) handle(ctx context.Context, msg jetstream.Msg) error {
 		return err
 	}
 	// Keep the message while no target accepts it; the lease is read before every attempt.
-	receipt, err := r.replay(ctx, msg, meta.Sequence.Stream)
+	receipt, err := r.replay(ctx, msg.Data(), msg.Headers(), meta.Sequence.Stream, 0)
 	for errors.Is(err, errAllTargets) {
 		slog.Warn("No replay target answered 202; retrying", "stream_seq", meta.Sequence.Stream)
 		select {
@@ -124,7 +131,7 @@ func (r *replayer) handle(ctx context.Context, msg jetstream.Msg) error {
 		if err := msg.InProgress(); err != nil {
 			return err
 		}
-		receipt, err = r.replay(ctx, msg, meta.Sequence.Stream)
+		receipt, err = r.replay(ctx, msg.Data(), msg.Headers(), meta.Sequence.Stream, 0)
 	}
 	if err != nil {
 		return err
@@ -144,19 +151,21 @@ func (r *replayer) handle(ctx context.Context, msg jetstream.Msg) error {
 	return msg.DoubleAck(ctx)
 }
 
-func (r *replayer) replay(ctx context.Context, msg jetstream.Msg, seq uint64) (Receipt, error) {
-	h := msg.Headers()
+func (r *replayer) replay(ctx context.Context, data []byte, h nats.Header, seq uint64, expectedEvents int) (Receipt, error) {
 	batchID := h.Get("Nats-Msg-Id")
 	receivedMs, err := strconv.ParseInt(h.Get("Jammy-Received-At-Ms"), 10, 64)
 	if batchID == "" || err != nil || receivedMs <= 0 {
 		return Receipt{}, fmt.Errorf("stream seq %d lacks Nats-Msg-Id or Jammy-Received-At-Ms", seq)
 	}
-	batch, _, err := codec.DecodeBatch(msg.Data(), h.Get("Content-Type"), h.Get("Content-Encoding"), maxDecoded, maxDecoded)
+	batch, _, err := codec.DecodeBatch(data, h.Get("Content-Type"), h.Get("Content-Encoding"), maxDecoded, maxDecoded)
 	if err != nil {
 		return Receipt{}, fmt.Errorf("stream seq %d: %w", seq, err)
 	}
 	if batch.BatchId != batchID {
 		return Receipt{}, fmt.Errorf("stream seq %d: batch_id %q differs from Nats-Msg-Id %q", seq, batch.BatchId, batchID)
+	}
+	if expectedEvents != 0 && len(batch.Events) != expectedEvents {
+		return Receipt{}, fmt.Errorf("stream seq %d: got %d events, want %d", seq, len(batch.Events), expectedEvents)
 	}
 	for _, target := range r.targets {
 		if wait := r.interval - r.now().Sub(r.last); wait > 0 {
@@ -170,7 +179,7 @@ func (r *replayer) replay(ctx context.Context, msg jetstream.Msg, seq uint64) (R
 			return Receipt{}, err
 		}
 		r.last = r.now()
-		got, err := r.post(ctx, target, msg, receivedMs)
+		got, err := r.post(ctx, target, data, h, receivedMs)
 		if err != nil {
 			slog.Warn("Replay POST failed", "target", target, "batch_id", batchID, "error", err)
 			continue
@@ -190,15 +199,14 @@ func (r *replayer) replay(ctx context.Context, msg jetstream.Msg, seq uint64) (R
 	return Receipt{}, errAllTargets
 }
 
-func (r *replayer) post(ctx context.Context, target string, msg jetstream.Msg, receivedMs int64) (ingestReceipt, error) {
-	body := msg.Data()
+func (r *replayer) post(ctx context.Context, target string, body []byte, headers nats.Header, receivedMs int64) (ingestReceipt, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target+batchPath, bytes.NewReader(body))
 	if err != nil {
 		return ingestReceipt{}, err
 	}
 	ts := r.now().Unix()
-	req.Header.Set("Content-Type", msg.Headers().Get("Content-Type"))
-	if encoding := msg.Headers().Get("Content-Encoding"); encoding != "" {
+	req.Header.Set("Content-Type", headers.Get("Content-Type"))
+	if encoding := headers.Get("Content-Encoding"); encoding != "" {
 		req.Header.Set("Content-Encoding", encoding)
 	}
 	req.Header.Set(hmacauth.ReplayHeaders.KeyID, hmacauth.ReplayKeyID)

@@ -6,6 +6,7 @@ COPY libs/go/ ./libs/go/
 COPY apps/replayer-go/ ./apps/replayer-go/
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/replayer ./apps/replayer-go
+RUN printf '%s\n' '#!/bin/sh' 'exec /replayer selected' > /out/replayer-selected && chmod 0555 /out/replayer-selected
 
 # The Roles Anywhere credential helper needs glibc. Use the same pinned release as the dispatcher.
 RUN set -eu; \
@@ -31,6 +32,7 @@ LABEL org.opencontainers.image.title="replayer-go" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.revision="${IMAGE_REVISION}"
 COPY --from=build /out/replayer /replayer
+COPY --from=build /out/replayer-selected /replayer-selected
 COPY --from=build /out/aws_signing_helper /usr/local/bin/aws_signing_helper
 # The Go AWS SDK invokes credential_process through sh -c on Linux.
 COPY --from=credential-process-shell /usr/bin/dash /bin/sh

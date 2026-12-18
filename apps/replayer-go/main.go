@@ -41,6 +41,9 @@ type settings struct {
 	holder, table            string
 	keyName, keyValue        string
 	dynamoEndpoint           string
+	selection                []selectedBatch
+	expectedEpoch            int64
+	jetStreamDomain          string
 }
 
 func lookup(name, fallback string, required bool) (string, error) {
@@ -102,6 +105,9 @@ func load() (settings, error) {
 		}
 		cfg.targets[i] = parsed.String()
 	}
+	if err := cfg.loadSelection(); err != nil {
+		return settings{}, err
+	}
 	// REPLAY_RATE_PER_SECOND caps POST attempts per second, failover attempts included.
 	rate, err := lookup("REPLAY_RATE_PER_SECOND", "5", true)
 	if err != nil {
@@ -159,9 +165,27 @@ func openStore(ctx context.Context, js jetstream.JetStream, name, bucket string)
 }
 
 func newReplayer(ctx context.Context, js jetstream.JetStream, cfg settings, lease leaseReader, meter metric.Meter) (*replayer, error) {
+	guard := &leaseGuard{
+		table: lease, tableName: cfg.table, holder: cfg.holder, epoch: cfg.expectedEpoch, now: time.Now,
+		key: map[string]types.AttributeValue{cfg.keyName: &types.AttributeValueMemberS{Value: cfg.keyValue}},
+	}
+	if err := guard.Check(ctx); err != nil {
+		return nil, err
+	}
 	stream, kv, err := openStore(ctx, js, cfg.stream, cfg.bucket)
 	if err != nil {
 		return nil, err
+	}
+	r := &replayer{
+		receipts: kv, lease: guard, client: &http.Client{Timeout: 15 * time.Second},
+		targets: cfg.targets, secret: cfg.secret, interval: cfg.interval, retry: 5 * time.Second, now: time.Now,
+		stream: stream, selection: cfg.selection,
+	}
+	if r.batches, err = meter.Int64Counter("jammy_replayer_batches"); err != nil {
+		return nil, err
+	}
+	if len(cfg.selection) != 0 {
+		return r, nil
 	}
 	consumer, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
 		Durable: cfg.consumer, AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverAllPolicy,
@@ -170,20 +194,7 @@ func newReplayer(ctx context.Context, js jetstream.JetStream, cfg settings, leas
 	if err != nil {
 		return nil, err
 	}
-	guard := &leaseGuard{
-		table: lease, tableName: cfg.table, holder: cfg.holder, now: time.Now,
-		key: map[string]types.AttributeValue{cfg.keyName: &types.AttributeValueMemberS{Value: cfg.keyValue}},
-	}
-	if err := guard.Check(ctx); err != nil {
-		return nil, err
-	}
-	r := &replayer{
-		consumer: consumer, receipts: kv, lease: guard, client: &http.Client{Timeout: 15 * time.Second},
-		targets: cfg.targets, secret: cfg.secret, interval: cfg.interval, retry: 5 * time.Second, now: time.Now,
-	}
-	if r.batches, err = meter.Int64Counter("jammy_replayer_batches"); err != nil {
-		return nil, err
-	}
+	r.consumer = consumer
 	_, err = meter.Int64ObservableGauge("jammy_replayer_pending",
 		metric.WithInt64Callback(func(ctx context.Context, o metric.Int64Observer) error {
 			info, err := consumer.Info(ctx)
@@ -225,7 +236,12 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	defer nc.Close()
-	js, err := jetstream.New(nc)
+	var js jetstream.JetStream
+	if cfg.jetStreamDomain == "" {
+		js, err = jetstream.New(nc)
+	} else {
+		js, err = jetstream.NewWithDomain(nc, cfg.jetStreamDomain)
+	}
 	if err != nil {
 		return err
 	}
@@ -249,6 +265,10 @@ func (cfg settings) run(ctx context.Context) error {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "reconcile" {
 		os.Exit(reconcileMain(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "selected" && os.Getenv("REPLAY_SELECTION_FILE") == "" {
+		fmt.Fprintln(os.Stderr, "selected replay requires REPLAY_SELECTION_FILE")
+		os.Exit(1)
 	}
 	cfg, err := load()
 	if err != nil {
