@@ -36,11 +36,11 @@ func (cfg *settings) loadSelection() error {
 	if err != nil {
 		return fmt.Errorf("read REPLAY_SELECTION_FILE: %w", err)
 	}
-	defer file.Close()
-	cfg.selection, err = readSelection(file, cfg.stream)
-	if err != nil {
-		return err
+	selection, readErr := readSelection(file, cfg.stream)
+	if err := errors.Join(readErr, file.Close()); err != nil {
+		return fmt.Errorf("read replay selection: %w", err)
 	}
+	cfg.selection = selection
 	cfg.expectedEpoch = epoch
 	cfg.jetStreamDomain = os.Getenv("REPLAY_JETSTREAM_DOMAIN")
 	return nil
