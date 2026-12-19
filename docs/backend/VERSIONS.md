@@ -8,7 +8,7 @@ JAMMY 백엔드의 런타임, 라이브러리, 도구, 서비스 이미지와 CI
 
 | component | chosen version (exact) | newest available | chosen release date | why (rule clause) | compatibility notes | source URL |
 |---|---|---|---|---|---|---|
-| Go toolchain | `go1.27.5` | `go1.27.5` | 2026-11-10 | 1.27.0 2026-08-19 출시 · 패치 | 최신 두 Go 계열을 지원하는 정책. 빌드 이미지 `golang:1.27.4-trixie`도 양쪽 이미지. parquet-go의 Go ≥1.26 충족. | [릴리스](https://go.dev/doc/devel/release#go1.27.4) · [이미지](https://hub.docker.com/_/golang/tags?name=1.27.4-trixie) |
+| Go toolchain | `go1.27.5` | `go1.27.5` | 2026-12-19 | 예외 · Trivy HIGH CVE 대응 패치 | 최신 두 Go 계열을 지원하는 정책. 빌드 이미지 `golang:1.27.5-trixie`도 양쪽 이미지. parquet-go의 Go ≥1.26 충족. | [릴리스](https://go.dev/doc/devel/release#go1.27.5) · [이미지](https://hub.docker.com/_/golang/tags?name=1.27.5-trixie) |
 | Distroless static nonroot | `gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5` | `static-debian13:nonroot` | 확인 못 함 | SemVer 예외 · Debian 13 계열과 OCI index digest 고정 | 양쪽 이미지 · UID 65532. `CGO_ENABLED=0` 정적 바이너리, Kubernetes HTTP probe 사용. | [공식 이미지 목록](https://github.com/GoogleContainerTools/distroless#what-images-are-available) · [레지스트리](https://gcr.io/v2/distroless/static-debian13/manifests/nonroot) |
 
 - **2026-12-19 Go 1.27.5.** Trivy HIGH CVE(CVE-2026-97044 외, `stdlib` 1.27.4와 `golang.org/x/net` v0.62.0) 때문에 toolchain을 `go1.27.5`, `golang.org/x/net`을 `v0.64.0`으로 올렸다. 빌드 이미지 `golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c`. 아래의 1.27.4 기록을 대체한다.
