@@ -219,7 +219,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Lint backend workflow
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/backend.yml
       - name: Test generated Protobuf drift detection
@@ -259,7 +259,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           # A cache key of its own: the go.sum-only key is saved by contracts
           # without the golangci-lint build and the -race build cache.
           cache-dependency-path: |
@@ -303,7 +303,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
       - name: Build Compose application images
         run: |
           for service in ingest-go processor-go archiver-go instruction-api dispatcher portal-publisher plantsim; do
