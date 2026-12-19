@@ -466,6 +466,7 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
           exit-code: '1'
       - name: Scan linux/arm64
         if: steps.check.outputs.run == 'true'
@@ -477,6 +478,7 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
           exit-code: '1'
       - name: Publish linux/amd64 SPDX SBOM as a workflow artifact
         if: steps.check.outputs.run == 'true'
