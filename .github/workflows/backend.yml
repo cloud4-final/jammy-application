@@ -90,6 +90,7 @@ jobs:
               - '.dockerignore'
               - '.github/tests/**'
               - '.github/workflows/backend.yml'
+              - '.trivyignore.yaml'
             shared:
               - 'libs/**'
               - 'contracts/**'
@@ -101,6 +102,7 @@ jobs:
               - 'docs/backend/VERSIONS.md'
               - '.dockerignore'
               - '.github/workflows/backend.yml'
+              - '.trivyignore.yaml'
             instruction-api: 'apps/instruction-api/**'
             operator-dashboard: 'apps/operator-dashboard/**'
             dispatcher: 'apps/dispatcher/**'
@@ -466,6 +468,7 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
           exit-code: '1'
       - name: Scan linux/arm64
         if: steps.check.outputs.run == 'true'
@@ -477,6 +480,7 @@ jobs:
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
           exit-code: '1'
       - name: Publish linux/amd64 SPDX SBOM as a workflow artifact
         if: steps.check.outputs.run == 'true'

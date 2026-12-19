@@ -11,12 +11,12 @@ RUN printf '%s\n' '#!/bin/sh' 'exec /replayer selected' > /out/replayer-selected
 # The Roles Anywhere credential helper needs glibc. Use the same pinned release as the dispatcher.
 RUN set -eu; \
     case "${TARGETOS}/${TARGETARCH}" in \
-      linux/amd64) release_arch=X86_64; checksum=3553fdc515e5682541a9ebdd37031ec7f461169aa13ccbb6fbd5b7259644113d ;; \
-      linux/arm64) release_arch=Aarch64; checksum=b8a1800a9f483674a376170e1eabc0796a4ad3b7ac048670de9346975e9925dc ;; \
+      linux/amd64) release_arch=X86_64; checksum=f11193c03ec71aec6f0f7523b734ba8d439f7c85dc09fa77011ea5e67ae33061 ;; \
+      linux/arm64) release_arch=Aarch64; checksum=d2af61935d63be1b3d1d5cb17421b5d7e8ae4d40de01a257620846272cfb6bad ;; \
       *) echo "Unsupported replayer platform: ${TARGETOS}/${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-      "https://rolesanywhere.amazonaws.com/releases/1.8.6/${release_arch}/Linux/Amzn2023/aws_signing_helper" \
+      "https://rolesanywhere.amazonaws.com/releases/1.8.7/${release_arch}/Linux/Amzn2023/aws_signing_helper" \
       --output /out/aws_signing_helper; \
     printf '%s  %s\n' "$checksum" /out/aws_signing_helper | sha256sum --check --strict; \
     chmod 0755 /out/aws_signing_helper

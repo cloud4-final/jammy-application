@@ -1,0 +1,11 @@
+vulnerabilities:
+  - id: CVE-2026-97044
+    paths:
+      - usr/local/bin/aws_signing_helper
+    expired_at: 2027-01-15
+    statement: aws_signing_helper 1.8.7 (AWS release binary) bundles golang.org/x/net v0.62.0; fixed in 0.64.0 and no newer AWS release exists. The helper only makes outbound requests to AWS endpoints.
+  - id: CVE-2026-97047
+    paths:
+      - usr/local/bin/aws_signing_helper
+    expired_at: 2027-01-15
+    statement: Same as CVE-2026-97044.
