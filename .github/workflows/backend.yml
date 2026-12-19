@@ -90,6 +90,7 @@ jobs:
               - '.dockerignore'
               - '.github/tests/**'
               - '.github/workflows/backend.yml'
+              - '.trivyignore.yaml'
             shared:
               - 'libs/**'
               - 'contracts/**'
@@ -101,6 +102,7 @@ jobs:
               - 'docs/backend/VERSIONS.md'
               - '.dockerignore'
               - '.github/workflows/backend.yml'
+              - '.trivyignore.yaml'
             instruction-api: 'apps/instruction-api/**'
             operator-dashboard: 'apps/operator-dashboard/**'
             dispatcher: 'apps/dispatcher/**'
