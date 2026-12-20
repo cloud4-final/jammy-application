@@ -575,9 +575,22 @@ jobs:
           mv "$image_dir/index.cosign.json" "$image_dir/index.json"
           cosign --timeout=10m load --dir "$image_dir" "$IMAGE:$primary"
           cosign sign --yes "$IMAGE@$digest"
+          tags=("$primary")
           if [[ -n $release ]]; then
             docker buildx imagetools create --tag "$IMAGE:$release" "$IMAGE@$digest"
+            tags+=("$release")
           fi
+          for tag in "${tags[@]}"; do
+            published=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -er .digest)
+            if [[ $published != "$digest" ]]; then
+              echo "::error::$IMAGE:$tag is $published, expected $digest" >&2
+              exit 1
+            fi
+          done
+          {
+            printf "### GHCR deployment reference\n\n\`%s@%s\`\n\nVerified tags:\n\n" "$IMAGE" "$digest"
+            printf -- "- \`%s\`\n" "${tags[@]}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   retag:
     name: Retag unchanged images
@@ -621,6 +634,10 @@ jobs:
               fi
               printf '%s:%s -> %s (%s)\n' "$image" "$tag" "$source" "$want"
             done
+            {
+              printf "### GHCR deployment reference\n\n\`%s@%s\`\n\nVerified tags (reused image):\n\n" "$image" "$want"
+              printf -- "- \`%s\`\n" "${tags[@]}"
+            } >> "$GITHUB_STEP_SUMMARY"
           done < <(jq -r '.[] | [.service, .source] | @tsv' <<< "$RETAG")
 
   ladder-checks:
