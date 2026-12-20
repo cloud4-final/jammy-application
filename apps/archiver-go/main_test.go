@@ -236,11 +236,11 @@ func TestArchiveEndToEnd(t *testing.T) {
 		check(t, err)
 		streams := []streamStatus{{name: name}}
 		streams[0].ready.Store(true)
-		if !isReady(ctx, bucket, client, nil, nc, js, streams) {
+		if !isReady(ctx, bucket, "", client, nil, nc, js, streams) {
 			t.Fatal("expected readiness while stream exists")
 		}
 		check(t, js.DeleteStream(ctx, name))
-		if isReady(ctx, bucket, client, nil, nc, js, streams) {
+		if isReady(ctx, bucket, "", client, nil, nc, js, streams) {
 			t.Fatal("expected readiness to fail after stream deletion")
 		}
 	})
@@ -939,11 +939,35 @@ func TestIsReadyTimesOutOnStalledS3(t *testing.T) {
 	opts.Retryer = aws.NopRetryer{}
 	client = s3.New(opts)
 	started := time.Now()
-	if s3Ready(t.Context(), client, "archive") {
-		t.Fatal("expected stalled S3 HeadBucket to fail readiness")
+	if s3Ready(t.Context(), client, "archive", "") {
+		t.Fatal("expected stalled S3 ListObjectsV2 to fail readiness")
 	}
 	if elapsed := time.Since(started); elapsed >= 1500*time.Millisecond {
 		t.Fatalf("s3Ready took %s, want < 1.5s", elapsed)
+	}
+}
+
+func TestS3ReadyListsOnlyConfiguredPrefix(t *testing.T) {
+	const prefix = "jammy-meter/jammy-b/"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if r.Method != http.MethodGet || query.Get("list-type") != "2" || query.Get("prefix") != prefix || query.Get("max-keys") != "1" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = io.WriteString(w, `<ListBucketResult><KeyCount>0</KeyCount></ListBucketResult>`)
+	}))
+	defer server.Close()
+	client := s3.New(s3.Options{
+		Region: "ap-northeast-2", BaseEndpoint: aws.String(server.URL), UsePathStyle: true,
+		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""), Retryer: aws.NopRetryer{},
+	})
+	if !s3Ready(t.Context(), client, "archive", prefix) {
+		t.Fatal("expected ready when listing the configured prefix is allowed")
+	}
+	if s3Ready(t.Context(), client, "archive", "") {
+		t.Fatal("expected not ready when unprefixed listing is denied")
 	}
 }
 
