@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"iter"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/cloud4-final/jammy-application/apps/archiver-go/internal/ratelimit"
 	"github.com/parquet-go/parquet-go"
 )
@@ -104,6 +106,19 @@ func (s S3) multipart(ctx context.Context, key string, src io.ReaderAt, size int
 	_, err = s.Client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: &s.Bucket, Key: &key, UploadId: start.UploadId,
 		MultipartUpload: &types.CompletedMultipartUpload{Parts: completed}})
 	return err
+}
+
+// PutIfAbsent writes a JSON object only when the key does not exist. It reports
+// false, without an error, when the key already exists.
+func (s S3) PutIfAbsent(ctx context.Context, key string, data []byte) (bool, error) {
+	_, err := s.Client.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.Bucket, Key: &key, IfNoneMatch: aws.String("*"),
+		Body: bytes.NewReader(data), ContentLength: aws.Int64(int64(len(data))), ContentType: aws.String("application/json")},
+		SignWithoutPayloadHash)
+	var response *smithyhttp.ResponseError
+	if errors.As(err, &response) && response.HTTPStatusCode() == http.StatusPreconditionFailed {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (s S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
