@@ -588,8 +588,8 @@ jobs:
             fi
           done
           {
-            printf '### GHCR deployment reference\n\n`%s@%s`\n\nVerified tags:\n\n' "$IMAGE" "$digest"
-            printf -- '- `%s`\n' "${tags[@]}"
+            printf "### GHCR deployment reference\n\n\`%s@%s\`\n\nVerified tags:\n\n" "$IMAGE" "$digest"
+            printf -- "- \`%s\`\n" "${tags[@]}"
           } >> "$GITHUB_STEP_SUMMARY"
 
   retag:
@@ -635,8 +635,8 @@ jobs:
               printf '%s:%s -> %s (%s)\n' "$image" "$tag" "$source" "$want"
             done
             {
-              printf '### GHCR deployment reference\n\n`%s@%s`\n\nVerified tags (reused image):\n\n' "$image" "$want"
-              printf -- '- `%s`\n' "${tags[@]}"
+              printf "### GHCR deployment reference\n\n\`%s@%s\`\n\nVerified tags (reused image):\n\n" "$image" "$want"
+              printf -- "- \`%s\`\n" "${tags[@]}"
             } >> "$GITHUB_STEP_SUMMARY"
           done < <(jq -r '.[] | [.service, .source] | @tsv' <<< "$RETAG")
 
