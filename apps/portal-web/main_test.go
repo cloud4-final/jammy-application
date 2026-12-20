@@ -163,3 +163,74 @@ func TestPortalServerDrainsActiveRequest(t *testing.T) {
 		t.Fatal("server did not return")
 	}
 }
+
+func TestPublicStatusAllowListAndCard(t *testing.T) {
+	upstream := `{"service":{"state":"available"},"data":{"state":"partial","as_of":"2026-12-16T14:04:00Z",` +
+		`"affected_window":{"start":"2026-12-16T14:03:00Z","end":"2026-12-16T14:04:00Z"}},` +
+		`"last_checked_at":"2026-12-16T14:05:00Z","alertname":"B2Takeover","state":"investigating"}`
+	var fail bool
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		read:         func(context.Context, string, string) ([]byte, error) { return nil, errMissing },
+		statusPrefix: "portal/",
+		publicStatus: func(context.Context) ([]byte, error) {
+			if fail {
+				return nil, fmt.Errorf("down")
+			}
+			return []byte(upstream), nil
+		},
+	}.handler()
+	rec := get(h, "/public/status", "", "")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
+	}
+	for _, leaked := range []string{"alertname", "investigating", "B2Takeover"} {
+		if strings.Contains(body, leaked) {
+			t.Fatalf("leaked %q: %s", leaked, body)
+		}
+	}
+	for _, want := range []string{`"state":"partial"`, `"affected_window"`, `"last_checked_at":"2026-12-16T14:05:00Z"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q: %s", want, body)
+		}
+	}
+	if page := get(h, "/", "alice", "pw").Body.String(); !strings.Contains(page, `id="service-status"`) {
+		t.Fatal("status card missing")
+	}
+	for _, bad := range []string{`{"service":{"state":"weird"},"data":{"state":"fresh"}}`, `{"service":{"state":"available"},"data":{"state":"fresh"}}`, `nope`} {
+		upstream = bad
+		if rec := get(h, "/public/status", "", ""); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: status=%d", bad, rec.Code)
+		}
+	}
+	fail = true
+	if rec := get(h, "/public/status", "", ""); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("upstream failure: status=%d", rec.Code)
+	}
+}
+
+func TestPublicStatusOffWithoutUpstream(t *testing.T) {
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		read:         func(context.Context, string, string) ([]byte, error) { return nil, errMissing },
+		statusPrefix: "portal/",
+	}.handler()
+	if rec := get(h, "/public/status", "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d", rec.Code)
+	}
+	if strings.Contains(get(h, "/", "alice", "pw").Body.String(), "service-status") {
+		t.Fatal("card rendered without upstream")
+	}
+}
+
+func TestPercentScalesBars(t *testing.T) {
+	for _, tc := range []struct {
+		value, largest float64
+		want           string
+	}{{50, 100, "50"}, {-120, 120, "100"}, {5, 0, "0"}, {300, 100, "100"}} {
+		if got := percent(tc.value, tc.largest); got != tc.want {
+			t.Errorf("percent(%v, %v)=%s want %s", tc.value, tc.largest, got, tc.want)
+		}
+	}
+}
