@@ -120,6 +120,7 @@ jobs:
         env:
           SERVICES: ${{ steps.services.outputs.services }}
           CHANGES: ${{ steps.filter.outputs.changes }}
+          BACKEND: ${{ steps.filter.outputs.backend }}
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           REPOSITORY: ${{ github.repository }}
@@ -136,7 +137,8 @@ jobs:
           )
           release=false
           if [[ $REPOSITORY == cloud4-final/jammy-application && $REF == refs/heads/main &&
-                ( $EVENT_NAME == push || $EVENT_NAME == workflow_dispatch ) ]]; then
+                ( $EVENT_NAME == workflow_dispatch ||
+                  ( $EVENT_NAME == push && $BACKEND == true ) ) ]]; then
             release=true
           fi
 
@@ -529,8 +531,8 @@ jobs:
 
   publish:
     name: Publish and sign / ${{ matrix.service }}
-    if: needs.changes.outputs.release == 'true' && needs.changes.outputs.services != '[]'
-    needs: [changes, images]
+    if: needs.changes.outputs.release == 'true' && needs.changes.outputs.services != '[]' && needs.e2e.result == 'success'
+    needs: [changes, images, e2e]
     runs-on: ubuntu-24.04
     permissions:
       packages: write # Push the scanned image and its Cosign signature to GHCR.
@@ -595,9 +597,9 @@ jobs:
   retag:
     name: Retag unchanged images
     if: ${{ !cancelled() && needs.changes.result == 'success' &&
-      needs.changes.outputs.release == 'true' && needs.changes.outputs.retag != '[]' &&
+      needs.changes.outputs.release == 'true' && needs.changes.outputs.retag != '[]' && needs.e2e.result == 'success' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    needs: [changes, contracts, go, images, publish]
+    needs: [changes, contracts, go, images, publish, e2e]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -647,10 +649,16 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [changes, contracts, go, e2e, images, ladder-checks]
+    needs: [changes, contracts, go, e2e, images, publish, retag, ladder-checks]
     runs-on: ubuntu-24.04
     steps:
       - name: Require successful or skipped dependencies
         env:
+          RELEASE_OK: ${{ needs.changes.outputs.release != 'true' ||
+            (needs.e2e.result == 'success' &&
+            (needs.changes.outputs.services == '[]' || needs.publish.result == 'success') &&
+            (needs.changes.outputs.retag == '[]' || needs.retag.result == 'success')) }}
           RESULTS: ${{ toJSON(needs.*.result) }}
-        run: jq -e '(length > 0) and all(.[]; . == "success" or . == "skipped")' <<< "$RESULTS"
+        run: |
+          test "$RELEASE_OK" = true
+          jq -e '(length > 0) and all(.[]; . == "success" or . == "skipped")' <<< "$RESULTS"
