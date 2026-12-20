@@ -328,7 +328,7 @@ func (cfg settings) run(ctx context.Context) error {
 		streams[i].name = stream
 	}
 	ready := func(ctx context.Context) bool {
-		return isReady(ctx, cfg.bucket, client, pool, nc, js, streams)
+		return isReady(ctx, cfg.bucket, cfg.s3Prefix, client, pool, nc, js, streams)
 	}
 	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{"dependencies": ready})
 	if err := probe.Start(); err != nil {
@@ -483,7 +483,7 @@ func (cfg settings) run(ctx context.Context) error {
 	return nil
 }
 
-func isReady(ctx context.Context, bucket string, client *s3.Client, pool *pgxpool.Pool, nc *nats.Conn, js jetstream.JetStream, streams []streamStatus) bool {
+func isReady(ctx context.Context, bucket, prefix string, client *s3.Client, pool *pgxpool.Pool, nc *nats.Conn, js jetstream.JetStream, streams []streamStatus) bool {
 	check, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if pool != nil {
@@ -503,13 +503,18 @@ func isReady(ctx context.Context, bucket string, client *s3.Client, pool *pgxpoo
 			}
 		}
 	}
-	return s3Ready(check, client, bucket)
+	return s3Ready(check, client, bucket, prefix)
 }
 
-func s3Ready(ctx context.Context, client *s3.Client, bucket string) bool {
+func s3Ready(ctx context.Context, client *s3.Client, bucket, prefix string) bool {
 	check, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	_, err := client.HeadBucket(check, &s3.HeadBucketInput{Bucket: &bucket})
+	// HeadBucket sends no prefix, so an IAM s3:prefix condition denies it.
+	input := &s3.ListObjectsV2Input{Bucket: &bucket, MaxKeys: aws.Int32(1)}
+	if prefix != "" {
+		input.Prefix = &prefix
+	}
+	_, err := client.ListObjectsV2(check, input)
 	return err == nil
 }
 
