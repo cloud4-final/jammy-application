@@ -81,6 +81,9 @@ type Document struct {
 	Rows      int64    `json:"rows"`
 	Watermark string   `json:"watermark"`
 	SealedAt  string   `json:"sealed_at"`
+	// Closure is set only by Force: the evidence that sealed an hour before
+	// its watermark reached the hour end.
+	Closure *Closure `json:"closure,omitempty"`
 }
 
 func LoadWithPrefix(ctx context.Context, store pq.Objects, keyPrefix string, include func(pq.Manifest) bool) (*Index, error) {

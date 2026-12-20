@@ -63,3 +63,43 @@ primary only: secondary S3 and web identity STS requests use the system roots.
 
 The admin port serves `/livez`, `/readyz`, and `/metrics`. Run the integration
 tests with Docker running using `go test -race ./apps/archiver-go/...`.
+
+## Force-seal the last hour (`seal`)
+
+Use this after an ingest stopped and its last hour cannot reach the normal seal
+watermark, such as a Site B to A failback. Before the run, stop the ingest pods
+and the archiver of that owner, and record the evidence from the source side.
+One run seals one profile, ingest ID and UTC hour. It uses the same environment
+as the archiver.
+
+```sh
+archiver seal -profile <profile> -owner <ingest_id> -hour 2026-12-19T03:00:00Z -evidence evidence.json
+```
+
+```json
+{
+  "failback_id": "<failback run>",
+  "lease_epoch": 1,
+  "ingest_gone_at": "2026-12-19T03:20:00.000Z",
+  "stream": "raw-b",
+  "stream_last_seq": 704,
+  "first_seq": 502,
+  "final_seq": 704,
+  "rows": 812,
+  "event_ids_sha256": "<sha256 of this hour's event IDs, byte order, one per line>"
+}
+```
+
+`stream_last_seq` is the last sequence of the stream. `first_seq`, `final_seq`,
+`rows` and `event_ids_sha256` cover only the sealed profile, ingest ID and hour.
+Compute the digest from the source copy, for example
+`psql -At -c "<select event_id of the hour>" | LC_ALL=C sort | shasum -a 256`.
+
+The command verifies each manifest and Parquet object (hash, row count, stream,
+sequence bounds, owner, profile, hour) and compares the total with the evidence.
+It keeps the newest event time as `watermark`, records the evidence under
+`closure`, and writes `_SEALED-<ingest_id>.json` with `If-None-Match: *`.
+
+Exit 0 prints `{"key":...,"created":true|false,...}`; `created` is false when the
+same seal is already stored. Any mismatch, missing object or different existing
+seal exits 1 and writes nothing.
