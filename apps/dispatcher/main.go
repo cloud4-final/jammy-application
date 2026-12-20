@@ -294,6 +294,14 @@ func (cfg settings) poolConfig() (*pgxpool.Config, error) {
 	}
 	pool.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(cfg.statementTimeout.Milliseconds(), 10)
 	pool.ConnConfig.RuntimeParams["lock_timeout"] = strconv.FormatInt(cfg.lockTimeout.Milliseconds(), 10)
+	pool.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `
+			SET tcp_keepalives_idle = 10;
+			SET tcp_keepalives_interval = 5;
+			SET tcp_keepalives_count = 3;
+			SET tcp_user_timeout = 15000`)
+		return err
+	}
 	return pool, nil
 }
 
