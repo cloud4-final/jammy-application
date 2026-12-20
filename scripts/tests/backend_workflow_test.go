@@ -135,7 +135,8 @@ func TestServiceDiscoveryAndPublishMatrix(t *testing.T) {
 	w := workflow(t)
 	check(t, strings.Count(w, "include: ${{ fromJSON(needs.changes.outputs.services) }}") == 2, "build/publish matrix mismatch")
 	pub := job(t, "publish")
-	contains(t, pub, "needs: [changes, images]")
+	contains(t, pub, "needs: [changes, images, e2e]")
+	contains(t, pub, "needs.e2e.result == 'success'")
 	contains(t, pub, "needs.changes.outputs.services != '[]'")
 	check(t, !strings.Contains(pub, "continue-on-error"), "publish must fail on errors")
 }
@@ -284,7 +285,7 @@ cat "$file"
 	env := map[string]string{
 		"PATH": dir + ":" + os.Getenv("PATH"), "FAKE_TAGS_DIR": dir, "GITHUB_OUTPUT": path,
 		"SERVICES": string(encoded), "CHANGES": "[]", "EVENT_NAME": "pull_request", "REF": "refs/pull/1/merge",
-		"REPOSITORY": "cloud4-final/jammy-application", "BUILD_ALL": "false", "INCLUDE_LEGACY": "false", "IMAGE_PREFIX": "ghcr.io/cloud4-final/jammy-application",
+		"BACKEND": "false", "REPOSITORY": "cloud4-final/jammy-application", "BUILD_ALL": "false", "INCLUDE_LEGACY": "false", "IMAGE_PREFIX": "ghcr.io/cloud4-final/jammy-application",
 	}
 	for k, v := range overrides {
 		env[k] = v
@@ -356,7 +357,7 @@ func TestCIOkGate(t *testing.T) {
 	gate := job(t, "ci-ok")
 	for _, marker := range []string{
 		"if: always()",
-		"needs: [changes, contracts, go, e2e, images, ladder-checks]",
+		"needs: [changes, contracts, go, e2e, images, publish, retag, ladder-checks]",
 		"RESULTS: ${{ toJSON(needs.*.result) }}",
 		`(length > 0) and all(.[]; . == "success" or . == "skipped")`,
 	} {
@@ -378,7 +379,7 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 		}
 	}
 	tags["dispatcher"] = []string{oldTag}
-	release := map[string]string{"EVENT_NAME": "push", "REF": "refs/heads/main"}
+	release := map[string]string{"EVENT_NAME": "push", "REF": "refs/heads/main", "BACKEND": "true"}
 	p := runPlan(t, repo, tags, release)
 	check(t, p.Release, "main push did not plan a release")
 	checkBuild(t, p, "dispatcher", "ingest-go", "migrate")
@@ -407,12 +408,15 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 	checkBuild(t, p, "ingest-go")
 	check(t, !p.Release && len(p.Retag) == 0, "unexpected PR release or retags %+v", p)
 
+	p = runPlan(t, repo, nil, map[string]string{"EVENT_NAME": "push", "REF": "refs/heads/main"})
+	check(t, !p.Release && len(p.Build) == 0 && len(p.Retag) == 0, "unexpected docs-only image plan %+v", p)
+
 	for _, marker := range []string{"fetch-depth: 0", "retag: ${{ steps.plan.outputs.retag }}", "services: ${{ steps.plan.outputs.build }}"} {
 		contains(t, job(t, "changes"), marker)
 	}
 	retag := job(t, "retag")
-	for _, marker := range []string{"needs: [changes, contracts, go, images, publish]", "needs.changes.outputs.release == 'true'",
-		"needs.changes.outputs.retag != '[]'", "!contains(needs.*.result, 'failure')", "packages: write", "RETAG: ${{ needs.changes.outputs.retag }}"} {
+	for _, marker := range []string{"needs: [changes, contracts, go, images, publish, e2e]", "needs.changes.outputs.release == 'true'",
+		"needs.changes.outputs.retag != '[]'", "needs.e2e.result == 'success'", "!contains(needs.*.result, 'failure')", "packages: write", "RETAG: ${{ needs.changes.outputs.retag }}"} {
 		contains(t, retag, marker)
 	}
 	script := step(t, "Point this commit's tags at the earlier main images")
@@ -460,7 +464,7 @@ func TestLegacyImagesOnlyOnManualFlag(t *testing.T) {
 	for _, svc := range services {
 		tags[svc.Name] = []string{"0.1.0-" + head[:7]}
 	}
-	p = runPlan(t, repo, tags, map[string]string{"EVENT_NAME": "push", "REF": "refs/heads/main"})
+	p = runPlan(t, repo, tags, map[string]string{"EVENT_NAME": "push", "REF": "refs/heads/main", "BACKEND": "true"})
 	checkBuild(t, p)
 	var retag []string
 	for _, entry := range p.Retag {
