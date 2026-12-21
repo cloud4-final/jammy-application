@@ -15,7 +15,9 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -35,6 +37,14 @@ const service = "portal-web"
 const (
 	meteringReadTimeout  = 2 * time.Second
 	publicSnapshotMaxAge = 3 * time.Minute
+	publicClockSkew      = 30 * time.Second
+
+	historyDefaultMinutes = 30
+	historyMaxMinutes     = 60
+	historyReadWorkers    = 6
+	historyTimeout        = 4 * time.Second
+	historyCacheTTL       = 75 * time.Second
+	historyCacheLimit     = 2048
 )
 
 var portalKST = time.FixedZone("KST", 9*60*60)
@@ -56,10 +66,11 @@ type statusView struct {
 		Min   float64 `json:"min_kw"`
 		Max   float64 `json:"max_kw"`
 	} `json:"assets"`
-	Reports             bool `json:"-"`
-	StatusCard          bool `json:"-"`
-	RefreshMetering     bool `json:"-"`
-	MeteringUnavailable bool `json:"-"`
+	Reports             bool                 `json:"-"`
+	StatusCard          bool                 `json:"-"`
+	RefreshMetering     bool                 `json:"-"`
+	MeteringUnavailable bool                 `json:"-"`
+	Sites               map[string]assetSite `json:"-"`
 }
 
 // MinuteKST preserves the machine-readable offset for the status probe.
@@ -70,6 +81,15 @@ func (v statusView) MinuteKST() string {
 	return v.Minute
 }
 
+func (v statusView) CoverageEnd() *time.Time {
+	minute, err := time.Parse(time.RFC3339, v.Minute)
+	if err != nil {
+		return nil
+	}
+	end := minute.Add(time.Minute).In(portalKST)
+	return &end
+}
+
 // MaxKW is the largest absolute average among assets, used to scale bars.
 func (v statusView) MaxKW() float64 {
 	largest := 0.0
@@ -77,6 +97,24 @@ func (v statusView) MaxKW() float64 {
 		largest = max(largest, math.Abs(a.Avg))
 	}
 	return largest
+}
+
+// TotalKW sums the assets' average output. ESS charging counts as negative.
+func (v statusView) TotalKW() float64 {
+	total := 0.0
+	for _, a := range v.Assets {
+		total += a.Avg
+	}
+	return total
+}
+
+// TotalCount sums the meter readings behind the minute aggregate.
+func (v statusView) TotalCount() int64 {
+	var total int64
+	for _, a := range v.Assets {
+		total += a.Count
+	}
+	return total
 }
 
 // percent returns a CSS width between 0 and 100 for value relative to largest.
@@ -97,52 +135,161 @@ type portal struct {
 	// publicStatus reads the allow-listed public status (GET /public/status).
 	// nil leaves the status card and route off.
 	publicStatus func(context.Context) ([]byte, error)
+	// now is the clock for GET /history. nil uses time.Now.
+	now func() time.Time
+	// sites holds registered asset locations for the map. nil hides it.
+	sites        map[string]assetSite
+	historyCache *minuteCache
 }
 
-var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent}).Parse(`{{define "metering"}}{{if .Minute}}<p class="muted">집계 시각 <time datetime="{{.Minute}}">{{.MinuteKST}}</time></p>{{end}}
+func (p portal) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
+}
+
+var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent, "add": func(a, b, c float64) float64 { return a + b + c }, "sub": func(a, b, c float64) float64 { return a - b - c }}).Parse(`{{define "metering"}}{{if .Assets}}<div class="kpis"><div><span>순평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
+{{with .CoverageEnd}}<p hidden>집계 시각 <time datetime="{{$.Minute}}">{{$.MinuteKST}}</time></p><div class="muted">이 화면의 계량 <time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "01/02 15:04 KST"}}</time>까지 반영</div>{{end}}
 {{if .Assets}}<div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
 <tbody>{{$max := .MaxKW}}{{range .Assets}}<tr><td>{{.ID}}</td><td class="bar"><div class="meter"><i style="width:{{percent .Avg $max}}%"></i></div></td><td>{{printf "%.2f" .Avg}}</td><td>{{printf "%.2f" .Min}}</td><td>{{printf "%.2f" .Max}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table></div>
+{{with .SiteMap}}<div class="map"><svg viewBox="0 0 {{printf "%.0f" .Width}} {{printf "%.0f" .Height}}" role="img" aria-label="등록된 발전소 위치와 최근 집계 평균 출력">{{range .Land}}<path class="land" d="{{.}}"/>{{end}}
+{{range .Points}}<g role="img" aria-label="{{.ID}} {{.Name}}" class="{{if .Charging}}charging{{else}}output{{end}}"><circle class="area" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.1f" .R}}"/><circle class="pin" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="2.5"/><text x="{{if .LabelOnLeft}}{{printf "%.1f" (sub .X .R 3)}}{{else}}{{printf "%.1f" (add .X .R 3)}}{{end}}" y="{{printf "%.1f" (add .Y 4 0)}}"{{if .LabelOnLeft}} text-anchor="end"{{end}}>{{.ID}}</text></g>{{end}}</svg>
+<ul>{{range .Points}}<li><b>{{.ID}}</b> {{.Name}}{{if .Charging}} · 충전 방향{{end}}</li>{{end}}{{range .Unplaced}}<li><b>{{.}}</b> 위치 미등록</li>{{end}}</ul>
+<div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 위에 표시된 계량 반영 시각 기준입니다.</div></div>{{end}}
 {{else}}<p>표시할 계량이 없습니다.</p>{{end}}{{end}}<!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JAMMY 사업자 포털</title>
-<style>:root{color-scheme:light}*{box-sizing:border-box}
-body{margin:0;font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;color:#141b29;background:#f4f6f9;word-break:keep-all}
-.top{background:#fff;border-bottom:1px solid #e1e5eb}.top div{max-width:72rem;margin:0 auto;padding:.8rem 1rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
-.top .brand{font-size:1.05rem;margin:0}.top p{margin:0 0 0 auto;color:#4b5565;font-size:.9rem}
-main{max-width:72rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+<style>:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0e1218);--card:light-dark(#fff,#161b23);--ink:light-dark(#141b29,#e8ecf2);--sub:light-dark(#4b5565,#a7b0bd);--line:light-dark(#e1e5eb,#2a313c);--soft:light-dark(#eceff5,#222934);--blue:light-dark(#1f5fd1,#7aa7ff);--on-blue:light-dark(#fff,#0b1a33);--ok:light-dark(#18794e,#5fd39a);--ok-bg:light-dark(#e2f4ea,#173528);--warn:light-dark(#9a5b00,#f2b54a);--warn-bg:light-dark(#fff1d9,#3a2c12);--bad:light-dark(#c4231a,#ff8a80);--bad-bg:light-dark(#fde7e5,#3d1b19);--mute:light-dark(#5b6b8c,#97a6c4)}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;color:var(--ink);background:var(--bg);word-break:keep-all}
+.skip{position:absolute;left:.75rem;top:-4rem;z-index:9;background:var(--blue);color:var(--on-blue);padding:.6rem .9rem;border-radius:10px;font-weight:600}.skip:focus{top:.75rem}
+.top{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}.top div{max-width:76rem;margin:0 auto;padding:.7rem 1rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.top .brand{font-size:1.05rem;margin:0}.top p{margin:0 0 0 auto;color:var(--sub);font-size:.9rem}
+.shell{max-width:76rem;margin:0 auto;display:grid;grid-template-columns:13rem minmax(0,1fr);gap:1.5rem;padding:1.5rem 1rem 3rem}
+nav.side{position:sticky;top:5rem;align-self:start;display:grid;gap:.25rem}
+nav.side a{display:flex;align-items:center;gap:.6rem;min-height:44px;padding:0 .8rem;border-radius:10px;color:var(--ink);text-decoration:none;font-weight:500}
+nav.side a:hover{background:var(--soft)}nav.side a[aria-current=page]{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue);font-weight:700}
+nav.side svg{width:18px;height:18px;flex:none}
+main{min-width:0}
 h2.page{font-size:1.75rem;margin:0 0 .25rem}h2{font-size:1.15rem;margin:0 0 .75rem}
-section.panel{margin-top:1rem;background:#fff;border:1px solid #e1e5eb;border-radius:14px;padding:1.1rem 1.25rem}
-table{width:100%;border-collapse:collapse}th,td{padding:.6rem;text-align:left;border-bottom:1px solid #e1e5eb;font-variant-numeric:tabular-nums}
-th{font-size:.85rem;color:#4b5565;font-weight:600}td.bar{width:30%}
-.meter{height:10px;border-radius:5px;background:#eceff5;overflow:hidden}.meter i{display:block;height:100%;background:#1f5fd1;border-radius:5px}
-a{color:#1f5fd1}.muted{color:#4b5565;font-size:.9rem}
-.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 1rem;border-radius:10px;background:#1f5fd1;color:#fff;text-decoration:none;font-weight:600}
-.card{margin-top:1rem;background:#fff;border:1px solid #e1e5eb;border-left:6px solid #5b6b8c;border-radius:14px;padding:1.1rem 1.25rem}
-.hero{display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}.hero-text{flex:1 1 16rem}.hero h2{margin:0;font-size:1.3rem}.hero p{margin:.25rem 0 0;color:#4b5565}
-.badge{width:3rem;height:3rem;border-radius:50%;display:grid;place-items:center;background:#eceff5;color:#5b6b8c;flex:none}
-#status-refresh{min-height:44px;padding:0 1rem;border:1px solid #e1e5eb;border-radius:10px;background:#fff;font:inherit;font-weight:600;cursor:pointer}
-#status-refresh:focus-visible,.btn:focus-visible{outline:2px solid #1f5fd1;outline-offset:2px}
-.cells{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1rem 0 0}.cells div{border:1px solid #e1e5eb;border-radius:10px;padding:.75rem}
-.cells dt{font-size:.85rem;color:#4b5565}.cells dd{margin:.3rem 0 0;font-weight:700}.cells dd.note{font-weight:400;font-size:.85rem;color:#4b5565}
-.card[data-state=ok]{border-left-color:#18794e}.card[data-state=ok] .badge{background:#e2f4ea;color:#18794e}
-.card[data-state=delayed]{border-left-color:#9a5b00}.card[data-state=delayed] .badge{background:#fff1d9;color:#9a5b00}
-.card[data-state=checking]{border-left-style:dashed}.card[data-state=checking] .badge{background:#eceff5;color:#5b6b8c}
-.card[data-state=unavailable]{border-left-color:#c4231a}.card[data-state=unavailable] .badge{background:#fde7e5;color:#c4231a}
-@media (max-width:40rem){.cells{grid-template-columns:1fr}#status-refresh{width:100%}td.bar{display:none}th.bar{display:none}}</style>
+section.panel{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.1rem 1.25rem;scroll-margin-top:5rem}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-bottom:.75rem}.kpis div{border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
+.kpis span{display:block;font-size:.85rem;color:var(--sub)}.kpis b{font-size:1.45rem;font-variant-numeric:tabular-nums}.kpis small{display:block;color:var(--sub);margin-top:.2rem}
+table{width:100%;border-collapse:collapse}th,td{padding:.6rem;text-align:left;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{font-size:.85rem;color:var(--sub);font-weight:600}td.bar{width:30%}td:first-child{white-space:nowrap}
+.meter{height:10px;border-radius:5px;background:var(--soft);overflow:hidden}.meter i{display:block;height:100%;background:var(--blue);border-radius:5px}
+a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 1rem;border-radius:10px;background:var(--blue);color:var(--on-blue);text-decoration:none;font-weight:600}
+.card{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--mute);border-radius:14px;padding:1.1rem 1.25rem}
+.hero{display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}.hero-text{flex:1 1 16rem}.hero h2{margin:0;font-size:1.3rem}.hero p{margin:.25rem 0 0;color:var(--sub)}
+.badge{width:3rem;height:3rem;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--mute);flex:none}
+#status-refresh{min-height:44px;padding:0 1rem;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+#status-refresh:focus-visible,.btn:focus-visible,nav.side a:focus-visible,#trend:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.cells{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1rem 0 0}.cells div{border:1px solid var(--line);border-radius:10px;padding:.75rem}
+.cells dt{font-size:.85rem;color:var(--sub)}.cells dd{margin:.3rem 0 0;font-weight:700}.cells dd.note{font-weight:400;font-size:.85rem;color:var(--sub)}
+.card[data-state=ok]{border-left-color:var(--ok)}.card[data-state=ok] .badge{background:var(--ok-bg);color:var(--ok)}
+.card[data-state=delayed]{border-left-color:var(--warn)}.card[data-state=delayed] .badge{background:var(--warn-bg);color:var(--warn)}
+.card[data-state=checking]{border-left-style:dashed}.card[data-state=checking] .badge{background:var(--soft);color:var(--mute)}
+.card[data-state=unavailable]{border-left-color:var(--bad)}.card[data-state=unavailable] .badge{background:var(--bad-bg);color:var(--bad)}
+.map{display:grid;grid-template-columns:minmax(12rem,18rem) 1fr;gap:1rem 1.5rem;align-items:start;margin-top:1rem}.map svg{width:100%;height:auto}
+.map .land{fill:var(--soft);stroke:var(--line)}.map text{font-size:11px;fill:var(--ink)}
+.map .output{--c:var(--blue)}.map .charging{--c:var(--ok)}.map .area{fill:color-mix(in srgb,var(--c) 22%,transparent);stroke:var(--c);stroke-width:2}.map .pin{fill:var(--c)}
+.map ul{list-style:none;margin:0;padding:0}.map li{padding:.45rem 0;border-bottom:1px solid var(--line)}.map li b{margin-right:.4rem}.map .muted{grid-column:1/-1}
+.trend-wrap{position:relative}#trend{display:block;width:100%;height:220px;border-radius:8px}
+#trend .grid line{stroke:var(--line)}#trend text{fill:var(--sub);font-size:11px}#trend .area{fill:color-mix(in srgb,var(--blue) 14%,transparent)}#trend .line{fill:none;stroke:var(--blue);stroke-width:2}
+#trend .cursor{stroke:var(--sub);stroke-dasharray:3 3}#trend .dot{fill:var(--blue);stroke:var(--card);stroke-width:2}
+#trend-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:.85rem;padding:.35rem .55rem;border-radius:8px;white-space:nowrap;transform:translate(-50%,-110%)}
+@media (max-width:52rem){.shell{grid-template-columns:1fr;gap:.5rem;padding-top:.75rem}nav.side{position:static;display:flex;overflow-x:auto;gap:.25rem}nav.side a{white-space:nowrap;min-height:40px}}
+@media (max-width:40rem){.cells,.kpis,.map{grid-template-columns:1fr}#status-refresh{width:100%}td.bar{display:none}th.bar{display:none}}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}</style>
+<a class="skip" href="#content">본문으로 건너뛰기</a>
 <header class="top"><div><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><h1 class="brand">JAMMY 사업자 포털</h1><p>{{.Tenant}}</p></div></header>
-<main><h2 class="page">{{.Tenant}} 발전소</h2><p class="muted">로그인한 사업자의 발전소만 보입니다.</p>{{if .StatusCard}}<section id="service-status" class="card" data-state="checking" aria-labelledby="status-title">
+<div class="shell"><nav class="side" aria-label="포털 메뉴"><a href="#content" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg>대시보드</a><a href="#plants"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3M8 12a4 4 0 0 1 8 0M4 20h16"/></svg>발전소</a><a href="#trend-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M5 15l4-5 4 3 6-7"/></svg>출력 추이</a><a href="#reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg>정산 리포트</a></nav>
+<main id="content" tabindex="-1"><h2 class="page">{{.Tenant}} 발전소</h2><p class="muted">로그인한 사업자의 발전소만 보입니다.</p>{{if .StatusCard}}<section id="service-status" class="card" data-state="checking" aria-labelledby="status-title">
 <div class="hero"><span class="badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="status-icon" d="M12 7v5l3 2"/></svg></span>
 <div class="hero-text"><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2><p id="status-sub">서비스 상태를 불러오고 있습니다.</p></div>
 <button type="button" id="status-refresh">지금 확인</button></div>
 <dl class="cells"><div><dt>서비스 이용</dt><dd id="status-service">확인 중</dd></div>
-<div><dt>계량 기준 시각</dt><dd id="status-as-of">-</dd><dd class="note" id="status-window" hidden></dd></div>
+<div><dt>상태 점검으로 확인한 계량 반영 시각</dt><dd id="status-as-of">-</dd><dd class="note" id="status-window" hidden></dd></div>
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
 <noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>
 </section>{{end}}
-<section class="panel"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
+<section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
 <div id="metering-data">{{if not .MeteringUnavailable}}{{template "metering" .}}{{end}}</div>
 {{if .RefreshMetering}}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{{end}}</section>
-<section class="panel"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 봉인된 계량과 같은 기간 제어 이력을 맞춰 확정한 리포트입니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main>
+<section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
+<div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
+<p class="muted" id="trend-live" aria-live="polite"></p></section>
+<section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 마감한 최신 리포트입니다. 방금 반영된 계량은 이후 마감본에서 확인할 수 있습니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
+<script>
+(() => {
+  const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
+  const note = document.getElementById("trend-note"), live = document.getElementById("trend-live");
+  const NS = "http://www.w3.org/2000/svg", H = 220, L = 44, R = 10, T = 12, B = 26;
+  let W = 720;
+  const fmt = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+  let pts = [], sel = -1;
+  const el = (name, attrs, text) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; };
+  function scale() {
+    let lo = Math.min(0, ...pts.map(p => p.kw)), hi = Math.max(1, ...pts.map(p => p.kw));
+    const pad = (hi - lo) * 0.1; hi += pad; lo = lo < 0 ? lo - pad : lo;
+    const t0 = pts[0].t, t1 = Math.max(pts[pts.length - 1].t, t0 + 60000);
+    return {x: t => L + (t - t0) / (t1 - t0) * (W - L - R), y: v => T + (hi - v) / (hi - lo) * (H - T - B), lo, hi};
+  }
+  function draw() {
+    svg.replaceChildren();
+    W = Math.max(280, Math.round(svg.clientWidth || 720));
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    if (!pts.length) return;
+    const s = scale(), g = el("g", {class: "grid"});
+    for (let i = 0; i <= 3; i++) { const v = s.lo + (s.hi - s.lo) * i / 3, y = s.y(v); g.append(el("line", {x1: L, x2: W - R, y1: y, y2: y}), el("text", {x: L - 6, y: y + 4, "text-anchor": "end"}, Math.round(v))); }
+    [0, Math.floor((pts.length - 1) / 2), pts.length - 1].forEach(i => g.append(el("text", {x: s.x(pts[i].t), y: H - 6, "text-anchor": i ? (i === pts.length - 1 ? "end" : "middle") : "start"}, fmt.format(pts[i].t))));
+    svg.append(g);
+    let d = "", prev = null;
+    pts.forEach(p => { const gap = prev && p.t - prev.t > 90000; d += (d && !gap ? "L" : "M") + s.x(p.t).toFixed(1) + " " + s.y(p.kw).toFixed(1); prev = p; });
+    svg.append(el("path", {class: "line", d}));
+    if (sel >= 0) { const p = pts[sel], x = s.x(p.t), y = s.y(p.kw); svg.append(el("line", {class: "cursor", x1: x, x2: x, y1: T, y2: H - B}), el("circle", {class: "dot", cx: x, cy: y, r: 4})); }
+  }
+  function show(i) {
+    sel = i; draw();
+    if (i < 0) { tip.hidden = true; return; }
+    const p = pts[i], s = scale(), r = svg.getBoundingClientRect();
+    tip.textContent = fmt.format(p.t) + " KST · " + p.kw.toFixed(1) + " kW"; tip.hidden = false;
+    tip.style.left = Math.min(r.width - tip.offsetWidth / 2 - 4, Math.max(tip.offsetWidth / 2 + 4, s.x(p.t) / W * r.width)) + "px"; tip.style.top = s.y(p.kw) / H * r.height + "px"; tip.hidden = false;
+    live.textContent = tip.textContent;
+  }
+  const nearest = clientX => { const r = svg.getBoundingClientRect(), s = scale(), x = (clientX - r.left) / r.width * W; let best = 0; pts.forEach((p, i) => { if (Math.abs(s.x(p.t) - x) < Math.abs(s.x(pts[best].t) - x)) best = i; }); return best; };
+  svg.addEventListener("pointermove", e => { if (pts.length) show(nearest(e.clientX)); });
+  svg.addEventListener("pointerleave", () => show(-1));
+  svg.addEventListener("blur", () => show(-1));
+  svg.addEventListener("keydown", e => {
+    if (!pts.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const i = sel < 0 ? pts.length - 1 : sel;
+    show(e.key === "Home" ? 0 : e.key === "End" ? pts.length - 1 : Math.max(0, Math.min(pts.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1))));
+  });
+  async function load() {
+    try {
+      const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
+      if (!r.ok) throw new Error("history " + r.status);
+      const h = await r.json();
+      pts = h.points.map(p => ({t: Date.parse(p.minute) + 60000, kw: Number(p.total_kw)})).filter(p => Number.isFinite(p.t) && Number.isFinite(p.kw));
+      sel = -1; tip.hidden = true; draw();
+      note.textContent = pts.length ? "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(pts.at(-1).t) + " KST까지이며, 1분마다 갱신합니다." + (h.missing ? " 집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "최근 30분 집계가 없습니다.";
+    } catch {
+      note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
+    } finally {
+      setTimeout(load, 60000);
+    }
+  }
+  const links = document.querySelectorAll("nav.side a");
+  const mark = () => { const ids = ["reports", "trend-panel", "plants"]; let cur = "content"; for (const id of ids) { const e = document.getElementById(id); if (e && e.getBoundingClientRect().top < 140) { cur = id; break; } } links.forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + cur ? "page" : "false")); };
+  addEventListener("scroll", mark, {passive: true});
+  addEventListener("resize", () => draw());
+  load();
+})();
+</script>
 {{if .RefreshMetering}}<script>
 (() => {
   const data = document.getElementById("metering-data");
@@ -172,13 +319,19 @@ a{color:#1f5fd1}.muted{color:#4b5565;font-size:.9rem}
   const icons = {ok: "M5 12.5l4.5 4.5L19 7.5", delayed: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18", checking: "M12 7v5l3 2", unavailable: "M12 8v5M12 16.5v.5M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0"};
   const fmt = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
   const when = v => { if (!v) return "-"; const d = new Date(v); return isNaN(d) ? "-" : fmt.format(d) + " KST"; };
+  const minute = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+  const covered = v => {
+    if (!v) return "-";
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? minute.format(t % 60000 === 0 ? t + 60000 : t) + " KST까지" : "-";
+  };
   const services = {available: "이용 가능", degraded: "일부 지연", unavailable: "이용 불가", checking: "확인 중"};
   let timer, next = 0;
   function classify(s) {
     const service = s.service && s.service.state, data = s.data && s.data.state;
     if (service === "unavailable") return ["unavailable", "서비스를 이용할 수 없습니다", "로그인이나 리포트 열람이 되지 않을 수 있습니다. 복구되면 자동으로 바뀝니다."];
     if (service === "checking" || data === "checking" || !service || !data) return ["checking", "상태를 확인하는 중입니다", "최근 점검 결과가 아직 없습니다. 잠시 뒤 다시 확인합니다."];
-    if (service === "degraded" || data === "stale" || data === "partial") return ["delayed", "계량 반영이 지연되고 있습니다", data === "partial" ? "일부 구간의 계량 반영을 확인하고 있습니다. 확정 리포트는 그대로 열람할 수 있습니다." : "아래 기준 시각까지의 계량만 반영되어 있습니다."];
+    if (service === "degraded" || data === "stale" || data === "partial") return ["delayed", "계량 반영이 지연되고 있습니다", data === "partial" ? "일부 구간의 계량 반영을 확인하고 있습니다. 리포트는 확정되어 게시된 최신본을 제공합니다." : "아래 기준 시각까지의 계량만 반영되어 있습니다."];
     return ["ok", "정상 운영 중입니다", "서비스를 이용할 수 있고 계량이 최신입니다."];
   }
   function render(state, title, sub, s) {
@@ -187,7 +340,7 @@ a{color:#1f5fd1}.muted{color:#4b5565;font-size:.9rem}
     el("status-title").textContent = title;
     el("status-sub").textContent = sub;
     el("status-service").textContent = s ? (services[s.service.state] || "확인 중") : "조회 불가";
-    el("status-as-of").textContent = s ? when(s.data.as_of) : "-";
+    el("status-as-of").textContent = s ? covered(s.data.as_of) : "-";
     el("status-checked").textContent = s ? when(s.last_checked_at) : "-";
     const w = s && s.data.affected_window;
     el("status-window").hidden = !w;
@@ -218,11 +371,13 @@ a{color:#1f5fd1}.muted{color:#4b5565;font-size:.9rem}
 </html>`))
 
 func (p portal) handler() http.Handler {
+	p.historyCache = &minuteCache{entries: make(map[string]cachedMinute)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /{$}", p.auth(p.home))
 	mux.HandleFunc("GET /status", p.auth(p.status))
 	mux.HandleFunc("GET /reports/latest", p.auth(p.report))
+	mux.HandleFunc("GET /history", p.auth(p.history))
 	if p.publicStatus != nil {
 		mux.HandleFunc("GET /public/status", p.publicStatusHandler)
 	}
@@ -273,6 +428,7 @@ func (p portal) home(w http.ResponseWriter, r *http.Request, tenant string) {
 		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
+	view.Sites = p.sites
 	view.Reports = p.reportPrefix != ""
 	view.StatusCard = p.publicStatus != nil
 	view.RefreshMetering = minute == ""
@@ -290,7 +446,130 @@ func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
 		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
+	view.Sites = p.sites
 	p.render(w, "metering", view)
+}
+
+type historyPoint struct {
+	Minute  string             `json:"minute"`
+	TotalKW float64            `json:"total_kw"`
+	Assets  map[string]float64 `json:"assets"`
+}
+
+type historyView struct {
+	Tenant  string         `json:"tenant_id"`
+	Points  []historyPoint `json:"points"`
+	Missing int            `json:"missing"`
+}
+
+// history returns the tenant's minute aggregates for the last whole minutes,
+// oldest first. The newest missing object may still be publishing. Missing
+// or invalid objects in the rest of the window are reported as gaps.
+func (p portal) history(w http.ResponseWriter, r *http.Request, tenant string) {
+	minutes := historyDefaultMinutes
+	if v := r.URL.Query().Get("minutes"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > historyMaxMinutes {
+			http.Error(w, "minutes는 1에서 60 사이여야 합니다.", http.StatusBadRequest)
+			return
+		}
+		minutes = n
+	}
+	end := p.clock().UTC().Truncate(time.Minute).Add(-time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), historyTimeout)
+	defer cancel()
+	points := make([]*historyPoint, minutes)
+	newestUnpublished := false
+	slots := make(chan struct{}, historyReadWorkers)
+	var wg sync.WaitGroup
+	for i := range minutes {
+		minute := end.Add(-time.Duration(minutes-1-i) * time.Minute)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			key := p.statusPrefix + tenant + "/1m/" + minute.Format("200601021504") + ".json"
+			point, err := p.readHistoryMinute(ctx, tenant, key, minute)
+			points[i] = point
+			if i == minutes-1 {
+				newestUnpublished = errors.Is(err, errMissing)
+			}
+		}()
+	}
+	wg.Wait()
+	out := historyView{Tenant: tenant, Points: []historyPoint{}}
+	if newestUnpublished {
+		points = points[:len(points)-1]
+	}
+	for _, point := range points {
+		if point == nil {
+			out.Missing++
+			continue
+		}
+		out.Points = append(out.Points, *point)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+type cachedMinute struct {
+	point   *historyPoint
+	expires time.Time
+}
+
+type minuteCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedMinute
+}
+
+func (c *minuteCache) get(key string, now time.Time) *historyPoint {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[key]
+	if now.Before(entry.expires) {
+		return entry.point
+	}
+	delete(c.entries, key)
+	return nil
+}
+
+func (c *minuteCache) put(key string, now time.Time, point *historyPoint) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.entries) >= historyCacheLimit {
+		for key, entry := range c.entries {
+			if !now.Before(entry.expires) {
+				delete(c.entries, key)
+			}
+		}
+	}
+	if len(c.entries) < historyCacheLimit {
+		c.entries[key] = cachedMinute{point: point, expires: now.Add(historyCacheTTL)}
+	}
+}
+
+func (p portal) readHistoryMinute(ctx context.Context, tenant, key string, minute time.Time) (*historyPoint, error) {
+	// The object key includes the authenticated tenant and UTC minute.
+	if point := p.historyCache.get(key, p.clock()); point != nil {
+		return point, nil
+	}
+	view, err := p.readMetering(ctx, tenant, key)
+	if err != nil {
+		return nil, err
+	}
+	recorded, err := time.Parse(time.RFC3339, view.Minute)
+	if err != nil || !recorded.Equal(minute) {
+		err := errors.New("metering minute does not match history object key")
+		warnReadFailed(tenant, key, err)
+		return nil, err
+	}
+	point := &historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW(), Assets: make(map[string]float64, len(view.Assets))}
+	for _, a := range view.Assets {
+		point.Assets[a.ID] = a.Avg
+	}
+	p.historyCache.put(key, p.clock(), point)
+	return point, nil
 }
 
 func (p portal) readMetering(ctx context.Context, tenant, key string) (statusView, error) {
@@ -369,18 +648,18 @@ func sanitizePublicStatus(raw []byte) (publicStatus, error) {
 }
 
 func (s *publicStatus) applyFreshness(now time.Time) {
-	if s.LastCheckedAt == nil || s.LastCheckedAt.After(now) || now.Sub(*s.LastCheckedAt) > publicSnapshotMaxAge {
+	if s.LastCheckedAt == nil || s.LastCheckedAt.After(now.Add(publicClockSkew)) || now.Sub(*s.LastCheckedAt) > publicSnapshotMaxAge {
 		s.Service.State = "checking"
 		s.Data.State = "checking"
 		s.Data.AsOf = nil
 		s.Data.AffectedWindow = nil
-		if s.LastCheckedAt != nil && s.LastCheckedAt.After(now) {
+		if s.LastCheckedAt != nil && s.LastCheckedAt.After(now.Add(publicClockSkew)) {
 			s.LastCheckedAt = nil
 		}
 		return
 	}
 	if s.Data.State == "fresh" && s.Data.AsOf != nil {
-		if s.Data.AsOf.After(now) {
+		if s.Data.AsOf.After(now.Add(publicClockSkew)) {
 			s.Data.State = "checking"
 			s.Data.AsOf = nil
 		} else if now.Sub(*s.Data.AsOf) > publicSnapshotMaxAge {
@@ -569,7 +848,11 @@ func (cfg settings) run(ctx context.Context) error {
 	if reportPrefix != "" && reportBucket == "" {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
-	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: cfg.statusPrefix, reportBucket: reportBucket, reportPrefix: reportPrefix}
+	sites, err := loadAssetSites(os.Getenv("PORTAL_ASSET_SITES_FILE"))
+	if err != nil {
+		slog.Warn("portal site map disabled", "error", err)
+	}
+	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: cfg.statusPrefix, reportBucket: reportBucket, reportPrefix: reportPrefix, sites: sites}
 	if url := os.Getenv("PUBLIC_STATUS_URL"); url != "" {
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 			return errors.New("PUBLIC_STATUS_URL must be an http(s) URL")

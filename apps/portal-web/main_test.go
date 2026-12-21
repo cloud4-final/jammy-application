@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -314,6 +317,7 @@ func TestPublicStatusFreshness(t *testing.T) {
 		{"boundary", publicSnapshotMaxAge, publicSnapshotMaxAge, "available", "fresh"},
 		{"old snapshot", 10 * time.Minute, 11 * time.Minute, "checking", "checking"},
 		{"fresh check but old metering", time.Minute, 10 * time.Minute, "available", "stale"},
+		{"clock skew allowed", -30 * time.Second, -30 * time.Second, "available", "fresh"},
 		{"future snapshot", -time.Minute, time.Minute, "checking", "checking"},
 		{"future metering", time.Minute, -time.Minute, "available", "checking"},
 	} {
@@ -330,5 +334,128 @@ func TestPublicStatusFreshness(t *testing.T) {
 				t.Fatal("unverified meter timestamp retained")
 			}
 		})
+	}
+}
+
+func TestHistoryReadsTenantMinutesAndSkipsGaps(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 30, 0, time.UTC)
+	var mu sync.Mutex
+	var keys []string
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		statusPrefix: "portal/",
+		now:          func() time.Time { return now },
+		read: func(ctx context.Context, _, key string) ([]byte, error) {
+			if _, ok := ctx.Deadline(); !ok {
+				t.Fatal("history reads must have a deadline")
+			}
+			mu.Lock()
+			keys = append(keys, key)
+			mu.Unlock()
+			switch key {
+			case "portal/tenant-a/1m/202612210555.json":
+				return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-21T05:54:00Z","assets":[{"asset_id":"old-minute","avg_kw":90}]}`), nil
+			case "portal/tenant-a/1m/202612210556.json":
+				return []byte(`{"tenant_id":"tenant-a","assets":[{"asset_id":"no-minute","avg_kw":80}]}`), nil
+			case "portal/tenant-a/1m/202612210557.json":
+				return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-21T14:57:00+09:00","assets":[{"asset_id":"plant-a","avg_kw":10},{"asset_id":"ess-c","avg_kw":-4}]}`), nil
+			case "portal/tenant-a/1m/202612210558.json":
+				return nil, errMissing
+			case "portal/tenant-a/1m/202612210559.json":
+				return []byte(`{"tenant_id":"tenant-b","assets":[{"asset_id":"other-tenant-asset","avg_kw":99}]}`), nil
+			}
+			return nil, fmt.Errorf("unexpected key %s", key)
+		},
+	}.handler()
+
+	if response := get(h, "/history", "", ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated history: status=%d", response.Code)
+	}
+	for _, bad := range []string{"0", "61", "x"} {
+		if response := get(h, "/history?minutes="+bad, "alice", "pw"); response.Code != http.StatusBadRequest {
+			t.Errorf("minutes=%s: status=%d", bad, response.Code)
+		}
+	}
+	response := get(h, "/history?minutes=5", "alice", "pw")
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "other-tenant-asset") {
+		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
+	}
+	var got historyView
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Tenant != "tenant-a" || got.Missing != 4 || len(got.Points) != 1 {
+		t.Fatalf("history=%+v", got)
+	}
+	if p := got.Points[0]; p.Minute != "2026-12-21T05:57:00Z" || p.TotalKW != 6 || p.Assets["ess-c"] != -4 {
+		t.Fatalf("point=%+v", p)
+	}
+	sort.Strings(keys)
+	if strings.Join(keys, ",") != "portal/tenant-a/1m/202612210555.json,portal/tenant-a/1m/202612210556.json,portal/tenant-a/1m/202612210557.json,portal/tenant-a/1m/202612210558.json,portal/tenant-a/1m/202612210559.json" {
+		t.Fatalf("keys=%v", keys)
+	}
+}
+
+func TestHomeShowsTotalsAndTrend(t *testing.T) {
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		statusPrefix: "portal/",
+		read: func(context.Context, string, string) ([]byte, error) {
+			return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-21T05:59:00Z","assets":[{"asset_id":"plant-a","avg_kw":412,"count":60},{"asset_id":"ess-c","avg_kw":-120,"count":60}]}`), nil
+		},
+	}.handler()
+	home := get(h, "/", "alice", "pw")
+	for _, want := range []string{"292.0 kW", "2곳", "120건", `id="trend"`, `href="#plants"`, "발전소 상태", "15:00 KST", "순평균 출력", "ESS 충전 시 차감"} {
+		if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), want) {
+			t.Fatalf("home status=%d missing %q", home.Code, want)
+		}
+	}
+}
+
+func TestHistoryCachesPublishedMinutesAndRetriesPending(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 5, 0, time.UTC)
+	var mu sync.Mutex
+	reads := make(map[string]int)
+	published := false
+	ab := map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}, "ben": {Tenant: "tenant-b", Password: "pw"}}
+	h := portal{
+		users: ab,
+		now:   func() time.Time { return now },
+		read: func(_ context.Context, _, key string) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			reads[key]++
+			if key == "tenant-a/1m/202612210559.json" && !published {
+				return nil, errMissing
+			}
+			tenant, path, _ := strings.Cut(key, "/1m/")
+			minute, err := time.Parse("200601021504.json", path)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(map[string]string{"tenant_id": tenant, "minute": minute.Format(time.RFC3339)})
+		},
+	}.handler()
+	check := func(user string, points int) {
+		t.Helper()
+		r := get(h, "/history?minutes=2", user, "pw")
+		var got historyView
+		if err := json.Unmarshal(r.Body.Bytes(), &got); err != nil || r.Code != 200 ||
+			got.Tenant != ab[user].Tenant || got.Missing != 0 || len(got.Points) != points {
+			t.Fatalf("user=%s history=%s status=%d err=%v", user, r.Body.String(), r.Code, err)
+		}
+	}
+	check("alice", 1)
+	published = true
+	check("alice", 2)
+	check("ben", 2)
+	if reads["tenant-a/1m/202612210558.json"] != 1 || reads["tenant-a/1m/202612210559.json"] != 2 ||
+		reads["tenant-b/1m/202612210558.json"] != 1 {
+		t.Fatalf("unexpected upstream reads: %v", reads)
+	}
+	now = now.Add(historyCacheTTL)
+	check("alice", 2)
+	if reads["tenant-a/1m/202612210559.json"] != 3 {
+		t.Fatalf("expired aggregate was reused: %v", reads)
 	}
 }
