@@ -63,10 +63,11 @@ type statusView struct {
 		Min   float64 `json:"min_kw"`
 		Max   float64 `json:"max_kw"`
 	} `json:"assets"`
-	Reports             bool `json:"-"`
-	StatusCard          bool `json:"-"`
-	RefreshMetering     bool `json:"-"`
-	MeteringUnavailable bool `json:"-"`
+	Reports             bool                 `json:"-"`
+	StatusCard          bool                 `json:"-"`
+	RefreshMetering     bool                 `json:"-"`
+	MeteringUnavailable bool                 `json:"-"`
+	Sites               map[string]assetSite `json:"-"`
 }
 
 // MinuteKST preserves the machine-readable offset for the status probe.
@@ -124,6 +125,8 @@ type portal struct {
 	publicStatus func(context.Context) ([]byte, error)
 	// now is the clock for GET /history. nil uses time.Now.
 	now func() time.Time
+	// sites holds registered asset locations for the map. nil hides it.
+	sites map[string]assetSite
 }
 
 func (p portal) clock() time.Time {
@@ -133,10 +136,14 @@ func (p portal) clock() time.Time {
 	return time.Now()
 }
 
-var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent}).Parse(`{{define "metering"}}{{if .Assets}}<div class="kpis"><div><span>합계 평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b></div><div><span>발전소</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
+var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent, "add": func(a, b, c float64) float64 { return a + b + c }, "sub": func(a, b, c float64) float64 { return a - b - c }}).Parse(`{{define "metering"}}{{if .Assets}}<div class="kpis"><div><span>합계 평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b></div><div><span>발전소</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
 {{if .Minute}}<p class="muted">집계 시각 <time datetime="{{.Minute}}">{{.MinuteKST}}</time></p>{{end}}
 {{if .Assets}}<div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
 <tbody>{{$max := .MaxKW}}{{range .Assets}}<tr><td>{{.ID}}</td><td class="bar"><div class="meter"><i style="width:{{percent .Avg $max}}%"></i></div></td><td>{{printf "%.2f" .Avg}}</td><td>{{printf "%.2f" .Min}}</td><td>{{printf "%.2f" .Max}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table></div>
+{{with .SiteMap}}<div class="map"><svg viewBox="0 0 {{printf "%.0f" .Width}} {{printf "%.0f" .Height}}" role="img" aria-label="등록된 발전소 위치와 최근 집계 평균 출력">{{range .Land}}<path class="land" d="{{.}}"/>{{end}}
+{{range .Points}}<g role="img" aria-label="{{.ID}} {{.Name}}" class="{{if .Charging}}charging{{else}}output{{end}}"><circle class="area" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.1f" .R}}"/><circle class="pin" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="2.5"/><text x="{{if .LabelOnLeft}}{{printf "%.1f" (sub .X .R 3)}}{{else}}{{printf "%.1f" (add .X .R 3)}}{{end}}" y="{{printf "%.1f" (add .Y 4 0)}}"{{if .LabelOnLeft}} text-anchor="end"{{end}}>{{.ID}}</text></g>{{end}}</svg>
+<ul>{{range .Points}}<li><b>{{.ID}}</b> {{.Name}}{{if .Charging}} · 충전 방향{{end}}</li>{{end}}{{range .Unplaced}}<li><b>{{.}}</b> 위치 미등록</li>{{end}}</ul>
+<div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 계량 기준은 위 집계 시각을 확인하세요.</div></div>{{end}}
 {{else}}<p>표시할 계량이 없습니다.</p>{{end}}{{end}}<!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JAMMY 사업자 포털</title>
@@ -172,12 +179,16 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 .card[data-state=delayed]{border-left-color:var(--warn)}.card[data-state=delayed] .badge{background:var(--warn-bg);color:var(--warn)}
 .card[data-state=checking]{border-left-style:dashed}.card[data-state=checking] .badge{background:var(--soft);color:var(--mute)}
 .card[data-state=unavailable]{border-left-color:var(--bad)}.card[data-state=unavailable] .badge{background:var(--bad-bg);color:var(--bad)}
+.map{display:grid;grid-template-columns:minmax(12rem,18rem) 1fr;gap:1rem 1.5rem;align-items:start;margin-top:1rem}.map svg{width:100%;height:auto}
+.map .land{fill:var(--soft);stroke:var(--line)}.map text{font-size:11px;fill:var(--ink)}
+.map .output{--c:var(--blue)}.map .charging{--c:var(--ok)}.map .area{fill:color-mix(in srgb,var(--c) 22%,transparent);stroke:var(--c);stroke-width:2}.map .pin{fill:var(--c)}
+.map ul{list-style:none;margin:0;padding:0}.map li{padding:.45rem 0;border-bottom:1px solid var(--line)}.map li b{margin-right:.4rem}.map .muted{grid-column:1/-1}
 .trend-wrap{position:relative}#trend{display:block;width:100%;height:220px;border-radius:8px}
 #trend .grid line{stroke:var(--line)}#trend text{fill:var(--sub);font-size:11px}#trend .area{fill:color-mix(in srgb,var(--blue) 14%,transparent)}#trend .line{fill:none;stroke:var(--blue);stroke-width:2}
 #trend .cursor{stroke:var(--sub);stroke-dasharray:3 3}#trend .dot{fill:var(--blue);stroke:var(--card);stroke-width:2}
 #trend-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:.85rem;padding:.35rem .55rem;border-radius:8px;white-space:nowrap;transform:translate(-50%,-110%)}
 @media (max-width:52rem){.shell{grid-template-columns:1fr;gap:.5rem;padding-top:.75rem}nav.side{position:static;display:flex;overflow-x:auto;gap:.25rem}nav.side a{white-space:nowrap;min-height:40px}}
-@media (max-width:40rem){.cells,.kpis{grid-template-columns:1fr}#status-refresh{width:100%}td.bar{display:none}th.bar{display:none}}
+@media (max-width:40rem){.cells,.kpis,.map{grid-template-columns:1fr}#status-refresh{width:100%}td.bar{display:none}th.bar{display:none}}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}</style>
 <a class="skip" href="#content">본문으로 건너뛰기</a>
 <header class="top"><div><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><h1 class="brand">JAMMY 사업자 포털</h1><p>{{.Tenant}}</p></div></header>
@@ -401,6 +412,7 @@ func (p portal) home(w http.ResponseWriter, r *http.Request, tenant string) {
 		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
+	view.Sites = p.sites
 	view.Reports = p.reportPrefix != ""
 	view.StatusCard = p.publicStatus != nil
 	view.RefreshMetering = minute == ""
@@ -418,6 +430,7 @@ func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
 		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
+	view.Sites = p.sites
 	p.render(w, "metering", view)
 }
 
@@ -760,7 +773,11 @@ func (cfg settings) run(ctx context.Context) error {
 	if reportPrefix != "" && reportBucket == "" {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
-	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: cfg.statusPrefix, reportBucket: reportBucket, reportPrefix: reportPrefix}
+	sites, err := loadAssetSites(os.Getenv("PORTAL_ASSET_SITES_FILE"))
+	if err != nil {
+		slog.Warn("portal site map disabled", "error", err)
+	}
+	p := portal{users: users, read: read, statusBucket: bucket, statusPrefix: cfg.statusPrefix, reportBucket: reportBucket, reportPrefix: reportPrefix, sites: sites}
 	if url := os.Getenv("PUBLIC_STATUS_URL"); url != "" {
 		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 			return errors.New("PUBLIC_STATUS_URL must be an http(s) URL")

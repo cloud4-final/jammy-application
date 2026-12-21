@@ -138,3 +138,15 @@ before the current one, up to 60 minutes, with at most 6 reads at a time and a
 `total_kw` and per-asset `avg_kw` for each minute, oldest first. A missing,
 unreadable or mislabeled minute is counted in `missing` and left as a gap; it
 never fails the response. `minutes` outside 1 to 60 returns HTTP 400.
+
+Set `PORTAL_ASSET_SITES_FILE` to a JSON file that maps asset IDs to a place
+name and coordinates, such as
+`{"plant-a":{"name":"전남 해남","lat":34.57,"lon":126.6}}`. `jammy.assets` has no
+location column, so operators keep this file, for example in a ConfigMap. The
+portal hides the optional map and logs a warning when the file cannot be read
+or a site lies outside the map bounds. Metering and reports remain available.
+Under the meter it draws an outline map of the tenant's
+registered assets without calling an external map service. Circle size grows
+with the absolute one-minute average output, and green marks negative output. Assets without a site are listed as unregistered. With
+the variable unset, the map is hidden. The map uses no `p` or `title` element,
+because the status probe reads those.
