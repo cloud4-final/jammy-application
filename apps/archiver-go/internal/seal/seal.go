@@ -83,7 +83,19 @@ type Document struct {
 	SealedAt  string   `json:"sealed_at"`
 	// Closure is set only by Force: the evidence that sealed an hour before
 	// its watermark reached the hour end.
-	Closure *Closure `json:"closure,omitempty"`
+	Closure      *Closure      `json:"closure,omitempty"`
+	OwnerClosure *OwnerClosure `json:"owner_closure,omitempty"`
+}
+
+// OwnerClosure records the archived receive-time progress used to close one
+// quiet Site A writer. Its event-time watermark is stored separately.
+type OwnerClosure struct {
+	Version                 int               `json:"version"`
+	Owner                   string            `json:"owner"`
+	ReceiveGraceFloor       string            `json:"receive_grace_floor"`
+	LatenessMs              int64             `json:"lateness_ms"`
+	GraceMs                 int64             `json:"grace_ms"`
+	ArchivedThroughByStream map[string]string `json:"archived_through_by_stream"`
 }
 
 func LoadWithPrefix(ctx context.Context, store pq.Objects, keyPrefix string, include func(pq.Manifest) bool) (*Index, error) {
@@ -378,7 +390,7 @@ func (i *Index) Flush(ctx context.Context, owner string, watermark time.Time, la
 		if key.owner != owner || h.sealed || len(h.files) == 0 || !Eligible(h.time, watermark, lateness, direct) {
 			continue
 		}
-		if err := i.sealHour(ctx, key, h, watermark, "Hour sealed"); err != nil {
+		if err := i.sealHour(ctx, key, h, watermark, "Hour sealed", nil); err != nil {
 			return err
 		}
 	}
@@ -390,13 +402,14 @@ func (i *Index) Flush(ctx context.Context, owner string, watermark time.Time, la
 	return nil
 }
 
-func (i *Index) sealHour(ctx context.Context, key hourKey, h *hour, watermark time.Time, message string) error {
+func (i *Index) sealHour(ctx context.Context, key hourKey, h *hour, watermark time.Time, message string, ownerClosure *OwnerClosure) error {
 	files := slices.Sorted(maps.Keys(h.files))
 	var rows int64
 	for _, file := range files {
 		rows += h.files[file].Rows
 	}
-	doc := Document{Files: files, Rows: rows, Watermark: watermark.UTC().Format(pq.Stamp), SealedAt: time.Now().UTC().Format(pq.Stamp)}
+	doc := Document{Files: files, Rows: rows, Watermark: watermark.UTC().Format(pq.Stamp),
+		SealedAt: time.Now().UTC().Format(pq.Stamp), OwnerClosure: ownerClosure}
 	sealKey := key.prefix + "_SEALED-" + key.owner + ".json"
 	_, err := pq.PutJSON(ctx, i.Store, sealKey, &doc, func(existing Document) bool {
 		return existing.Rows == doc.Rows && existing.Watermark == doc.Watermark && slices.Equal(existing.Files, doc.Files)
@@ -479,9 +492,27 @@ func (i *Index) SealStale(ctx context.Context, progress, received map[string]tim
 		if !stale() {
 			continue
 		}
-		// The seal records the owner's own watermark, as Flush does, so a
-		// restart does not advance a resumed owner's watermark.
-		if err := i.sealHour(ctx, key, h, i.watermark[key.owner], "Stale owner hour sealed"); err != nil {
+		// The seal records the owner's actual event-time watermark. A new
+		// stream discovered on reload must also meet the grace boundary.
+		watermark := i.watermark[key.owner]
+		var closure *OwnerClosure
+		if watermark.Before(h.time.Add(time.Hour)) &&
+			(strings.HasPrefix(key.prefix, "jammy-a/raw/") || strings.HasPrefix(key.prefix, "jammy-meter/jammy-a/raw/")) {
+			through := make(map[string]string, len(i.streams[key.owner]))
+			for stream := range i.streams[key.owner] {
+				at := progress[stream]
+				if (stream != "raw-a1" && stream != "raw-a2") || at.Before(reached) {
+					break
+				}
+				through[stream] = at.UTC().Format(pq.Stamp)
+			}
+			if len(through) == 0 || len(through) != len(i.streams[key.owner]) {
+				continue
+			}
+			closure = &OwnerClosure{Version: 1, Owner: key.owner, ReceiveGraceFloor: last.UTC().Format(pq.Stamp),
+				LatenessMs: lateness.Milliseconds(), GraceMs: grace.Milliseconds(), ArchivedThroughByStream: through}
+		}
+		if err := i.sealHour(ctx, key, h, watermark, "Stale owner hour sealed", closure); err != nil {
 			return err
 		}
 	}
