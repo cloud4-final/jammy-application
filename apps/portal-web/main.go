@@ -477,6 +477,11 @@ func (p portal) history(w http.ResponseWriter, r *http.Request, tenant string) {
 			if err != nil {
 				return
 			}
+			recorded, err := time.Parse(time.RFC3339, view.Minute)
+			if err != nil || !recorded.Equal(minute) {
+				warnReadFailed(tenant, key, errors.New("metering minute does not match history object key"))
+				return
+			}
 			point := historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW(), Assets: make(map[string]float64, len(view.Assets))}
 			for _, a := range view.Assets {
 				point.Assets[a.ID] = a.Avg

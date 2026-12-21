@@ -352,8 +352,12 @@ func TestHistoryReadsTenantMinutesAndSkipsGaps(t *testing.T) {
 			keys = append(keys, key)
 			mu.Unlock()
 			switch key {
+			case "portal/tenant-a/1m/202612210555.json":
+				return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-21T05:54:00Z","assets":[{"asset_id":"old-minute","avg_kw":90}]}`), nil
+			case "portal/tenant-a/1m/202612210556.json":
+				return []byte(`{"tenant_id":"tenant-a","assets":[{"asset_id":"no-minute","avg_kw":80}]}`), nil
 			case "portal/tenant-a/1m/202612210557.json":
-				return []byte(`{"tenant_id":"tenant-a","assets":[{"asset_id":"plant-a","avg_kw":10},{"asset_id":"ess-c","avg_kw":-4}]}`), nil
+				return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-21T14:57:00+09:00","assets":[{"asset_id":"plant-a","avg_kw":10},{"asset_id":"ess-c","avg_kw":-4}]}`), nil
 			case "portal/tenant-a/1m/202612210558.json":
 				return nil, errMissing
 			case "portal/tenant-a/1m/202612210559.json":
@@ -371,7 +375,7 @@ func TestHistoryReadsTenantMinutesAndSkipsGaps(t *testing.T) {
 			t.Errorf("minutes=%s: status=%d", bad, response.Code)
 		}
 	}
-	response := get(h, "/history?minutes=3", "alice", "pw")
+	response := get(h, "/history?minutes=5", "alice", "pw")
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "other-tenant-asset") {
 		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
 	}
@@ -379,14 +383,14 @@ func TestHistoryReadsTenantMinutesAndSkipsGaps(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Tenant != "tenant-a" || got.Missing != 2 || len(got.Points) != 1 {
+	if got.Tenant != "tenant-a" || got.Missing != 4 || len(got.Points) != 1 {
 		t.Fatalf("history=%+v", got)
 	}
 	if p := got.Points[0]; p.Minute != "2026-12-21T05:57:00Z" || p.TotalKW != 6 || p.Assets["ess-c"] != -4 {
 		t.Fatalf("point=%+v", p)
 	}
 	sort.Strings(keys)
-	if strings.Join(keys, ",") != "portal/tenant-a/1m/202612210557.json,portal/tenant-a/1m/202612210558.json,portal/tenant-a/1m/202612210559.json" {
+	if strings.Join(keys, ",") != "portal/tenant-a/1m/202612210555.json,portal/tenant-a/1m/202612210556.json,portal/tenant-a/1m/202612210557.json,portal/tenant-a/1m/202612210558.json,portal/tenant-a/1m/202612210559.json" {
 		t.Fatalf("keys=%v", keys)
 	}
 }
