@@ -36,7 +36,7 @@ h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:0 0 
 .grid{display:grid;gap:16px}
 .g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}.ov2{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:860px){.ov2{grid-template-columns:1fr}}
 .g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
-.g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:900px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .wide{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
 .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;justify-content:center}
 .btn.primary{background:var(--blue);border-color:var(--blue);color:light-dark(#fff,#0b1a33)}
@@ -963,7 +963,7 @@ function renderDR(){
  $("prev").disabled = stage === 0;
  $("next").textContent = stage === 2 && !approved ? (approvals === 0 ? (b.length ? "모의 통과 후 요청자 승인" : "요청자 승인") : (session && session.role === "lead" && session.user !== requester) ? "책임자 승인" : requester === "lead-park" ? "다른 책임자 승인 필요" : leadAsked ? "책임자로 전환해 승인 (시험)" : "책임자에게 승인 요청") : stage === 4 ? "처음부터" : "다음 단계";
  $("appr-n").textContent = `${approvals} / 2`;
- $("approvals").innerHTML = [[requester || (session ? session.user : "ops-kim"),"요청자 · " + ((ACCOUNTS[requester || (session && session.user)] || ACCOUNTS["ops-kim"]).label)],[requester === "lead-park" ? "다른 책임자" : "lead-park","책임자 · 요청자와 다른 사람"]].map((p, i) => `<div><span class="avatar" aria-hidden="true">${p[0][0].toUpperCase()}</span><span><b class="mono">${p[0]}</b><br><span class="src">${p[1]}</span></span><span class="chip ${approvals > i ? "ok" : stage >= 2 ? "warn" : "mute"}">${approvals > i ? "승인" : stage >= 2 ? "대기" : "점검 후"}</span></div>`).join("");
+ $("approvals").innerHTML = [[requester || (session ? session.user : "ops-kim"),"요청자 · " + ((ACCOUNTS[requester || (session && session.user)] || ACCOUNTS["ops-kim"]).label)],[(requester || (session ? session.user : "ops-kim")) === "lead-park" ? "다른 책임자" : "lead-park","책임자 · 요청자와 다른 사람"]].map((p, i) => `<div><span class="avatar" aria-hidden="true">${p[0][0].toUpperCase()}</span><span><b class="mono">${p[0]}</b><br><span class="src">${p[1]}</span></span><span class="chip ${approvals > i ? "ok" : stage >= 2 ? "warn" : "mute"}">${approvals > i ? "승인" : stage >= 2 ? "대기" : "점검 후"}</span></div>`).join("");
  $("impact").innerHTML = s.impact.map(i => `<div class="claim ${i[2] ? "" : "unk"}"><b>${i[2] ? "" : "미확인 · "}${esc(i[0])}</b><small>${esc(i[1])}</small></div>`).join("");
  $("causes").innerHTML = s.causes.map(c => `<div class="claim">${esc(c[0])}<small>근거 · ${esc(c[1])}</small></div>`).join("");
  $("unknowns").innerHTML = s.unknowns.map(u => `<div class="claim unk">${esc(u)}</div>`).join("");
