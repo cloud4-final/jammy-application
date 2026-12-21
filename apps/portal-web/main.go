@@ -32,6 +32,13 @@ import (
 
 const service = "portal-web"
 
+const (
+	meteringReadTimeout  = 2 * time.Second
+	publicSnapshotMaxAge = 3 * time.Minute
+)
+
+var portalKST = time.FixedZone("KST", 9*60*60)
+
 var errMissing = errors.New("object missing")
 
 type account struct {
@@ -49,8 +56,18 @@ type statusView struct {
 		Min   float64 `json:"min_kw"`
 		Max   float64 `json:"max_kw"`
 	} `json:"assets"`
-	Reports    bool `json:"-"`
-	StatusCard bool `json:"-"`
+	Reports             bool `json:"-"`
+	StatusCard          bool `json:"-"`
+	RefreshMetering     bool `json:"-"`
+	MeteringUnavailable bool `json:"-"`
+}
+
+// MinuteKST preserves the machine-readable offset for the status probe.
+func (v statusView) MinuteKST() string {
+	if minute, err := time.Parse(time.RFC3339, v.Minute); err == nil {
+		return minute.In(portalKST).Format(time.RFC3339Nano)
+	}
+	return v.Minute
 }
 
 // MaxKW is the largest absolute average among assets, used to scale bars.
@@ -82,7 +99,10 @@ type portal struct {
 	publicStatus func(context.Context) ([]byte, error)
 }
 
-var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent}).Parse(`<!doctype html>
+var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent}).Parse(`{{define "metering"}}{{if .Minute}}<p class="muted">집계 시각 <time datetime="{{.Minute}}">{{.MinuteKST}}</time></p>{{end}}
+{{if .Assets}}<div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
+<tbody>{{$max := .MaxKW}}{{range .Assets}}<tr><td>{{.ID}}</td><td class="bar"><div class="meter"><i style="width:{{percent .Avg $max}}%"></i></div></td><td>{{printf "%.2f" .Avg}}</td><td>{{printf "%.2f" .Min}}</td><td>{{printf "%.2f" .Max}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table></div>
+{{else}}<p>표시할 계량이 없습니다.</p>{{end}}{{end}}<!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JAMMY 사업자 포털</title>
 <style>:root{color-scheme:light}*{box-sizing:border-box}
@@ -119,11 +139,32 @@ a{color:#1f5fd1}.muted{color:#4b5565;font-size:.9rem}
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
 <noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>
 </section>{{end}}
-<section class="panel"><h2>발전소 상태</h2>{{if .Minute}}<p class="muted">집계 시각 {{.Minute}}</p>{{end}}
-{{if .Assets}}<div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
-<tbody>{{$max := .MaxKW}}{{range .Assets}}<tr><td>{{.ID}}</td><td class="bar"><div class="meter"><i style="width:{{percent .Avg $max}}%"></i></div></td><td>{{printf "%.2f" .Avg}}</td><td>{{printf "%.2f" .Min}}</td><td>{{printf "%.2f" .Max}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table></div>
-{{else}}<p>표시할 계량이 없습니다.</p>{{end}}</section>
+<section class="panel"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
+<div id="metering-data">{{if not .MeteringUnavailable}}{{template "metering" .}}{{end}}</div>
+{{if .RefreshMetering}}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{{end}}</section>
 <section class="panel"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 봉인된 계량과 같은 기간 제어 이력을 맞춰 확정한 리포트입니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main>
+{{if .RefreshMetering}}<script>
+(() => {
+  const data = document.getElementById("metering-data");
+  const message = document.getElementById("metering-message");
+  async function refreshMetering() {
+    try {
+      const response = await fetch("/status", {cache: "no-store", signal: AbortSignal.timeout(4000)});
+      if (response.status === 404 && !data.querySelector("time[datetime]") && data.textContent.trim()) return;
+      if (!response.ok) throw new Error("status " + response.status);
+      data.innerHTML = await response.text();
+      message.textContent = "";
+    } catch {
+      message.textContent = data.querySelector("time[datetime]")
+        ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
+        : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
+    } finally {
+      setTimeout(refreshMetering, 60000);
+    }
+  }
+  setTimeout(refreshMetering, message.textContent ? 0 : 60000);
+})();
+</script>{{end}}
 {{if .StatusCard}}<script>
 (() => {
   const card = document.getElementById("service-status");
@@ -179,7 +220,8 @@ a{color:#1f5fd1}.muted{color:#4b5565;font-size:.9rem}
 func (p portal) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("GET /{$}", p.auth(p.status))
+	mux.HandleFunc("GET /{$}", p.auth(p.home))
+	mux.HandleFunc("GET /status", p.auth(p.status))
 	mux.HandleFunc("GET /reports/latest", p.auth(p.report))
 	if p.publicStatus != nil {
 		mux.HandleFunc("GET /public/status", p.publicStatusHandler)
@@ -213,29 +255,68 @@ func (p portal) auth(next func(http.ResponseWriter, *http.Request, string)) http
 	}
 }
 
-func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
+func (p portal) home(w http.ResponseWriter, r *http.Request, tenant string) {
+	minute := r.URL.Query().Get("minute")
 	key := p.statusPrefix + tenant + "/latest.json"
-	if minute := r.URL.Query().Get("minute"); minute != "" {
+	if minute != "" {
 		if _, err := time.Parse("200601021504", minute); err != nil {
 			http.Error(w, "집계 시각 형식이 올바르지 않습니다.", http.StatusBadRequest)
 			return
 		}
 		key = p.statusPrefix + tenant + "/1m/" + minute + ".json"
 	}
-	var view statusView
-	data, err := p.read(r.Context(), p.statusBucket, key)
-	switch {
-	case errors.Is(err, errMissing):
-		view.Tenant = tenant
-	case err != nil || json.Unmarshal(data, &view) != nil || view.Tenant != tenant:
-		warnReadFailed(tenant, key, err)
+	view, err := p.readMetering(r.Context(), tenant, key)
+	if errors.Is(err, errMissing) {
+		err = nil
+	}
+	if err != nil && minute != "" {
 		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
 		return
 	}
 	view.Reports = p.reportPrefix != ""
 	view.StatusCard = p.publicStatus != nil
+	view.RefreshMetering = minute == ""
+	view.MeteringUnavailable = err != nil
+	p.render(w, "portal", view)
+}
+
+func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
+	view, err := p.readMetering(r.Context(), tenant, p.statusPrefix+tenant+"/latest.json")
+	if errors.Is(err, errMissing) {
+		http.Error(w, "표시할 계량이 없습니다.", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "계량 정보를 조회할 수 없습니다.", http.StatusBadGateway)
+		return
+	}
+	p.render(w, "metering", view)
+}
+
+func (p portal) readMetering(ctx context.Context, tenant, key string) (statusView, error) {
+	ctx, cancel := context.WithTimeout(ctx, meteringReadTimeout)
+	defer cancel()
+	var view statusView
+	data, err := p.read(ctx, p.statusBucket, key)
+	if errors.Is(err, errMissing) {
+		return statusView{Tenant: tenant}, err
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &view)
+		if err == nil && view.Tenant != tenant {
+			err = errors.New("metering tenant does not match authenticated tenant")
+		}
+	}
+	if err != nil {
+		warnReadFailed(tenant, key, err)
+		return statusView{Tenant: tenant}, err
+	}
+	return view, nil
+}
+
+func (p portal) render(w http.ResponseWriter, name string, view statusView) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := page.Execute(w, view); err != nil {
+	if err := page.ExecuteTemplate(w, name, view); err != nil {
 		slog.Error("portal template failed", "error", err)
 	}
 }
@@ -287,6 +368,27 @@ func sanitizePublicStatus(raw []byte) (publicStatus, error) {
 	return out, nil
 }
 
+func (s *publicStatus) applyFreshness(now time.Time) {
+	if s.LastCheckedAt == nil || s.LastCheckedAt.After(now) || now.Sub(*s.LastCheckedAt) > publicSnapshotMaxAge {
+		s.Service.State = "checking"
+		s.Data.State = "checking"
+		s.Data.AsOf = nil
+		s.Data.AffectedWindow = nil
+		if s.LastCheckedAt != nil && s.LastCheckedAt.After(now) {
+			s.LastCheckedAt = nil
+		}
+		return
+	}
+	if s.Data.State == "fresh" && s.Data.AsOf != nil {
+		if s.Data.AsOf.After(now) {
+			s.Data.State = "checking"
+			s.Data.AsOf = nil
+		} else if now.Sub(*s.Data.AsOf) > publicSnapshotMaxAge {
+			s.Data.State = "stale"
+		}
+	}
+}
+
 func (p portal) publicStatusHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -302,6 +404,7 @@ func (p portal) publicStatusHandler(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"public status unavailable"}`))
 		return
 	}
+	out.applyFreshness(time.Now())
 	_ = json.NewEncoder(w).Encode(out)
 }
 

@@ -62,8 +62,20 @@ timeout or a body over 8 KiB returns HTTP 503.
 | `checking` | 확인 중 |
 | `unavailable`, HTTP 503 or no answer | 조회 불가 |
 
-With `PUBLIC_STATUS_URL` unset, the route returns 404 and the card is not
-rendered, so existing deployments are unchanged.
+A status snapshot older than three minutes is reported as checking. If the
+snapshot is current but the meter timestamp is more than three minutes old,
+the meter is reported as stale. These limits prevent an old snapshot from
+keeping the status card green.
+
+With `PUBLIC_STATUS_URL` unset, the route returns 404 and the card is hidden.
+
+The signed-in home page renders the meter once with a two-second read deadline
+and refreshes it separately through the tenant-authenticated `GET /status`.
+A metering failure leaves the home page and report link available. An open
+page keeps the last displayed readings and their timestamp while retrying.
+The screen shows the aggregation time in KST. The `time` element retains the
+original RFC 3339 timestamp, and the probe can still read the displayed offset.
+A historical `?minute=` view does not automatically switch to the latest meter.
 
 ## Tailnet access
 

@@ -38,7 +38,7 @@ func instrument(meter metric.Meter, next http.Handler) (http.Handler, error) {
 		}
 		route := "unmatched"
 		switch r.URL.Path {
-		case "/", "/healthz", "/public/status", "/reports/latest":
+		case "/", "/healthz", "/status", "/public/status", "/reports/latest":
 			route = r.URL.Path
 		}
 		duration.Record(r.Context(), time.Since(started).Seconds(), metric.WithAttributes(
