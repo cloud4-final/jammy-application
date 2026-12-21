@@ -74,7 +74,10 @@ func (d *Dispatcher) RenewLease(ctx context.Context) error {
 	if d.leaseGen == generation && !d.renewalFresh() {
 		return d.fenceIfStale(ctx)
 	}
-	if d.leaseGen != generation || renewal != d.renewal {
+	steady := d.leaseGen == generation && d.state.Epoch == state.Epoch && d.state.Active
+	if steady {
+		d.setLease(func() { d.renewal = renewal })
+	} else if d.leaseGen != generation || renewal != d.renewal {
 		d.setLease(func() {
 			d.leaseGen = generation
 			d.state = lease.State{Active: false, Epoch: state.Epoch}
@@ -85,6 +88,13 @@ func (d *Dispatcher) RenewLease(ctx context.Context) error {
 	}
 	if !d.renewalFresh() {
 		return d.fenceIfStale(ctx)
+	}
+	if steady {
+		published, err := d.publishLease(ctx, false)
+		if err != nil || !published {
+			d.setLease(func() { d.state.Active = false })
+		}
+		return err
 	}
 	if !d.state.Active {
 		published, err := d.publishLease(ctx, false)

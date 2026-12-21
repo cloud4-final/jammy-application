@@ -222,3 +222,54 @@ func TestLeaderPublishesRenewalAndFence(t *testing.T) {
 		t.Fatal("fence kept leadership")
 	}
 }
+
+func TestSameEpochRenewalKeepsHeartbeatWithoutReacquire(t *testing.T) {
+	ctx := context.Background()
+	reader, provider := testMeter()
+	clock := newClock(100)
+	table := &leasetest.Table{}
+	l := lease.New(table, leaseOptions("site-a", clock))
+	fl := &fakeLeader{gen: 1}
+	d := newDispatcher(t, Options{Leader: fl, Lease: l, SiteID: "site-a", Clock: clock.Now, Meter: provider.Meter("test")})
+
+	for i := 0; i < 5; i++ {
+		if err := d.RenewLease(ctx); err != nil || !d.ActiveLease(ctx).Active {
+			t.Fatalf("renewal %d: %v", i, err)
+		}
+		clock.Advance(5 * time.Second)
+	}
+	if n := counter(t, reader, "jammy_dispatcher_leader_transitions", map[string]string{"kind": "lease_acquired"}); n != 1 {
+		t.Fatalf("lease_acquired %d", n)
+	}
+	if fl.execCount() != 5 {
+		t.Fatalf("heartbeat upserts %d", fl.execCount())
+	}
+
+	fl.mu.Lock()
+	fl.results = []any{errors.New("db down")}
+	fl.mu.Unlock()
+	if err := d.RenewLease(ctx); err == nil || d.ActiveLease(ctx).Active {
+		t.Fatalf("publish failure kept lease active: %v", err)
+	}
+}
+
+func TestEpochChangeReacquires(t *testing.T) {
+	ctx := context.Background()
+	reader, provider := testMeter()
+	clock := newClock(100)
+	table := &leasetest.Table{}
+	l := lease.New(table, leaseOptions("site-a", clock))
+	fl := &fakeLeader{gen: 1}
+	d := newDispatcher(t, Options{Leader: fl, Lease: l, SiteID: "site-a", Clock: clock.Now, Meter: provider.Meter("test")})
+	if err := d.RenewLease(ctx); err != nil {
+		t.Fatal(err)
+	}
+	table.Put(&leasetest.Item{Holder: "site-a", Epoch: 2, ExpiresAt: farFuture})
+	clock.Advance(5 * time.Second)
+	if err := d.RenewLease(ctx); err != nil || d.ActiveLease(ctx).Epoch != 2 {
+		t.Fatalf("epoch change: %v", err)
+	}
+	if n := counter(t, reader, "jammy_dispatcher_leader_transitions", map[string]string{"kind": "lease_acquired"}); n != 2 {
+		t.Fatalf("lease_acquired %d", n)
+	}
+}
