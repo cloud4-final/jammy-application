@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JAMMY VPP 서비스 미리보기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{
+--bg:light-dark(#f4f6f9,#0e1218);--card:light-dark(#ffffff,#161b23);--ink:light-dark(#141b29,#e8ecf2);--sub:light-dark(#4b5565,#a7b0bd);
+--line:light-dark(#e1e5eb,#2a313c);--blue:light-dark(#1f5fd1,#7aa7ff);--blue-bg:light-dark(#eaf1fd,#1a2a47);--deep:light-dark(#0f2c5c,#0c1d3d);
+--ok:light-dark(#18794e,#5fd08f);--ok-bg:light-dark(#e2f4ea,#13301f);--warn:light-dark(#9a5b00,#f0b44c);--warn-bg:light-dark(#fff1d9,#3a2a10);
+--bad:light-dark(#c4231a,#ff8f99);--bad-bg:light-dark(#fde7e5,#3a1618);--mute:light-dark(#5b6b8c,#9fb0cf);--mute-bg:light-dark(#eceff5,#1f2633);
+--mock:light-dark(#6b4fd8,#c4b2ff);--mock-bg:light-dark(#f0ecff,#271f44);--sun:#ffc94a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:break-word}
+a{color:var(--blue)}button{font:inherit}
+.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.9em}
+header.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.bar{max-width:1240px;margin:0 auto;padding:0 max(16px,3vw);min-height:60px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;text-decoration:none;color:var(--ink)}
+nav.main{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}
+nav.main a{padding:10px 12px;border-radius:8px;text-decoration:none;color:var(--sub);font-size:15px;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+nav.main a[aria-current=page]{color:var(--blue);background:var(--blue-bg);font-weight:600}
+.trial{background:var(--mock-bg);color:var(--mock);font-size:13px;text-align:center;padding:6px 16px}
+main{max-width:1240px;margin:0 auto;padding:24px max(16px,3vw) 48px}
+h1{font-size:clamp(28px,4vw,46px);line-height:1.1;margin:0 0 10px}
+h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:0 0 10px}
+.lead{font-size:17px;color:var(--sub);max-width:62ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}.ov2{grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:860px){.ov2{grid-template-columns:1fr}}
+.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.wide{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;justify-content:center}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:light-dark(#fff,#0b1a33)}
+.btn.light{background:#fff;color:#0f2c5c;border-color:#fff}
+.btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.between{justify-content:space-between}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid transparent;white-space:nowrap}
+.chip::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.ok{color:var(--ok);background:var(--ok-bg)}.warn{color:var(--warn);background:var(--warn-bg)}.bad{color:var(--bad);background:var(--bad-bg)}.mute{color:var(--mute);background:var(--mute-bg)}.info{color:var(--blue);background:var(--blue-bg)}
+.chip.dash{background:transparent;border:1px dashed currentColor}
+.src{font-size:13px;color:var(--sub)}
+.tag-real,.tag-mock{font-size:13px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap}
+.tag-real{color:var(--ok);background:var(--ok-bg)}.tag-mock{color:var(--mock);background:var(--mock-bg)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px;text-align:left;border-bottom:1px solid var(--line);font-size:15px}
+th{font-size:13px;color:var(--sub);font-weight:600}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+label{display:block;font-size:14px;color:var(--sub);margin-bottom:4px}
+input,select{width:100%;min-height:44px;font:inherit;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.kpi b{display:block;font-size:28px;line-height:1.15;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;color:var(--sub)}
+.kpi em{font-style:normal;font-size:13px;font-weight:600}
+svg text{font-family:"IBM Plex Sans KR",system-ui,sans-serif}
+/* home */
+.heroband{background:var(--deep);color:#fff;margin:-24px calc(-1 * max(16px,3vw)) 24px;padding:clamp(28px,4vw,56px) max(16px,3vw)}
+.heroin{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;align-items:center}
+.heroband .lead{color:#c9d6ef}
+.heroband svg{width:100%;height:auto;display:block}
+.svc{display:flex;flex-direction:column;gap:12px}
+.svc svg{width:56px;height:56px}
+.how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;counter-reset:s}
+.how div{padding:16px;border-top:4px solid var(--blue);background:var(--card);border-right:1px solid var(--line)}
+.how div:last-child{border-right:0}
+.how b{display:block;font-size:17px;margin-bottom:4px}
+/* status */
+.status{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;border-left:6px solid var(--mute)}
+.status[data-s=ok]{border-left-color:var(--ok)}.status[data-s=delayed]{border-left-color:var(--warn)}.status[data-s=checking]{border-left-style:dashed}.status[data-s=unavailable]{border-left-color:var(--bad)}
+.badge{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none}
+.cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;grid-column:1/-1}
+.cells div{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.cells dt{font-size:13px;color:var(--sub)}.cells dd{margin:4px 0 0;font-weight:700}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--blue-bg);border-color:var(--blue);color:var(--blue);font-weight:600}
+.chart{width:100%;display:block}
+.plant{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.plant:last-child{border-bottom:0}
+.meter{height:10px;border-radius:5px;background:var(--mute-bg);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--blue);border-radius:5px}
+.icon{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--blue-bg);color:var(--blue)}
+.rep{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;cursor:pointer;background:var(--card);width:100%;text-align:left;color:var(--ink)}
+.rep[aria-pressed=true]{border-color:var(--blue);background:var(--blue-bg)}
+.ring{width:64px;height:64px}
+/* console */
+.funnel div{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.funnel i{display:block;height:22px;border-radius:6px;background:var(--blue)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:10px;padding:10px;font-size:14px}
+.tile b{display:block;font-size:13px;color:var(--sub);font-weight:500}
+.alert{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;border:1px solid var(--warn);background:var(--warn-bg);border-radius:14px;padding:14px 16px}
+.alert svg{width:150px;height:auto}
+/* incident & dr */
+.tl{list-style:none;margin:0;padding:0;position:relative}
+.tl li{display:grid;grid-template-columns:5.5em 18px minmax(0,1fr);gap:10px;padding:6px 0}
+.tl .dot{width:14px;height:14px;border-radius:50%;margin-top:5px;background:var(--blue);box-shadow:0 0 0 4px var(--blue-bg)}
+.tl .dot.w{background:var(--warn);box-shadow:0 0 0 4px var(--warn-bg)}.tl .dot.u{background:transparent;border:2px dashed var(--mute);box-shadow:none}
+.claim{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px}
+.claim.unk{border-style:dashed}
+.claim small{display:block;color:var(--sub);margin-top:4px}
+.archwrap{background:light-dark(#f8fafc,#10151c);border:1px solid var(--line);border-radius:14px;padding:8px;overflow-x:auto}
+.swipe{display:none;font-size:13px;color:var(--sub);margin:6px 0 0}
+.arch{width:100%;height:auto;display:block}
+.arch .zone{fill:light-dark(#ffffff,#161b23);stroke:var(--line)}
+.arch .ztitle{font-size:15px;font-weight:700;fill:var(--sub)}
+.arch .node rect{fill:var(--card);stroke:light-dark(#b8c3d6,#3a4556);stroke-width:1.5}
+.arch .node text{font-size:15px;fill:var(--ink);font-weight:500}
+.arch .node .sub{font-size:12.5px;fill:var(--sub);font-weight:400}
+.arch .node[data-s=fault] rect{fill:var(--bad-bg);stroke:var(--bad);stroke-width:2.5}
+.arch .node[data-s=fault] text{fill:var(--bad);font-weight:700}
+.arch .node[data-s=standby] rect{stroke-dasharray:5 4;fill:light-dark(#f4f6f9,#121820)}
+.arch .node[data-s=standby] text{fill:var(--sub)}
+.arch .node[data-s=active] rect{fill:var(--blue-bg);stroke:var(--blue);stroke-width:2.5}
+.arch .node[data-s=work] rect{fill:var(--warn-bg);stroke:var(--warn);stroke-width:2.5}
+.arch .node[data-s=ok] rect{fill:var(--ok-bg);stroke:var(--ok);stroke-width:2.5}
+.arch .node[data-s=check] rect{stroke:var(--mock);stroke-width:2.5;stroke-dasharray:3 3}
+.arch .edge{fill:none;stroke:light-dark(#b8c3d6,#3a4556);stroke-width:2}
+.arch .edge[data-s=flow]{stroke:var(--blue);stroke-width:3;stroke-dasharray:8 6;animation:flow 1s linear infinite}
+.arch .edge[data-s=broken]{stroke:var(--bad);stroke-width:2.5;stroke-dasharray:4 5}
+.arch .edge[data-s=off]{opacity:.25}
+.arch .elabel{font-size:11.5px;fill:var(--sub)}
+.arch .x{stroke:var(--bad);stroke-width:3.5;stroke-linecap:round}
+@keyframes flow{to{stroke-dashoffset:-14}}
+.stepper{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:12px 0}
+.stepper button{min-height:52px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--sub);cursor:pointer;font-size:14px;font-weight:600;padding:4px 6px;line-height:1.25}
+.stepper button[data-s=done]{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.stepper button[data-s=now]{background:var(--blue);color:light-dark(#fff,#0b1a33);border-color:var(--blue)}
+.stepper button[data-s=blocked]{background:var(--bad-bg);color:var(--bad);border-color:var(--bad)}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.checks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--sub);align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{display:inline-block;width:18px;height:12px;border-radius:3px;border:2px solid}
+.log{font-size:14px;max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+.log p{margin:4px 0}
+.term{background:#0e1622;color:#d6e2f5;border-radius:10px;padding:10px 12px;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;height:220px;overflow:auto}
+.term p{margin:0;white-space:pre-wrap;word-break:break-all}
+.term .E{color:#ff9aa2}.term .W{color:#ffd27a}.term .I{color:#9cc0ff}.term .O{color:#8fe3b0}
+.verdict{border:1px solid var(--line);border-radius:12px;padding:12px}
+.verdict ul{margin:8px 0 0;padding-left:18px}
+.callout{border-radius:12px;padding:14px 16px;background:var(--blue-bg)}
+.callout.bad{background:var(--bad-bg);color:var(--ink)}
+.callout.ok{background:var(--ok-bg);color:var(--ink)}
+.callout.warn{background:var(--warn-bg);color:var(--ink)}
+footer{border-top:1px solid var(--line);background:var(--card)}
+footer .bar{font-size:14px;color:var(--sub);padding-block:16px}
+[hidden]{display:none!important}
+@media(max-width:900px){.heroin,.wide{grid-template-columns:1fr}.how{grid-template-columns:repeat(2,minmax(0,1fr))}.how div:nth-child(2){border-right:0}nav.main{margin-left:0;width:100%}.alert{grid-template-columns:minmax(0,1fr)}.alert svg{display:none}}
+@media(max-width:700px){.arch{min-width:880px}.swipe{display:block}}
+@media(max-width:600px){.status{grid-template-columns:auto minmax(0,1fr)}.status>.tag-real{grid-column:1/-1;justify-self:start}.cells{grid-template-columns:1fr}.stepper{grid-template-columns:repeat(5,minmax(0,1fr))}.stepper button{font-size:12.5px}.how{grid-template-columns:1fr}.how div{border-right:0}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--sub)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ===== v5 ===== */
+.tip{position:fixed;z-index:50;pointer-events:none;background:#0b1a33;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.4;box-shadow:0 6px 18px rgba(0,0,0,.25);white-space:nowrap}
+.tip b{font-size:15px}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ok)}
+.live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok);animation:pulse 1.6s ease-out infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.rto{display:grid;gap:6px}
+.rto .r{display:grid;grid-template-columns:6.5em minmax(0,1fr) 6.5em;gap:8px;align-items:center;font-size:13.5px}
+.rto .r i{display:block;height:14px;border-radius:4px;background:var(--mute-bg)}
+.rto .r i.done{background:var(--ok)}.rto .r i.now{background:var(--blue)}
+.rto .r em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.gauge{height:12px;border-radius:6px;background:var(--mute-bg);overflow:hidden}
+.gauge i{display:block;height:100%;background:var(--blue)}
+.mapwrap{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:16px;align-items:center}
+.kmap{width:100%;height:auto;display:block}
+.kmap .land{fill:light-dark(#e8eef8,#1a2333);stroke:light-dark(#b8c3d6,#3a4556);stroke-width:1.5}
+.kmap text{font-size:11px;fill:var(--sub)}
+.draft p{margin:0 0 8px;font-size:14.5px}
+.draft code{font-size:12px;background:var(--mute-bg);border-radius:4px;padding:1px 5px;color:var(--sub)}
+@media(max-width:600px){.mapwrap{grid-template-columns:1fr}.mapwrap svg{max-width:240px;margin:0 auto}}
+/* ===== v4 app shell ===== */
+body[data-app=portal] header.top,body[data-app=console] header.top,body[data-app=portal] footer,body[data-app=console] footer{display:none}
+.shell{display:none}
+body[data-app=portal] .shell,body[data-app=console] .shell{display:grid;grid-template-columns:248px minmax(0,1fr);min-height:100vh;background:linear-gradient(to right,var(--card) 247px,var(--line) 247px,var(--line) 248px,transparent 248px)}
+body[data-app=console] .shell{background:linear-gradient(to right,#0b1a33 248px,transparent 248px)}
+body[data-app=portal] main.pub,body[data-app=console] main.pub{display:none}
+.side{position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:16px 12px;border-right:1px solid var(--line);background:var(--card)}
+body[data-app=console] .side{background:#0b1a33;border-right-color:#0b1a33;color:#c9d6ef}
+.side .logo{padding:6px 8px 14px}
+body[data-app=console] .side .logo{color:#fff}
+.side .grp{font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--sub);padding:14px 10px 4px}
+body[data-app=console] .side .grp{color:#7f93b8}
+.side a.nav{display:flex;align-items:center;gap:10px;min-height:42px;padding:0 10px;border-radius:9px;color:var(--sub);text-decoration:none;font-size:15px}
+.side a.nav svg{width:19px;height:19px;flex:none}
+.side a.nav:hover{background:var(--bg)}
+.side a.nav[aria-current=page]{background:var(--blue-bg);color:var(--blue);font-weight:600}
+body[data-app=console] .side a.nav{color:#b6c4de}
+body[data-app=console] .side a.nav:hover{background:#13274a}
+body[data-app=console] .side a.nav[aria-current=page]{background:#1f5fd1;color:#fff}
+.side .cnt{margin-left:auto;font-size:12px;font-weight:700;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center;padding:0 6px;background:var(--bad);color:#fff}
+.side .foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 8px 0;font-size:13px;color:var(--sub)}
+body[data-app=console] .side .foot{border-top-color:#1d3358;color:#8ea2c5}
+.side .site{display:flex;align-items:center;gap:8px;margin-top:6px}
+.dot8{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;flex:none}
+.dot8.w{background:var(--warn)}.dot8.b{background:var(--bad)}.dot8.m{background:var(--mute)}
+.appmain{min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:12px;min-height:60px;padding:0 24px;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.crumb{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--sub);flex-wrap:wrap}
+.crumb b{color:var(--ink);font-weight:600}
+.topbar .search{margin-left:auto;position:relative;width:min(280px,30vw)}
+.topbar .search input{min-height:38px;padding-left:34px;font-size:14px;background:var(--bg)}
+.topbar .search svg{position:absolute;left:10px;top:10px;width:18px;height:18px;color:var(--sub)}
+.iconbtn{position:relative;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.iconbtn svg{width:20px;height:20px}
+.iconbtn .pip{position:absolute;top:6px;right:7px;width:9px;height:9px;border-radius:50%;background:var(--bad);border:2px solid var(--card)}
+.env{font-size:12px;font-weight:700;padding:4px 8px;border-radius:6px;background:var(--mock-bg);color:var(--mock);white-space:nowrap}
+.user{display:flex;align-items:center;gap:8px;font-size:14px}
+.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--blue-bg);color:var(--blue)}
+.menu-btn{display:none}
+.pop{position:absolute;right:0;top:46px;width:340px;max-width:86vw;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(15,30,60,.16);padding:8px;z-index:20;text-align:left}
+.pop a{display:block;padding:10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px}
+.pop a:hover{background:var(--bg)}
+.pop small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
+.page{padding:24px;max-width:1320px;width:100%}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.ph h1{font-size:26px;margin:0 0 4px;line-height:1.25}
+.ph p{margin:0;color:var(--sub);font-size:14px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.toolbar input,.toolbar select{width:auto;min-height:40px;font-size:14px}
+.toolbar input[type=search]{min-width:220px}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px;border-radius:9px}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pills button{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--sub);font-size:14px;cursor:pointer}
+.pills button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+table.dt th{position:sticky;top:0;background:var(--card);white-space:nowrap}
+table.dt th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}
+table.dt th button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+table.dt tbody tr{cursor:pointer}
+table.dt tbody tr:hover{background:var(--bg)}
+table.dt td{font-size:14px;vertical-align:middle}
+.empty{padding:36px 12px;text-align:center;color:var(--sub)}
+.empty svg{width:44px;height:44px;display:block;margin:0 auto 8px;opacity:.6}
+.spark{width:120px;height:30px;display:block}
+.uptime{display:grid;grid-template-columns:repeat(90,minmax(0,1fr));gap:2px;height:30px}
+.uptime i{border-radius:2px;background:var(--ok)}
+.uptime i.w{background:var(--warn)}.uptime i.b{background:var(--bad)}.uptime i.n{background:var(--mute-bg)}
+.up24{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;height:22px}
+.up24 i{border-radius:2px;background:var(--ok)}.up24 i.w{background:var(--warn)}.up24 i.b{background:var(--bad)}
+.svcrow{display:grid;grid-template-columns:minmax(0,1.4fr) auto;gap:8px 16px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.svcrow:last-child{border-bottom:0}
+.svcrow .uptime,.svcrow .up24{grid-column:1/-1}
+.statusbar{display:flex;align-items:center;gap:14px;border-radius:14px;padding:18px 20px;color:#fff;background:var(--ok)}
+.statusbar.warn{background:#b26b00}.statusbar.bad{background:#c4231a}.statusbar.mute{background:#5b6b8c}
+.statusbar h2{margin:0;font-size:20px;color:#fff}
+.notice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.notice:last-child{border-bottom:0}
+.notice .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center}
+.kv{display:grid;grid-template-columns:9em minmax(0,1fr);gap:8px 12px;font-size:14px;margin:0}
+.kv dt{color:var(--sub)}.kv dd{margin:0;font-weight:500}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+.switch input{width:44px;height:24px;min-height:0;appearance:none;border-radius:12px;background:var(--mute-bg);position:relative;cursor:pointer;border:0;padding:0;flex:none}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.switch input:checked{background:var(--blue)}.switch input:checked::after{left:23px}
+.approve{display:grid;gap:8px}
+.approve div{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.toast{position:fixed;right:20px;bottom:20px;z-index:40;background:#0b1a33;color:#fff;border-radius:12px;padding:12px 16px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:min(380px,90vw)}
+.kpi .trend{font-size:13px;font-weight:600}
+.kpi .trend.up{color:var(--ok)}.kpi .trend.down{color:var(--bad)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
+.scrim{display:none}
+@media(max-width:980px){
+ body[data-app] .shell{background:none}
+ body[data-app=portal] .shell,body[data-app=console] .shell{grid-template-columns:minmax(0,1fr)}
+ .side{position:fixed;left:0;top:0;bottom:0;width:272px;z-index:30;transform:translateX(-105%);transition:transform .2s}
+ .shell.open .side{transform:none}
+ .shell.open .scrim{display:block;position:fixed;inset:0;background:rgba(10,20,40,.45);z-index:25}
+ .menu-btn{display:grid}
+ .topbar{padding:0 12px;gap:8px}
+ .topbar .search,.user .uname{display:none}
+ .page{padding:16px 14px}
+}
+@media(max-width:600px){.g4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpi b{font-size:22px}.toolbar input[type=search]{min-width:0;flex:1 1 100%}.kv{grid-template-columns:7em minmax(0,1fr)}.env{display:none}.crumb span.sep,.crumb .p0{display:none}}
+
+
+.skip{position:fixed;left:12px;top:-80px;z-index:60;background:var(--blue);color:light-dark(#fff,#0b1a33);border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
+.skip:focus{top:12px}
+.theme-btn svg{width:20px;height:20px}
+header.top .theme-btn{margin-left:8px}
+svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:6px}
+.kbdhelp{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}
+.kbdhelp dt kbd,kbd{font:600 12.5px/1 ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:3px 6px;background:var(--bg);color:var(--ink)}
+.acct-pick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.acct-pick button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+.acct-pick button[aria-pressed=true]{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--card));color:var(--blue);font-weight:600}
+.rolechip{font-size:12px;border-radius:999px;padding:2px 8px;background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue);font-weight:600;white-space:nowrap}
+#kbd-dlg{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:20px 22px;max-width:420px;width:calc(100% - 32px)}
+#kbd-dlg::backdrop{background:rgb(0 0 0 / .35)}
+@media(max-width:980px){.rolechip{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body data-app="public">
+<button class="skip" id="skip" type="button">본문으로 건너뛰기</button>
+<header class="top">
+<div class="trial">시험 미리보기 · 값은 모의 데이터이고 거점 전환·재주입·지시를 실제로 호출하지 않습니다</div>
+<div class="bar">
+<a class="logo" href="#home"><svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>JAMMY VPP</a>
+<nav class="main" aria-label="주 메뉴"><a href="#home">서비스 소개</a><a href="#status">서비스 상태</a><a href="#portal">사업자 포털</a><a href="#console">운영자 콘솔</a></nav><button class="iconbtn theme-btn" type="button" aria-label="화면 테마 바꾸기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+</div>
+</header>
+<main class="pub">
+<section data-view="home">
+<div class="heroband"><div class="heroin">
+<div>
+<h1>흩어진 태양광과 ESS를 하나의 발전소처럼</h1>
+<p class="lead">1분마다 계량을 모으고, 감축 지시를 설비까지 보내 ACK와 이행을 확인합니다. 거점 A가 멈추면 거점 B가 이어받고, 모든 복구는 점검과 승인을 거칩니다.</p>
+<div class="row" style="margin-top:18px"><a class="btn light" href="#portal">사업자 포털 로그인</a><a class="btn ghost" href="#console">운영자 콘솔</a><a class="btn ghost" href="#status">서비스 상태</a></div>
+</div>
+<svg viewBox="0 0 600 400" role="img" aria-label="발전소와 ESS의 계량이 거점 A로 모이고 거점 B가 대기하며 포털과 콘솔로 이어지는 그림">
+<defs><linearGradient id="hs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a5fb8"/><stop offset="1" stop-color="#13366f"/></linearGradient>
+<linearGradient id="pv" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d7be6"/><stop offset="1" stop-color="#173f8a"/></linearGradient>
+<marker id="hm" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L7 4L0 8z" fill="#ffc94a"/></marker></defs>
+<rect width="600" height="400" rx="20" fill="url(#hs)"/>
+<circle cx="520" cy="66" r="34" fill="#ffc94a"/><circle cx="520" cy="66" r="52" fill="#ffc94a" opacity=".15"/>
+<path d="M0 310 Q150 260 300 300 T600 290 V400 H0Z" fill="#0f2c5c"/>
+<path d="M0 340 Q160 310 330 336 T600 330 V400 H0Z" fill="#0b2349"/>
+<g transform="translate(40 228)"><path d="M0 70 L36 0 H150 L114 70Z" fill="url(#pv)" stroke="#9cc0ff" stroke-width="1.5"/><path d="M28 14 H140 M18 34 H130 M9 52 H121 M60 0 L24 70 M98 0 L62 70" stroke="#9cc0ff" stroke-width="1.2" opacity=".8"/><rect x="66" y="70" width="8" height="26" fill="#8aa0c4"/><ellipse cx="72" cy="98" rx="46" ry="6" fill="#071a38" opacity=".6"/></g>
+<g transform="translate(220 250)"><rect width="74" height="64" rx="8" fill="#e9eef7"/><rect x="0" y="0" width="74" height="12" rx="6" fill="#c8d3e6"/><rect x="12" y="22" width="14" height="32" rx="3" fill="#2fbf71"/><rect x="30" y="22" width="14" height="32" rx="3" fill="#2fbf71"/><rect x="48" y="22" width="14" height="32" rx="3" fill="#c8d3e6"/><text x="37" y="84" font-size="15" fill="#c9d6ef" text-anchor="middle">ESS</text></g>
+<text x="115" y="350" font-size="15" fill="#c9d6ef" text-anchor="middle">태양광</text>
+<g transform="translate(330 120)"><rect width="104" height="132" rx="10" fill="#e9eef7"/><rect x="12" y="14" width="80" height="18" rx="4" fill="#1f5fd1"/><rect x="12" y="40" width="80" height="18" rx="4" fill="#c8d3e6"/><rect x="12" y="66" width="80" height="18" rx="4" fill="#c8d3e6"/><circle cx="82" cy="23" r="3" fill="#7dff9e"/><text x="52" y="118" font-size="16" font-weight="700" fill="#0f2c5c" text-anchor="middle">거점 A</text></g>
+<g transform="translate(470 170)"><rect width="96" height="110" rx="10" fill="none" stroke="#9cc0ff" stroke-width="2" stroke-dasharray="6 5"/><rect x="12" y="14" width="72" height="16" rx="4" fill="#9cc0ff" opacity=".35"/><rect x="12" y="38" width="72" height="16" rx="4" fill="#9cc0ff" opacity=".35"/><text x="48" y="96" font-size="15" font-weight="600" fill="#c9d6ef" text-anchor="middle">거점 B 대기</text></g>
+<path d="M190 236 Q250 170 322 176" stroke="#ffc94a" stroke-width="3" fill="none" stroke-dasharray="7 6" marker-end="url(#hm)"/>
+<path d="M294 270 Q312 240 322 222" stroke="#ffc94a" stroke-width="3" fill="none" stroke-dasharray="7 6" marker-end="url(#hm)"/>
+<path d="M438 200 Q452 204 464 214" stroke="#9cc0ff" stroke-width="2" fill="none" stroke-dasharray="4 4"/>
+<g transform="translate(300 34)"><rect width="150" height="46" rx="10" fill="#ffffff"/><text x="16" y="29" font-size="15" fill="#0f2c5c" font-weight="600">계량 1분 · 지시 ACK</text></g>
+<path d="M380 82 V112" stroke="#ffffff" stroke-width="2" opacity=".6"/>
+<text x="474" y="300" font-size="13" fill="#9cc0ff">장애 시 인수</text>
+</svg>
+</div></div>
+
+<div class="grid g2">
+<div class="card svc">
+<div class="row"><svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" fill="#eaf1fd"/><path d="M14 36 L22 26 L30 31 L42 18" fill="none" stroke="#1f5fd1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="42" cy="18" r="3.5" fill="#1f5fd1"/><path d="M14 42 H42" stroke="#b8c3d6" stroke-width="2"/></svg><div><h2 style="margin:0">사업자 포털</h2><p class="src" style="margin:0">발전 사업자용</p></div></div>
+<p>내 발전소의 출력과 집계 시각, 서비스가 정상인지와 데이터가 최신인지, B1 확정 정산 리포트를 한 화면에서 봅니다.</p>
+<a class="btn primary" href="#portal">포털 로그인</a></div>
+<div class="card svc">
+<div class="row"><svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" fill="#e2f4ea"/><rect x="12" y="14" width="32" height="22" rx="3" fill="none" stroke="#18794e" stroke-width="3"/><path d="M22 42 H34 M28 36 V42" stroke="#18794e" stroke-width="3" stroke-linecap="round"/><path d="M17 29 L23 23 L27 27 L36 19" fill="none" stroke="#18794e" stroke-width="2.5" stroke-linecap="round"/></svg><div><h2 style="margin:0">운영자 콘솔</h2><p class="src" style="margin:0">운영팀용</p></div></div>
+<p>출력 관제, 감축 지시와 설비 ACK, 이행 판정을 보고, 장애 알림에서 사건 상세와 재해복구 화면으로 바로 이어집니다.</p>
+<a class="btn" href="#console">콘솔 열기</a></div>
+</div>
+
+<h2 style="margin-top:28px">감축 지시는 이렇게 처리됩니다</h2>
+<div class="how">
+<div><b>1 · 계량 수집</b><span class="src">설비가 1분마다 보낸 계량을 거점 A가 받아 저장합니다.</span></div>
+<div><b>2 · 감축 지시</b><span class="src">AWS 입구로 들어온 지시를 dispatcher가 설비별로 나눠 보냅니다.</span></div>
+<div><b>3 · 설비 ACK</b><span class="src">설비가 명령을 받았다는 응답을 지시마다 기록합니다.</span></div>
+<div><b>4 · 이행 판정·정산</b><span class="src">B1이 봉인된 계량과 지시 이력을 맞춰 정산 리포트를 확정합니다.</span></div>
+</div>
+
+<div class="card" style="margin-top:24px">
+<div class="row between"><h2 style="margin:0">데이터 구분</h2><span class="src">미리보기는 전부 모의 데이터입니다. 오른쪽 열은 저장소 구현 때 연결할 곳입니다.</span></div>
+<div class="scroll"><table class="stack" id="data-table"><thead><tr><th>화면 기능</th><th>미리보기</th><th>저장소 구현 시 연결</th></tr></thead><tbody></tbody></table></div>
+</div>
+</section>
+
+<section data-view="status" hidden>
+<div class="ph"><div><h1>JAMMY VPP 서비스 상태</h1><p>사업자 포털과 계량 수집, 감축 지시 전달 상태를 공개합니다 · <span id="ps-upd"></span></p></div><span class="tag-real">상태 값은 /public/status와 같은 분류</span></div>
+<div class="statusbar" id="ps-bar"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="ps-icon" d="M5 12.5l4.5 4.5L19 7.5"/></svg><div><h2 id="ps-title">모든 서비스가 정상입니다</h2><p id="ps-sub" style="margin:2px 0 0;color:#eef3ff;font-size:14px"></p></div></div>
+<div class="row" style="margin:10px 0 0"><span class="src">시험용 상태</span><div class="seg" id="ps-seg"></div></div>
+<section class="card" style="margin-top:16px"><div class="row between"><h2 style="margin:0">구성 요소 · 최근 90일</h2><span class="src">막대 하나가 하루입니다</span></div><div id="ps-comp"></div></section>
+<div class="grid g2" style="margin-top:16px">
+<section class="card"><h2>지난 장애</h2><div id="ps-hist"></div></section>
+<section class="card"><h2>상태 알림 받기</h2><p class="src">장애가 생기거나 복구되면 메일로 알려 드립니다. 미리보기에서는 실제로 등록하지 않습니다.</p>
+<form id="sub-form" class="row" novalidate style="align-items:flex-end"><div style="flex:1 1 220px"><label for="sub-mail">메일 주소</label><input id="sub-mail" type="email" autocomplete="email" placeholder="name@company.kr"></div><button class="btn primary" type="submit">구독</button></form><p class="src" id="sub-res" role="status" style="margin-top:8px"></p></section>
+</div>
+</section>
+<section data-view="login" hidden>
+<div class="grid g2" style="align-items:center;margin-top:12px">
+<div><h1 id="login-h1">내 발전소를 한눈에</h1><p class="lead" id="login-lead">출력, 데이터 신선도, 확정 정산 리포트를 사업자 계정으로 확인합니다.</p>
+<svg viewBox="0 0 420 220" style="width:100%;max-width:460px;height:auto" aria-hidden="true"><rect width="420" height="220" rx="16" fill="#0f2c5c"/><path d="M20 170 C80 160 100 80 160 70 S260 60 300 110 S380 160 400 150" fill="none" stroke="#ffc94a" stroke-width="4"/><path d="M20 170 C80 160 100 80 160 70 S260 60 300 110 S380 160 400 150 V200 H20Z" fill="#ffc94a" opacity=".15"/><circle cx="160" cy="70" r="6" fill="#ffc94a"/><rect x="24" y="22" width="130" height="34" rx="8" fill="#ffffff"/><text x="38" y="45" font-size="15" fill="#0f2c5c" font-weight="700">정상 운영 중</text><circle cx="140" cy="39" r="5" fill="#2fbf71"/></svg></div>
+<div class="card" style="max-width:440px;width:100%;justify-self:center">
+<h2 id="login-title">사업자 포털 로그인</h2>
+<p class="src" id="login-hint">시험 계정을 고르면 계정이 채워집니다 · 비밀번호는 모두 <code>preview</code> (미리보기 전용)</p>
+<div class="acct-pick" id="acct-pick" role="group" aria-label="시험 계정"></div>
+<form id="login-form" novalidate style="display:grid;gap:14px">
+<div><label for="login-user">계정</label><input id="login-user" autocomplete="username" value="tenant-test"></div>
+<div><label for="login-pass">비밀번호</label><input id="login-pass" type="password" autocomplete="current-password"></div>
+<p id="login-error" class="bad" role="alert" hidden style="padding:8px 10px;border-radius:8px;margin:0">계정이나 비밀번호가 맞지 않습니다.</p>
+<p class="src" id="login-role" style="margin:0"></p>
+<button class="btn primary" type="submit">로그인</button>
+</form></div></div>
+</section>
+<section data-view="denied" hidden>
+<div class="card" style="max-width:560px;margin:40px auto;text-align:center">
+<h1 style="font-size:26px">이 화면을 볼 권한이 없습니다</h1>
+<p class="lead" id="denied-msg"></p>
+<div class="row" style="justify-content:center;gap:8px;margin-top:14px"><button class="btn primary" type="button" id="denied-switch">다른 계정으로 로그인</button><a class="btn" href="#home">서비스 소개로</a></div>
+</div>
+</section>
+</main>
+<footer><div class="bar">JAMMY VPP 시험 미리보기 · 2026-12-21 · 12/19 장애 화면 시안과 운영 에이전트 설계, A·B·AWS 아키텍처 노트를 바탕으로 만들었습니다. 회차 실측(83.0초, 13.8초, 9배치·36이벤트, 미ACK 197)을 뺀 시각과 수치는 예시입니다.</div></footer>
+
+<div class="shell" id="shell">
+<aside class="side" id="side" aria-label="메뉴"></aside>
+<div class="scrim" id="scrim"></div>
+<div class="appmain">
+<div class="trial">시험 미리보기 · 모의 데이터 · 실제 지시·거점 전환·재주입 호출 없음</div>
+<div class="topbar">
+<button class="iconbtn menu-btn" id="menu-btn" type="button" aria-label="메뉴 열기" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<nav class="crumb" id="crumb" aria-label="현재 위치"></nav>
+<div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" id="gsearch" aria-label="검색"></div>
+<span class="env">시험 환경</span><button class="iconbtn theme-btn" type="button" aria-label="화면 테마 바꾸기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+<div style="position:relative"><button class="iconbtn" id="bell" type="button" aria-label="알림" aria-expanded="false" aria-controls="bellpop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="pip"></span></button><div class="pop" id="bellpop" hidden></div></div>
+<div class="user"><span class="avatar" id="avatar" aria-hidden="true">T</span><span class="uname" id="uname"></span><span class="rolechip" id="urole"></span></div>
+</div>
+<div class="page">
+
+<section data-view="p-dash" hidden>
+<div class="ph"><div><h1>tenant-test 발전소</h1><p>로그인한 사업자의 발전소만 보입니다 · 발전소 4곳 · 설비 용량 1,150 kW</p></div><div class="row"><a class="btn sm" href="#portal/reports">정산 리포트</a><a class="btn sm primary" href="#portal/plants">발전소 보기</a></div></div>
+<section class="card status" id="status" data-s="ok" aria-labelledby="st-title">
+<span class="badge ok" id="st-badge" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="st-icon" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+<div><h2 id="st-title" role="status" aria-live="polite" style="margin:0;font-size:22px">정상 운영 중입니다</h2><p id="st-sub" class="src" style="margin:2px 0 0;font-size:15px">서비스를 이용할 수 있고 계량이 최신입니다.</p></div>
+<span class="tag-real">실데이터 연결 · /public/status</span>
+<dl class="cells" style="margin:0"><div><dt>서비스 이용</dt><dd id="st-svc">이용 가능</dd></div><div><dt>계량 기준 시각</dt><dd id="st-asof">-</dd></div><div><dt>마지막 확인 시각</dt><dd id="st-chk">-</dd></div></dl>
+<div class="row" style="grid-column:1/-1"><span class="src">시험용 상태</span><div class="seg" id="st-seg"></div></div>
+</section>
+
+<div class="grid g4" style="margin-top:16px" id="portal-kpi"></div>
+
+<div class="grid wide" style="margin-top:16px">
+<section class="card">
+<div class="row between"><h2 style="margin:0">최근 60분 출력</h2><div class="row"><span class="live" id="pd-live">실시간</span><span class="tag-real">실데이터 연결 · 1분 집계</span></div></div>
+<p class="src" id="chart-note" style="margin:4px 0 8px"></p>
+<svg class="chart" id="out-chart" height="240" role="img" aria-label="최근 60분 합계 출력 차트"></svg>
+</section>
+<section class="card">
+<h2>발전소별 현재 출력</h2>
+<div id="plant-list"></div>
+</section>
+</div>
+
+<div class="grid g2" style="margin-top:16px">
+<section class="card"><div class="row between"><h2 style="margin:0">최근 확정 정산</h2><a class="src" href="#portal/reports">전체 보기</a></div><div class="scroll" style="margin-top:8px"><table class="stack" id="pd-rep"><thead><tr><th>정산일</th><th>확정</th><th class="num">이행률</th><th class="num">정산 kWh</th></tr></thead><tbody></tbody></table></div></section>
+<section class="card"><div class="row between"><h2 style="margin:0">공지 · 장애 소식</h2><a class="src" href="#portal/notices">전체 보기</a></div><div id="pd-notice"></div></section>
+</div>
+</section>
+
+<section data-view="p-plants" hidden>
+<div class="ph"><div><h1>발전소</h1><p>내 계정에 연결된 발전소와 ESS · 1분 집계 기준</p></div><button class="btn sm" type="button" id="pl-csv">CSV 내려받기</button></div>
+<section class="card" style="margin-bottom:16px"><div class="mapwrap"><svg class="kmap" viewBox="0 0 200 270" role="img" aria-label="발전소 위치 개략 지도" id="pl-map"></svg><div><h2>발전소 위치</h2><p class="src">개략 위치입니다. 원 크기는 현재 출력, 초록은 ESS 충전입니다. 원을 누르면 상세로 이동합니다.</p><div id="pl-legend"></div></div></div></section>
+<div class="toolbar"><input type="search" id="pl-q" placeholder="발전소 이름 검색" aria-label="발전소 이름 검색"><div class="pills" id="pl-type" role="group" aria-label="종류"></div></div>
+<section class="card" style="padding:6px 12px"><div class="scroll"><table class="dt stack" id="pl-table"><thead><tr></tr></thead><tbody></tbody></table></div><div class="empty" id="pl-empty" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>조건에 맞는 발전소가 없습니다.<br><button class="btn sm" type="button" id="pl-reset" style="margin-top:10px">필터 초기화</button></div></section>
+</section>
+
+<section data-view="p-plant" hidden><div id="plant-detail"></div></section>
+
+<section data-view="p-reports" hidden>
+<div class="ph"><div><h1>정산 리포트</h1><p>B1이 봉인된 계량과 같은 기간 지시 이력을 맞춰 확정한 일별 리포트</p></div><div class="row"><button class="btn sm" type="button" id="rp-csv">CSV 내려받기</button><span class="tag-mock">모의 · 리포트 게시 대기</span></div></div>
+<div class="toolbar"><label for="rp-month" style="margin:0">기간</label><select id="rp-month"><option value="2026-12">2026년 12월</option><option value="2026-11">2026년 11월</option></select><div class="pills" id="rp-filter" role="group" aria-label="이행 상태"></div></div>
+<div class="grid wide" style="align-items:start">
+<section class="card" style="padding:6px 12px"><div class="scroll"><table class="dt stack" id="rp-table"><thead><tr><th>정산일</th><th>확정 시각</th><th class="num">이행률</th><th>설비 ACK</th><th class="num">정산 kWh</th><th>상태</th></tr></thead><tbody></tbody></table></div><div class="empty" id="rp-empty" hidden>이 기간에 확정된 리포트가 없습니다.</div></section>
+<section class="card" id="rep-view" aria-live="polite"></section>
+</div>
+</section>
+
+<section data-view="p-notices" hidden>
+<div class="ph"><div><h1>공지 · 장애 이력</h1><p>내 발전소에 영향을 준 장애와 점검, 정산 관련 공지</p></div><a class="btn sm" href="#status">서비스 상태 페이지</a></div>
+<div class="toolbar"><div class="pills" id="nt-filter" role="group" aria-label="분류"></div></div>
+<section class="card" id="nt-list"></section>
+</section>
+
+<section data-view="p-account" hidden>
+<div class="ph"><div><h1>계정</h1><p>사업자 정보와 알림 수신 설정</p></div></div>
+<div class="grid g2" style="align-items:start">
+<section class="card"><h2>사업자 정보</h2><dl class="kv"><dt>사업자</dt><dd>tenant-test (시험 사업자)</dd><dt>계정</dt><dd>tenant-test</dd><dt>담당자</dt><dd>시험 담당자</dd><dt>계약 용량</dt><dd>1,150 kW · 태양광 3 · ESS 1</dd><dt>정산 주기</dt><dd>일 마감 · 다음 날 01:10 확정</dd></dl></section>
+<section class="card"><h2>알림 수신</h2><div id="ac-sw"></div><p class="src" id="ac-res" role="status" style="margin-top:8px">미리보기에서는 설정을 저장하지 않습니다.</p></section>
+<section class="card" style="grid-column:1/-1"><h2>최근 로그인</h2><div class="scroll"><table class="stack" id="ac-log"><thead><tr><th>시각</th><th>경로</th><th>결과</th></tr></thead><tbody></tbody></table></div></section>
+</div>
+</section>
+
+<section data-view="c-overview" hidden>
+<div class="ph"><div><h1>관제 개요</h1><p>Site A 운영 중 · 거점 B 대기 · 10초마다 갱신 <span class="src" id="co-tick"></span></p></div><span class="tag-mock">모의 데이터 · 기존 operator-dashboard 기능 유지</span></div>
+<div class="alert" style="margin-top:14px" role="alert">
+<svg viewBox="0 0 150 70" aria-hidden="true"><rect x="4" y="18" width="40" height="34" rx="6" fill="#fff" stroke="#9a5b00" stroke-width="2"/><text x="24" y="40" font-size="12" text-anchor="middle" fill="#141b29">B</text><rect x="104" y="18" width="40" height="34" rx="6" fill="#fff" stroke="#9a5b00" stroke-width="2"/><text x="124" y="40" font-size="12" text-anchor="middle" fill="#141b29">A</text><path d="M48 35 H98" stroke="#9a5b00" stroke-width="3" stroke-dasharray="5 4"/><circle cx="73" cy="35" r="10" fill="#c4231a"/><text x="73" y="40" font-size="13" font-weight="700" text-anchor="middle" fill="#fff">!</text></svg>
+<div><b>장애 알림 · 재주입 대기 잔량</b><br><span class="src" style="font-size:14px">A 복귀 중 들어온 계량 9배치가 거점 B에 남아 있습니다. 원인 확인 · 복구 중</span></div>
+<a class="btn primary" href="#incident-b2">사건 상세 보기</a></div>
+<div class="grid g4" style="margin-top:16px" id="con-kpi"></div>
+<div class="grid wide" style="margin-top:16px">
+<section class="card"><div class="row between"><h2 style="margin:0">출력과 감축 지시</h2><div class="row"><span class="live">실시간</span><span class="src">주황은 감축 지시 구간 · 미리보기는 10초를 1분으로 재생</span></div></div><svg class="chart" id="con-chart" height="240" role="img" aria-label="최근 60분 출력과 감축 지시 구간"></svg></section>
+<section class="card"><h2>오늘 지시 처리 흐름</h2><div class="funnel" id="funnel"></div><p class="src">ACK는 설비가 명령을 받았다는 응답이고, 이행은 계량으로 감축을 확인한 결과입니다.</p></section>
+</div>
+<div class="grid g2 ov2" style="margin-top:16px">
+<section class="card"><h2>설비 상태</h2><div class="tiles" id="tiles"></div></section>
+
+<section class="card" style="grid-column:1/-1;order:3"><div class="row between"><h2 style="margin:0">아키텍처 실시간 상태</h2><div class="row"><span class="live">실시간</span><a class="src" href="#console/system">구성 요소 상세</a></div></div><p class="src" style="margin:4px 0 8px">파란 점선은 지금 흐르는 계량·지시 경로, 보라 점선 테두리는 주의, 빨강은 장애, 회색 점선은 대기입니다. 노드를 누르면 시스템 상태로 이동합니다.</p><div class="archwrap"><svg class="arch" id="co-arch" role="img" aria-label="실시간 아키텍처 상태"></svg></div><p class="swipe">옆으로 밀어 전체 아키텍처를 볼 수 있습니다.</p></section>
+<section class="card"><div class="row between"><h2 style="margin:0">열린 사건</h2><a class="src" href="#console/incidents">전체 보기</a></div><div id="co-inc"></div></section>
+</div>
+</section>
+
+<section data-view="c-monitor" hidden>
+<div class="ph"><div><h1>계량 모니터</h1><p>설비별 1분 계량 · 최근 60분 추이 · 신선도</p></div><span class="src" id="mo-tick"></span></div>
+<div class="toolbar"><div class="pills" id="mo-filter" role="group" aria-label="상태"></div></div>
+<section class="card" style="padding:6px 12px"><div class="scroll"><table class="dt stack" id="mo-table"><thead><tr><th>설비</th><th>사업자</th><th>최근 60분</th><th class="num">현재 kW</th><th>마지막 계량</th><th>상태</th></tr></thead><tbody></tbody></table></div><div class="empty" id="mo-empty" hidden>이 상태의 설비가 없습니다.</div></section>
+</section>
+
+<section data-view="c-commands" hidden>
+<div class="ph"><div><h1>감축 지시</h1><p>지시 접수 → 설비 전송 → ACK → 계량으로 이행 판정</p></div></div>
+<div class="grid wide" style="align-items:start">
+<section class="card" style="padding:6px 12px"><div class="toolbar" style="margin:10px 0 0"><div class="pills" id="cm-filter" role="group" aria-label="이행 판정"></div></div><div class="scroll"><table class="dt stack" id="cmd-table"><thead><tr><th>지시 ID</th><th>접수</th><th class="num">감축 kW</th><th>설비 ACK</th><th>이행 판정</th></tr></thead><tbody></tbody></table></div></section>
+<section class="card"><h2>감축 지시 입력</h2>
+<form id="cmd-form" class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))" novalidate>
+<div><label for="cmd-kw">감축량 kW</label><input id="cmd-kw" inputmode="decimal" value="120"></div>
+<div><label for="cmd-min">지속 분</label><input id="cmd-min" inputmode="numeric" value="15"></div>
+<div style="grid-column:1/-1"><button class="btn primary" type="submit">지시 미리보기 제출</button></div></form>
+<p id="cmd-result" class="src" role="status" style="margin-top:8px">미리보기는 instruction-api를 호출하지 않습니다.</p></section>
+</div>
+</section>
+
+<section data-view="c-incidents" hidden>
+<div class="ph"><div><h1>사건</h1><p>경보에서 열린 사건과 장애 분석 사례 · 판정은 규칙 기반, 근거 부족 시 보류</p></div></div>
+<div class="toolbar"><input type="search" id="in-q" placeholder="사건·경보 이름 검색" aria-label="사건 검색"><div class="pills" id="in-filter" role="group" aria-label="판정"></div></div>
+<section class="card" style="padding:6px 12px"><div class="scroll"><table class="dt stack" id="in-table"><thead><tr><th>사건</th><th>경보</th><th>거점</th><th>시작</th><th>판정</th><th>복구</th></tr></thead><tbody></tbody></table></div><div class="empty" id="in-empty" hidden>조건에 맞는 사건이 없습니다.</div></section>
+</section>
+
+<section data-view="incident" hidden>
+<p style="margin:0 0 12px"><a href="#console/incidents">← 사건 목록</a></p>
+<div id="incident"></div>
+</section>
+
+<section data-view="dr" hidden>
+<div class="ph"><div><h1>재해복구 센터</h1><p>아키텍처 위에서 장애 위치를 확인하고, 점검 → 2인 승인 → 실행 → 검증 순서로 복구합니다</p></div><span class="tag-mock">모의 시나리오 · 실제 거점 전환·재주입 호출 없음</span></div>
+<div class="row" style="margin:14px 0 4px"><span class="src">시나리오</span><div class="seg" id="sc-seg" role="group" aria-label="복구 시나리오"></div></div>
+<div class="stepper" id="stepper" role="group" aria-label="복구 단계"></div>
+<div class="grid">
+<div>
+<div class="archwrap"><svg class="arch" id="arch" role="img" aria-label="JAMMY 아키텍처와 현재 단계의 장애·복구 경로"></svg></div>
+<p class="swipe">옆으로 밀어 전체 아키텍처를 볼 수 있습니다.</p>
+<div class="legend" style="margin-top:8px">
+<span><i style="border-color:var(--bad);background:var(--bad-bg)"></i>장애</span><span><i style="border-color:var(--warn);background:var(--warn-bg)"></i>작업 중</span><span><i style="border-color:var(--blue);background:var(--blue-bg)"></i>새 경로</span><span><i style="border-color:var(--ok);background:var(--ok-bg)"></i>확인됨</span><span><i style="border-color:var(--mock);border-style:dashed"></i>점검 대상</span><span><i style="border-color:#b8c3d6;border-style:dashed"></i>대기</span>
+</div>
+</div>
+<div class="grid g2" style="align-items:start">
+<div style="display:grid;gap:12px"><div class="callout" id="st-call"><h3 id="stage-title" style="margin:0 0 4px"></h3><p id="stage-desc" style="margin:0"></p></div>
+<div class="row"><button class="btn" id="prev" type="button">이전</button><button class="btn primary" id="next" type="button">다음 단계</button><button class="btn" id="play" type="button">자동 재생</button></div></div>
+<div style="display:grid;gap:12px"><div class="card" style="padding:14px"><h3>사전 점검</h3><ul class="checks" id="checks"></ul><p class="src" id="gate" style="margin:8px 0 0"></p></div><div class="card" style="padding:14px"><div class="row between"><h3 style="margin:0">승인 (2인)</h3><span class="src" id="appr-n"></span></div><div class="approve" id="approvals" style="margin-top:8px"></div><p class="src" style="margin:8px 0 0">요청자와 책임자가 같은 계획 해시를 각각 승인해야 실행 단계로 넘어갑니다.</p></div></div>
+</div>
+</div>
+<div class="grid g3" style="margin-top:16px">
+<section class="card"><h2>영향</h2><div id="impact"></div></section>
+<section class="card"><h2>확인된 원인과 근거</h2><div id="causes"></div></section>
+<section class="card"><h2>미확인 · 단정 금지</h2><div id="unknowns"></div></section>
+</div>
+<section class="card" style="margin-top:16px"><div class="row between"><h2 style="margin:0">실시간 로그와 판정</h2><span class="tag-mock">모의 로그 · 판정 규칙은 dr-incident-eval</span></div>
+<div class="grid g2" style="margin-top:12px"><div><h3>로그 스트림</h3><div class="term" id="live-log" aria-live="off"></div></div>
+<div><h3>판정과 설명</h3><div id="verdict"></div><p class="src" style="margin-top:8px">판정은 규칙 기반입니다. 근거가 없는 주장은 쓰지 않고, 근거가 모자라면 판단을 보류합니다. 사람이 읽는 문장 설명(LLM)은 12/21 고정 사례로 시험 중이라, 이 화면의 문장은 규칙에서 만든 것입니다.</p></div></div></section>
+<section class="card" style="margin-top:16px"><div class="row between"><h2 style="margin:0">복구 시간</h2><span class="src" id="rto-note"></span></div><div class="grid g2" style="margin-top:10px;align-items:start"><div class="rto" id="rto"></div><div><div class="row between"><b id="rto-sum"></b><span class="src" id="rto-goal"></span></div><div class="gauge" style="margin-top:8px"><i id="rto-bar"></i></div><p class="src" style="margin-top:8px">실측 표시가 붙은 값만 회차 기록입니다. 나머지는 단계 설명용 예시이고, 승인 대기 시간은 사람에 따라 달라집니다.</p></div></div></section>
+<section class="card" style="margin-top:16px"><h2>실행·검증 기록</h2><div class="log" id="log" aria-live="polite"></div></section>
+</section>
+
+<section data-view="c-system" hidden>
+<div class="ph"><div><h1>시스템 상태</h1><p>구성 요소별 상태 · 최근 24시간 · p95 지연</p></div><span class="tag-mock">모의 · 관측 연결은 VictoriaMetrics</span></div>
+<div class="grid g4" id="sy-kpi"></div>
+<section class="card" style="margin-top:16px"><div id="sy-list"></div></section>
+</section>
+
+<section data-view="c-audit" hidden>
+<div class="ph"><div><h1>감사 기록</h1><p>지시 제출, 승인, 복구 실행 같은 운영 행위 기록 · 이 화면에서 한 모의 행위도 함께 남습니다</p></div><button class="btn sm" type="button" id="au-csv">CSV 내려받기</button></div>
+<section class="card" style="padding:6px 12px"><div class="scroll"><table class="stack" id="au-table"><thead><tr><th>시각</th><th>사용자</th><th>행위</th><th>대상</th><th>결과</th></tr></thead><tbody></tbody></table></div></section>
+</section>
+
+</div></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<div class="tip" id="tip" hidden></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtT = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const fmt = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+const when = d => d ? fmt.format(d) + " KST" : "-";
+const ago = s => new Date(Date.now() - s * 1000);
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const NS = "http://www.w3.org/2000/svg";
+
+/* 데이터 구분 */
+const dataRows = [
+ ["서비스 상태 카드", "모의 4상태", "실데이터 · portal-web이 /public/status를 허용 목록으로 중계"],
+ ["발전소 출력·집계 시각", "모의", "실데이터 · Garage 1분 집계 (기존 portal-web)"],
+ ["로그인", "미리보기 전용 계정", "실데이터 · 기존 Basic 인증과 SSH 로그인 프록시"],
+ ["B1 리포트 목록·열람", "모의", "열람은 기존 /reports/latest, 목록은 새 기능. 게시 버킷이 비어 시험은 모의"],
+ ["출력 관제·감축 지시·ACK·이행 판정", "모의", "실데이터 · 기존 operator-dashboard API"],
+ ["장애 알림 → 사건 상세", "B2·W3 고정 사례", "dr-incident-eval 수신기 /ops/incidents (저장소 밖, 연결 방식 결정 필요)"],
+ ["재해복구 아키텍처·단계 (시나리오 8개)", "모의 시나리오", "항상 모의 · 실제 거점 전환과 재주입 호출 없음"],
+ ["실시간 로그·판정", "모의 로그", "dr-incident-eval의 VictoriaLogs·큐 지표 조회와 규칙 판정 (12/19 시범 실측). LLM 문장 설명은 12/21 고정 사례로 시험"]
+];
+$("data-table").tBodies[0].innerHTML = dataRows.map(r => `<tr><td>${esc(r[0])}</td><td><span class="tag-mock">${esc(r[1])}</span></td><td>${esc(r[2])}</td></tr>`).join("");
+
+/* 시계열 */
+const N = 60;
+const series = Array.from({length:N}, (_, i) => {
+ const t = new Date(Date.now() - (N - i) * 60000); t.setSeconds(0,0);
+ const base = 780 + 60 * Math.sin(i / 9) + 18 * Math.sin(i * 1.7);
+ const cut = (i > 22 && i < 38) ? 118 : 0;
+ return {t, v: Math.round(base - cut), cut: cut > 0};
+});
+
+function drawChart(svg, opts){
+ const w = svg.clientWidth || 600, h = +svg.getAttribute("height"), pad = {l:46, r:12, t:12, b:28};
+ const vals = series.map(s => s.v), max = Math.ceil(Math.max(...vals) / 100) * 100 + 100, min = Math.max(0, Math.floor(Math.min(...vals) / 100) * 100 - 100);
+ const x = i => pad.l + i / (N - 1) * (w - pad.l - pad.r), y = v => pad.t + (1 - (v - min) / (max - min)) * (h - pad.t - pad.b);
+ const lastIdx = opts.lastIdx ?? N - 1;
+ const blue = css("--blue"), line = css("--line"), sub = css("--sub"), warn = css("--warn");
+ let g = "";
+ for (let k = 0; k <= 3; k++) { const v = min + (max - min) * k / 3, yy = y(v); g += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${yy}" y2="${yy}" stroke="${line}"/><text x="${pad.l - 6}" y="${yy + 4}" font-size="12" fill="${sub}" text-anchor="end">${Math.round(v)}</text>`; }
+ if (opts.cuts) { let s = -1; series.forEach((p, i) => { if (p.cut && s < 0) s = i; if ((!p.cut || i === N - 1) && s >= 0) { g += `<rect x="${x(s)}" y="${pad.t}" width="${x(i) - x(s)}" height="${h - pad.t - pad.b}" fill="${warn}" opacity=".14"/><text x="${x(s) + 4}" y="${pad.t + 14}" font-size="12" fill="${warn}">감축 지시</text>`; s = -1; } }); }
+ const pts = series.slice(0, lastIdx + 1).map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`);
+ g += `<path d="M${pts[0]} L${pts.join(" L")} L${x(lastIdx)},${h - pad.b} L${x(0)},${h - pad.b}Z" fill="${blue}" opacity=".12"/>`;
+ g += `<path d="M${pts.join(" L")}" fill="none" stroke="${blue}" stroke-width="2.5"/>`;
+ if (lastIdx < N - 1) { g += `<rect x="${x(lastIdx)}" y="${pad.t}" width="${x(N - 1) - x(lastIdx)}" height="${h - pad.t - pad.b}" fill="${sub}" opacity=".12"/><text x="${(x(lastIdx) + x(N - 1)) / 2}" y="${h / 2}" font-size="13" fill="${sub}" text-anchor="middle">반영 대기</text>`; }
+ g += `<circle cx="${x(lastIdx)}" cy="${y(series[lastIdx].v)}" r="5" fill="${blue}"/>`;
+ [0, 20, 40, N - 1].forEach(i => g += `<text x="${x(i)}" y="${h - 8}" font-size="12" fill="${sub}" text-anchor="${i === 0 ? "start" : i === N - 1 ? "end" : "middle"}">${fmtT.format(series[i].t)}</text>`);
+ svg.setAttribute("viewBox", `0 0 ${w} ${h}`); svg.innerHTML = g + `<line class="hx" x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" stroke="${sub}" stroke-dasharray="3 3" visibility="hidden"/><circle class="hc" r="5" fill="${blue}" stroke="#fff" stroke-width="2" visibility="hidden"/>`;
+ svg._m = {x, y, w, pad, lastIdx};
+ if (!svg._hover) { svg._hover = true; attachHover(svg); }
+}
+function attachHover(svg){
+ const tip = $("tip");
+ const hide = () => { tip.hidden = true; svg.querySelector(".hx")?.setAttribute("visibility", "hidden"); svg.querySelector(".hc")?.setAttribute("visibility", "hidden"); };
+ const show = ev => {
+  const m = svg._m; if (!m) return;
+  const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (m.w / r.width);
+  const i = Math.max(0, Math.min(m.lastIdx, Math.round((px - m.pad.l) / (m.w - m.pad.l - m.pad.r) * (N - 1))));
+  const pt = series[i], X = m.x(i), Y = m.y(pt.v);
+  const hx = svg.querySelector(".hx"), hc = svg.querySelector(".hc");
+  hx.setAttribute("x1", X); hx.setAttribute("x2", X); hx.setAttribute("visibility", "visible");
+  hc.setAttribute("cx", X); hc.setAttribute("cy", Y); hc.setAttribute("visibility", "visible");
+  tip.innerHTML = `<b>${pt.v.toLocaleString("ko-KR")} kW</b><br>${fmtT.format(pt.t)} KST${pt.cut ? " · 감축 지시 중" : ""}`;
+  tip.hidden = false;
+  const tx = Math.min(innerWidth - tip.offsetWidth - 8, ev.clientX + 14), ty = Math.max(8, ev.clientY - tip.offsetHeight - 12);
+  tip.style.left = tx + "px"; tip.style.top = ty + "px";
+ };
+ svg.addEventListener("pointermove", show); svg.addEventListener("pointerdown", show); svg.addEventListener("pointerleave", hide); if (typeof keyChart === "function") keyChart(svg);
+}
+let liveI = 0;
+function liveTick(){
+ const last = series[N - 1], i = N + liveI++;
+ const t = new Date(last.t.getTime() + 60000);
+ const v = Math.round(780 + 60 * Math.sin(i / 9) + 18 * Math.sin(i * 1.7) - (i % 60 > 22 && i % 60 < 38 ? 118 : 0));
+ series.shift(); series.push({t, v, cut: i % 60 > 22 && i % 60 < 38});
+}
+
+/* 포털 */
+const states = {
+ ok:{label:"정상",cls:"ok",title:"정상 운영 중입니다",sub:"서비스를 이용할 수 있고 계량이 최신입니다.",svc:"이용 가능",lag:1,icon:"M5 12.5l4.5 4.5L19 7.5"},
+ delayed:{label:"계량 지연",cls:"warn",title:"계량 반영이 지연되고 있습니다",sub:"기준 시각까지의 계량만 반영되어 있습니다. 확정 리포트는 그대로 열람할 수 있습니다.",svc:"이용 가능",lag:9,icon:"M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18"},
+ checking:{label:"확인 중",cls:"mute",title:"상태를 확인하는 중입니다",sub:"최근 점검 결과가 아직 없습니다. 잠시 뒤 다시 확인합니다.",svc:"확인 중",lag:null,icon:"M12 7v5l3 2"},
+ unavailable:{label:"조회 불가",cls:"bad",title:"상태를 조회할 수 없습니다",sub:"상태 정보를 받지 못했습니다. 서비스 이용 여부는 알 수 없습니다. 1분 뒤 다시 시도합니다.",svc:"조회 불가",lag:null,icon:"M12 8v5M12 16.5v.5M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0"}
+};
+let st = "ok";
+const plants = [["plant-a","태양광",412,480],["plant-b","태양광",289,350],["plant-d","태양광",95,120],["ess-c","ESS 충전",-120,200]];
+function renderPortal2(){
+ const s = states[st];
+ $("status").dataset.s = st; $("st-badge").className = "badge " + s.cls; $("st-icon").setAttribute("d", s.icon);
+ $("st-title").textContent = s.title; $("st-sub").textContent = s.sub; $("st-svc").textContent = s.svc;
+ const lastIdx = s.lag === null ? N - 1 : N - s.lag;
+ $("st-asof").textContent = s.lag === null ? "-" : when(series[lastIdx].t);
+ $("st-chk").textContent = s.lag === null ? "-" : when(ago(8));
+ $("st-seg").innerHTML = Object.entries(states).map(([k,v]) => `<button type="button" data-st="${k}" aria-pressed="${k===st}">${v.label}</button>`).join("");
+ const now = series[lastIdx].v, today = 4210 + (st === "delayed" ? -260 : 0);
+ $("portal-kpi").innerHTML = [
+  [now.toLocaleString("ko-KR") + " kW", "현재 합계 출력", s.lag === null ? "" : "기준 " + fmtT.format(series[lastIdx].t)],
+  [today.toLocaleString("ko-KR") + " kWh", "오늘 발전량", "어제 같은 시각보다 +3.2%"],
+  ["98.6%", "어제 감축 이행률", "지시 3건 · ACK 11/12"],
+  ["12/20 01:10", "최근 정산 확정", "B1 일 마감"]
+ ].map(k => `<div class="card kpi"><span>${esc(k[1])}</span><b>${esc(k[0])}</b><em class="src">${esc(k[2])}</em></div>`).join("");
+ $("chart-note").textContent = s.lag === null ? "상태를 확인하는 동안에는 마지막으로 받은 집계를 보여 줍니다." : (s.lag > 2 ? `계량이 ${s.lag}분째 반영되지 않았습니다. 회색 구간은 아직 들어오지 않은 시간입니다.` : "1분마다 갱신됩니다.");
+ drawChart($("out-chart"), {lastIdx, cuts:true});
+ $("plant-list").innerHTML = plants.map(p => `<div class="plant"><span class="icon" aria-hidden="true">${p[1] === "ESS 충전" ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="7" width="15" height="11" rx="2"/><path d="M21 11v3M10 9l-2 4h4l-2 4"/></svg>' : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'}</span><div><b>${esc(p[0])}</b> <span class="src">${esc(p[1])}</span><div class="meter"><i style="width:${Math.min(100, Math.abs(p[2]) / p[3] * 100).toFixed(0)}%;${p[2] < 0 ? "background:var(--ok)" : ""}"></i></div></div><b style="font-variant-numeric:tabular-nums">${p[2]} kW</b></div>`).join("");
+}
+$("st-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { st = b.dataset.st; renderPortal2(); } });
+
+const reports = [
+ {id:"b1-2026-12-19",period:"12월 19일",sealed:"12/20 01:10",rate:98.6,acked:"11 / 12",cmds:[["09:00",120,121.4],["11:20",120,113.6],["14:05",120,119.96]],gap:"plant-d 설비 ACK 1건 없음 · 11:20 지시 부분 이행"},
+ {id:"b1-2026-12-18",period:"12월 18일",sealed:"12/19 01:10",rate:100,acked:"8 / 8",cmds:[["10:00",120,121.0],["15:30",120,120.2]],gap:"없음"},
+ {id:"b1-2026-12-17",period:"12월 17일",sealed:"12/18 01:12",rate:96.1,acked:"8 / 8",cmds:[["09:30",90,84.2],["13:00",90,88.78]],gap:"계량 1분 누락 구간 보정"}
+];
+let rep = reports[0].id;
+function ring(p, color){ const r = 26, c = 2 * Math.PI * r; return `<svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--mute-bg)" stroke-width="8"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 32 32)"/><text x="32" y="37" font-size="14" font-weight="700" text-anchor="middle" fill="currentColor">${Math.round(p)}%</text></svg>`; }
+
+const ACCOUNTS = {"tenant-test":{role:"partner",label:"사업자",app:"portal"},"ops-kim":{role:"operator",label:"운영 담당",app:"console"},"lead-park":{role:"lead",label:"운영 책임자",app:"console"}};
+let session = null, loginFor = "portal";
+const canUse = app => !!session && (app === "portal" ? session.role === "partner" : session.role === "operator" || session.role === "lead");
+function setSession(u){ session = u ? {user:u, ...ACCOUNTS[u]} : null; }
+const LOGIN_TXT = {portal:["사업자 포털 로그인","내 발전소를 한눈에","출력, 데이터 신선도, 확정 정산 리포트를 사업자 계정으로 확인합니다.",["tenant-test"]],
+ console:["운영자 콘솔 로그인","관제·사건·재해복구를 한 곳에서","운영 담당과 운영 책임자 계정으로 들어옵니다. 복구 실행은 책임자 승인을 거쳐야 합니다.",["ops-kim","lead-park"]]};
+function renderLogin(){
+ const L = LOGIN_TXT[loginFor];
+ $("login-title").textContent = L[0]; $("login-h1").textContent = L[1]; $("login-lead").textContent = L[2];
+ if (!L[3].includes($("login-user").value.trim())) $("login-user").value = L[3][0];
+ $("acct-pick").innerHTML = L[3].map(u => `<button type="button" data-u="${u}" aria-pressed="${$("login-user").value.trim() === u}">${u} · ${ACCOUNTS[u].label}</button>`).join("");
+ const a = ACCOUNTS[$("login-user").value.trim()]; $("login-role").textContent = a ? `권한: ${a.label}` : "";
+}
+$("acct-pick").addEventListener("click", e => { const b = e.target.closest("button[data-u]"); if (b) { $("login-user").value = b.dataset.u; renderLogin(); $("login-pass").focus(); } });
+$("login-user").addEventListener("input", () => { const a = ACCOUNTS[$("login-user").value.trim()]; $("login-role").textContent = a ? `권한: ${a.label}` : ""; });
+$("denied-switch").addEventListener("click", () => { const target = document.body.dataset.denied || "portal"; setSession(null); loginFor = target; location.hash = "#" + target; route(); });
+$("login-form").addEventListener("submit", e => {
+ e.preventDefault();
+ const u = $("login-user").value.trim(), ok = !!ACCOUNTS[u] && $("login-pass").value === "preview";
+ $("login-error").hidden = ok; if (ok) { setSession(u); pushAudit(u, "로그인", ACCOUNTS[u].label, "성공"); $("login-pass").value = ""; const back = location.hash; if (back.slice(1).startsWith(loginFor) || (loginFor === "console" && (back.startsWith("#incident-") || back === "#dr"))) route(); else location.hash = "#" + loginFor; }
+});
+
+/* 콘솔 */
+const cmds = [
+ {id:"cmd-1219-03",t:"12/19 14:05",kw:120,ack:["ok","4 / 4"],c:["ok","충족"]},
+ {id:"cmd-1219-02",t:"12/19 11:20",kw:120,ack:["warn","3 / 4"],c:["warn","부분 충족"]},
+ {id:"cmd-1219-01",t:"12/19 09:00",kw:120,ack:["ok","4 / 4"],c:["ok","충족"]}
+];
+function renderConsole(){
+ $("con-kpi").innerHTML = [["796 kW","현재 출력","ok","정상"],["3건","오늘 감축 지시","info","1건 진행"],["11 / 12","설비 ACK","warn","plant-d 1건 없음"],["3건","열린 사건","warn","B2 복구 중 · 1건 보류"]]
+  .map(k => `<div class="card kpi"><span>${esc(k[1])}</span><b>${esc(k[0])}</b><span class="chip ${k[2]}">${esc(k[3])}</span></div>`).join("");
+ drawChart($("con-chart"), {cuts:true});
+ const f = [["지시 접수",3],["설비 전송",12],["설비 ACK",11],["이행 충족",10]], fm = 12;
+ $("funnel").innerHTML = f.map((r, i) => `<div><span>${esc(r[0])}</span><i style="width:${(r[1] / fm * 100).toFixed(0)}%;opacity:${1 - i * .15}"></i><b style="text-align:right">${r[1]}</b></div>`).join("") + `<p class="src">지시 3건이 설비 4곳씩 12건으로 나뉘었습니다.</p>`;
+ const tiles = [["plant-a","412 kW","ok","정상"],["plant-b","289 kW","ok","정상"],["plant-d","95 kW","warn","ACK 지연"],["ess-c","충전 120 kW","ok","정상"],["dispatcher A","1 / 1","ok","활성"],["dispatcher B","0 / 1","mute","대기"]];
+ $("tiles").innerHTML = tiles.map(t => `<div class="tile"><b>${esc(t[0])}</b>${esc(t[1])}<br><span class="chip ${t[2]}">${esc(t[3])}</span></div>`).join("");
+ $("cmd-table").tBodies[0].innerHTML = cmds.map(c => `<tr><td><code>${esc(c.id)}</code></td><td>${esc(c.t)}</td><td class="num">${esc(c.kw)}</td><td><span class="chip ${c.ack[0]}">${esc(c.ack[1])}</span></td><td><span class="chip ${c.c[0]}">${esc(c.c[1])}</span></td></tr>`).join("");
+}
+$("cmd-form").addEventListener("submit", e => {
+ e.preventDefault();
+ const kw = Number($("cmd-kw").value), mins = Number($("cmd-min").value);
+ if (!(kw > 0) || !(mins > 0)) { $("cmd-result").textContent = "감축량과 지속 시간은 0보다 커야 합니다."; return; }
+ cmds.unshift({id:"preview-" + (cmds.length + 1), t:fmt.format(new Date()), kw:kw.toFixed(0), ack:["mute","대기"], c:["mute","관측 대기"]});
+ renderCmdFilter(); pushAudit("ops-kim", "감축 지시 제출 (모의)", `${kw} kW · ${mins}분`, "전송 안 함"); $("cmd-result").textContent = `모의 지시 ${kw} kW · ${mins}분을 목록에 추가했습니다. 실제 전송은 없습니다.`; toast("모의 지시를 추가했습니다. 감사 기록에도 남았습니다.");
+});
+
+/* 아키텍처 */
+const zones = [
+ {id:"field",t:"현장·외부 거점",x:10,y:10,w:190,h:500},
+ {id:"aws",t:"AWS",x:220,y:10,w:200,h:500},
+ {id:"a",t:"거점 A · 실시간 처리",x:440,y:10,w:400,h:500},
+ {id:"b",t:"거점 B · 정산·재해복구",x:860,y:10,w:230,h:500}
+];
+const nodes = {
+ plants:{z:"field",t:"태양광·ESS 설비",s:"계량 송신·ACK",x:20,y:70},
+ obs:{z:"field",t:"관측 obs",s:"지표·로그·경보",x:20,y:200},
+ d1:{z:"field",t:"부천 D1 GPU",s:"예측 모델 학습",x:20,y:300},
+ users:{z:"field",t:"사업자·운영자",s:"브라우저",x:20,y:420},
+ awsin:{z:"aws",t:"AWS 입구",s:"HAProxy",x:235,y:70},
+ router:{z:"aws",t:"명령 라우터",s:"lease 확인",x:235,y:170},
+ sqs:{z:"aws",t:"SQS FIFO",s:"지시 보관",x:235,y:270},
+ lease:{z:"aws",t:"lease 감시",s:"A·B 역할",x:235,y:370},
+ s3:{z:"aws",t:"S3 사본·학습",s:"원본 사본·학습 작업",x:235,y:450},
+ aingest:{z:"a",t:"ingest",s:"계량 수신",x:455,y:70},
+ ajs:{z:"a",t:"JetStream A",s:"이벤트 스트림",x:455,y:170},
+ aproc:{z:"a",t:"processor",s:"1분 집계",x:455,y:270},
+ aweb:{z:"a",t:"포털·관제 웹",s:"portal-web 외",x:455,y:420},
+ adisp:{z:"a",t:"dispatcher A",s:"지시 배분",x:650,y:70},
+ agarage:{z:"a",t:"Garage",s:"원본·리포트",x:650,y:170},
+ adb:{z:"a",t:"A DB",s:"db-main",x:650,y:270},
+ b1:{z:"b",t:"B1 정산",s:"Airflow·db-b1",x:875,y:70},
+ bjs:{z:"b",t:"JetStream B",s:"raw-b 원본",x:875,y:170},
+ bdb:{z:"b",t:"B DB",s:"db-b2 복제",x:875,y:270},
+ bdisp:{z:"b",t:"dispatcher B",s:"대기",x:875,y:370}
+};
+const edges = [
+ ["plants","aingest","계량"],["aingest","ajs"],["ajs","aproc"],["aproc","adb"],["adb","aweb"],["users","awsin"],["awsin","aweb","포털"],
+ ["awsin","router","지시"],["router","adisp"],["adisp","plants","명령"],["router","sqs"],["ajs","agarage"],
+ ["adb","bdb","WAL 복제"],["ajs","bjs","7422"],["bjs","b1"],["agarage","b1","443"],
+ ["sqs","bdisp"],["bdisp","plants"],["bdb","bdisp"],["lease","router"],["bjs","aingest","재주입"],["ajs","obs"],["agarage","d1"],["agarage","s3"],["s3","b1"]
+];
+const NW = 170, NH = 52;
+const optional = new Set(["bjs>aingest","sqs>bdisp","bdisp>plants","agarage>d1","agarage>s3","s3>b1"]);
+function edgePath(a, b){
+ const A = nodes[a], B = nodes[b];
+ const ax = A.x + NW / 2, ay = A.y + NH / 2, bx = B.x + NW / 2, by = B.y + NH / 2;
+ const dx = bx - ax, dy = by - ay;
+ let sx, sy, ex, ey;
+ if (Math.abs(dx) > Math.abs(dy) * 1.2) { sx = ax + Math.sign(dx) * NW / 2; sy = ay; ex = bx - Math.sign(dx) * NW / 2; ey = by; const mx = (sx + ex) / 2; return [`M${sx},${sy} C${mx},${sy} ${mx},${ey} ${ex},${ey}`, mx, (sy + ey) / 2]; }
+ sx = ax; sy = ay + Math.sign(dy) * NH / 2; ex = bx; ey = by - Math.sign(dy) * NH / 2; const my = (sy + ey) / 2;
+ return [`M${sx},${sy} C${sx},${my} ${ex},${my} ${ex},${ey}`, (sx + ex) / 2, my];
+}
+const special = {
+ "plants>aingest":"M190,86 H212 V58 H440 V86 H455",
+ "adisp>plants":"M735,70 V44 H105 V70",
+ "bdisp>plants":"M960,422 V506 H206 V110 H190",
+ "ajs>obs":"M455,206 H446 V246 H190",
+ "agarage>d1":"M700,222 V236 H640 V340 H190",
+ "agarage>s3":"M760,222 V250 H646 V478 H405",
+ "s3>b1":"M405,492 H450 V500 H850 V96 H875",
+ "sqs>bdisp":"M405,300 H428 V490 H918 V422",
+ "lease>router":"M235,396 H226 V196 H235",
+ "router>sqs":"M320,222 V270",
+ "adb>aweb":"M735,322 V446 H625",
+ "awsin>aweb":"M405,90 H438 V440 H455",
+ "users>awsin":"M190,446 C215,300 215,120 235,96",
+ "agarage>b1":"M820,196 C845,150 850,110 875,96",
+ "ajs>bjs":"M560,170 V158 H850 V196 H875",
+ "adb>bdb":"M820,296 H875",
+ "router>adisp":"M405,190 H446 V144 H638 V96 H650",
+ "bjs>aingest":"M875,206 H846 V132 H580 V122"
+};
+function renderArch(svg, state){
+ const ns = state.nodes || {}, es = state.edges || {}, X = state.x || [];
+ let g = `<defs><marker id="am" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0L7 4L0 8z" fill="context-stroke"/></marker></defs>`;
+ g += zones.map(z => `<rect class="zone" x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="14"/><text class="ztitle" x="${z.x + 14}" y="${z.y + 22}">${esc(z.t)}</text>`).join("");
+ g += edges.map(([a, b, l]) => { const k = a + ">" + b; let [d, mx, my] = edgePath(a, b); if (special[k]) d = special[k]; const s = es[k] || (state.dim ? "off" : ""); if (s === "hide" || (!es[k] && optional.has(k))) return ""; return `<path class="edge" data-s="${s}" d="${d}" marker-end="url(#am)"/>${l && !special[k] && s !== "off" ? `<text class="elabel" x="${mx}" y="${my - 6}" text-anchor="middle">${esc(l)}</text>` : ""}`; }).join("");
+ g += Object.entries(nodes).map(([id, n]) => `<g class="node" data-s="${ns[id] || (id === "bdisp" || id === "bdb" ? "standby" : "")}"><rect x="${n.x}" y="${n.y}" width="${NW}" height="${NH}" rx="10"/><text x="${n.x + 14}" y="${n.y + 22}">${esc(n.t)}</text><text class="sub" x="${n.x + 14}" y="${n.y + 40}">${esc(n.s)}</text></g>`).join("");
+ g += X.map(id => { const n = nodes[id], cx = n.x + NW - 18, cy = n.y + 16; return `<circle cx="${cx}" cy="${cy}" r="11" fill="var(--bad)"/><path class="x" stroke="#fff" stroke-width="2.5" d="M${cx - 4},${cy - 4}L${cx + 4},${cy + 4}M${cx + 4},${cy - 4}L${cx - 4},${cy + 4}"/>`; }).join("");
+ svg.setAttribute("viewBox", "0 0 1100 520"); svg.innerHTML = g;
+}
+
+/* 재해복구 시나리오 */
+const steps = ["장애 감지","사전 점검","승인","실행","검증"];
+const scenarios = {
+ takeover:{label:"A 장애 → B 인수",
+  impact:[["감축 지시","A dispatcher가 멈춰 새 지시가 설비에 닿지 않음",true],["계량 저장","A DB 쓰기 불가 · 계량은 JetStream에 대기",true],["사업자 포털","출력 표시 지연 가능 · 확정 리포트는 열람 가능",false]],
+  causes:[["A DB(db-main) 응답 없음 30초 이상","lease 감시 · A 하트비트 끊김"],["명령 라우터가 A로 전달 실패 후 SQS에 보관","라우터 로그 · SQS FIFO 적재"]],
+  unknowns:["A DB가 멈춘 근본 원인(디스크·네트워크)은 아직 모릅니다","A가 정말 쓰기를 멈췄는지 확인 전에는 B를 승격하지 않습니다"],
+  checks:[["A 하트비트 끊김 30초 이상","pass"],["B 복제 지연 0초","pass"],["B 큐 미ACK 0","pass"],["A 쓰기 차단 확인","unknown"]],
+  stages:[
+   {d:"A DB가 응답하지 않습니다. 지시는 A로 가지 못하고 계량은 DB에 저장되지 않습니다.",n:{adb:"fault",adisp:"fault"},e:{"aproc>adb":"broken","router>adisp":"broken","adisp>plants":"broken","adb>bdb":"broken"},x:["adb"],c:"bad"},
+   {d:"B가 이어받아도 되는지 확인합니다. B 복제가 따라와 있는지, A가 정말 멈췄는지 봅니다.",n:{adb:"fault",adisp:"fault",bdb:"check",lease:"check",sqs:"check"},e:{"aproc>adb":"broken","router>adisp":"broken","adb>bdb":"broken"},x:["adb"],c:"warn"},
+   {d:"점검 결과와 대상에 묶인 계획 해시에 운영자가 승인합니다. 미확인 항목이 있으면 승인이 막힙니다.",n:{adb:"fault",adisp:"fault",bdb:"check",lease:"check"},e:{"aproc>adb":"broken","router>adisp":"broken"},x:["adb"],c:"warn",gate:true},
+   {d:"lease를 B로 넘기고 B DB를 쓰기로 승격합니다(회차 실측 83.0초). 라우터는 SQS에 보관한 지시를 B dispatcher로 넘깁니다.",n:{adb:"fault",adisp:"fault",lease:"work",bdb:"work",bdisp:"active",sqs:"active"},e:{"aproc>adb":"broken","router>adisp":"broken","lease>router":"flow","router>sqs":"flow","sqs>bdisp":"flow","bdb>bdisp":"flow","bdisp>plants":"flow"},x:["adb"],c:"info"},
+   {d:"보관 지시의 설비 ACK(승격 뒤 13.8초)와 B 신규 지시 ACK가 모두 있어야 인수 확인입니다.",n:{adb:"fault",adisp:"fault",lease:"ok",bdb:"ok",bdisp:"ok",plants:"ok",sqs:"ok"},e:{"aproc>adb":"broken","router>adisp":"broken","sqs>bdisp":"flow","bdisp>plants":"flow","bdb>bdisp":"flow"},x:["adb"],c:"ok"}
+  ],
+  run:["lease holder B 전환","db-b2 쓰기 승격 (+83.0초 실측)","ACK ① 보관 지시 설비 ACK (+13.8초 실측)","ACK ② B 신규 지시 설비 ACK (가정)"]},
+ failback:{label:"A 복구 → A 복귀",
+  impact:[["감축 지시","B가 처리 중 · 복귀하는 동안 새 지시는 잠시 보관",true],["계량 저장","B 입구를 막는 동안 들어온 계량은 B 스트림에 남음",true]],
+  causes:[["A DB 복구 완료 · 쓰기 가능","A DB 상태 조회"],["B 처리 대기와 미ACK가 0이어야 lease를 돌릴 수 있음","processor·JetStream 지표"]],
+  unknowns:["B 입구 차단 뒤 들어온 계량이 A에 반영됐는지는 재주입 검증 전까지 모릅니다"],
+  checks:[["ingest-b 전부 종료","pass"],["processor 대기·미ACK 0","fail"],["A DB 쓰기 가능","pass"],["lease 조회 정상","unknown"]],
+  stages:[
+   {d:"A DB가 복구됐습니다. 지금은 B가 지시를 처리하고 있습니다.",n:{adb:"ok",bdb:"active",bdisp:"active",adisp:"standby"},e:{"sqs>bdisp":"flow","bdisp>plants":"flow","bdb>bdisp":"flow"},c:"info"},
+   {d:"B 입구를 닫고 B의 처리 대기가 0이 되었는지 확인합니다.",n:{adb:"ok",bdb:"check",bdisp:"check",bjs:"check",lease:"check",adisp:"standby"},e:{"sqs>bdisp":"flow"},c:"warn"},
+   {d:"큐가 비었다는 확인 없이는 승인할 수 없습니다. 지금 기록은 processor 대기 9가 남아 있습니다.",n:{adb:"ok",bdb:"check",bjs:"fault",lease:"check",adisp:"standby"},e:{},c:"bad",gate:true},
+   {d:"lease를 A로 돌리고 A dispatcher가 다시 지시를 받습니다. B는 대기로 내려갑니다.",n:{adb:"ok",lease:"work",adisp:"active",bdisp:"standby",bdb:"standby"},e:{"lease>router":"flow","router>adisp":"flow","adisp>plants":"flow","adb>bdb":"flow"},c:"info"},
+   {d:"A 복귀 뒤 첫 지시의 설비 ACK(ACK ③)가 있고 B 잔여가 0이면 복귀 확인입니다.",n:{adb:"ok",lease:"ok",adisp:"ok",plants:"ok"},e:{"router>adisp":"flow","adisp>plants":"flow","adb>bdb":"flow"},c:"ok"}
+  ],
+  run:["B 입구 차단","큐 소진 확인","lease holder A 전환","ACK ③ A 첫 지시 설비 ACK (가정)"]},
+ replay:{label:"선정 배치 재주입",
+  impact:[["계량 저장","9배치·36이벤트가 A 마감본 확인 범위에 없음 · 원본은 raw-b에 보존",true],["B 보관","archiver-b 미ACK 197 · 객체 저장소 인증 실패 (별개 문제)",true],["포털 계량 표시","해당 시간대 반영 여부 미확인",false]],
+  causes:[["B 쓰기 차단 뒤 들어온 배치가 B 스트림에 원본째 남음","JetStream processor 저장 199, 대기 9 · raw-b 191~199"],["보관기 미ACK는 별도 소비자의 인증 문제","JetStream archiver 미ACK 197"]],
+  unknowns:["A DB 영수증을 조회하지 않아 반영 여부를 모릅니다","9배치와 미ACK 197을 한 집계나 확정 유실로 보지 않습니다","검증 전에는 재주입·ACK·삭제하지 않습니다"],
+  checks:[["raw-b 191 원본 읽기","pass"],["A Garage 191 미존재","pass"],["실행 권한 B 확인","pass"],["전용 Secret 준비","fail"],["승인 이미지 digest","unknown"],["A DB 영수증 조회","unknown"],["승인자 1명","pending"]],
+  stages:[
+   {d:"A 복귀 중 들어온 9배치가 B 스트림에 남아 있고 A에는 없습니다.",n:{bjs:"fault",agarage:"check"},e:{"ajs>bjs":"broken"},x:["bjs"],c:"bad"},
+   {d:"191번 1건만 대상으로 원본, A 미존재, 실행 권한, Secret, 이미지를 확인합니다.",n:{bjs:"check",agarage:"check",adb:"check",aingest:"check"},e:{},c:"warn"},
+   {d:"12/19 08:09 기록 기준 통과 3, 실패 1, 미확인 2, 대기 1이라 승인이 막혀 있습니다.",n:{bjs:"check",agarage:"check",adb:"check"},e:{},c:"bad",gate:true},
+   {d:"191번 배치를 B 원본에서 A ingest로 다시 넣습니다. 한 건만 보내고 결과를 봅니다.",n:{bjs:"work",aingest:"active",ajs:"active",aproc:"active",adb:"work"},e:{"bjs>aingest":"flow","aingest>ajs":"flow","ajs>aproc":"flow","aproc>adb":"flow"},c:"info"},
+   {d:"A DB 영수증과 Garage 봉인 내용이 원본과 같아야 재주입 확인입니다. 나머지 8배치는 같은 절차로 진행합니다.",n:{bjs:"ok",aingest:"ok",adb:"ok",agarage:"ok"},e:{"bjs>aingest":"flow","ajs>agarage":"flow"},c:"ok"}
+  ],
+  run:["191번 1건 전송","A DB 영수증 확인 (가정)","Garage 봉인 대조 (가정)"]}
+ ,b1restore:{label:"B1 정산 DB 복원",
+  impact:[["정산 리포트","새 정산 확정이 늦어짐 · 이미 확정된 리포트는 열람 가능",true],["Airflow 스케줄","메타DB를 못 읽어 DAG 실행이 멈춤",true]],
+  causes:[["B1 메타DB를 읽지 못함 (예시)","Airflow 스케줄러 연결 실패 로그 (예시)"]],
+  unknowns:["마지막 백업 뒤 실행 기록이 얼마나 빠졌는지는 복원 뒤 대조 전까지 모릅니다"],
+  checks:[["백업 파일 해시 일치","pass"],["격리 환경 복원 시험","pass"],["기존 DAG 일시정지","pass"],["정산 입력 Garage 봉인","unknown"]],
+  stages:[
+   {d:"B1 메타DB를 읽지 못해 정산 DAG이 멈췄습니다. 거점 A의 실시간 처리와는 별개입니다.",n:{b1:"fault"},e:{"agarage>b1":"off","bjs>b1":"off"},x:["b1"],c:"bad"},
+   {d:"백업 해시, 격리 환경 복원 결과, DAG 일시정지, 정산 입력 봉인을 확인합니다.",n:{b1:"check",agarage:"check",bjs:"check"},e:{},c:"warn"},
+   {d:"정산 입력 봉인이 미확인이면 승인이 막힙니다.",n:{b1:"check",agarage:"check"},e:{},c:"bad",gate:true},
+   {d:"검증한 백업으로 메타DB를 복원하고 DAG을 다시 켭니다. 정산은 봉인된 원본과 제어 이력을 다시 읽습니다.",n:{b1:"work",agarage:"active",bjs:"active"},e:{"agarage>b1":"flow","bjs>b1":"flow"},c:"info"},
+   {d:"같은 입력을 다시 돌렸을 때 추가 행이 0이면 복원 확인입니다(12/7 정산 재실행과 같은 기준).",n:{b1:"ok"},e:{"agarage>b1":"flow","bjs>b1":"flow"},c:"ok"}
+  ],
+  run:["격리 검증한 백업으로 메타DB 복원","DAG 재개","정산 재실행 · 추가 0행 확인"]},
+ garage:{label:"Garage → S3 사본 전환",
+  impact:[["원본 보관","A Garage를 읽지 못해 정산 입력과 리포트 읽기가 막힘",true],["사업자 포털 리포트","확정 리포트 열람이 실패할 수 있음",false]],
+  causes:[["A Garage 443 응답 없음 (예시)","Garage 헬스 체크 (예시)"]],
+  unknowns:["S3 사본이 마지막 봉인까지 따라왔는지는 해시 대조 전까지 모릅니다"],
+  checks:[["S3 사본 최신 봉인 시각","pass"],["봉인 해시 일치","unknown"],["B1 S3 읽기 권한","pass"]],
+  stages:[
+   {d:"A Garage가 응답하지 않아 B1 정산 입력이 끊겼습니다.",n:{agarage:"fault"},e:{"agarage>b1":"broken","ajs>agarage":"broken"},x:["agarage"],c:"bad"},
+   {d:"S3 사본의 봉인 시각과 해시, B1의 S3 읽기 권한을 확인합니다.",n:{agarage:"fault",s3:"check",b1:"check"},e:{"agarage>b1":"broken"},x:["agarage"],c:"warn"},
+   {d:"봉인 해시가 미확인이면 승인이 막힙니다.",n:{agarage:"fault",s3:"check"},e:{},x:["agarage"],c:"bad",gate:true},
+   {d:"B1이 원본을 S3 사본에서 읽도록 바꿉니다.",n:{agarage:"fault",s3:"active",b1:"work"},e:{"s3>b1":"flow","agarage>b1":"broken"},x:["agarage"],c:"info"},
+   {d:"S3에서 읽은 봉인과 해시가 일치하고 정산 입력을 읽으면 전환 확인입니다.",n:{agarage:"fault",s3:"ok",b1:"ok"},e:{"s3>b1":"flow"},x:["agarage"],c:"ok"}
+  ],
+  run:["B1 원본 경로를 S3 사본으로 전환","봉인 해시 대조","정산 입력 읽기 확인"]},
+ obs:{label:"관측 경로 복구",
+  impact:[["경보","지표와 로그가 관측 서버로 오지 않아 장애를 놓칠 수 있음",true],["서비스","지시와 계량 처리 자체는 정상",true]],
+  causes:[["main↔obs 경로가 끊김 (예시)","Watchdog 경보 미수신"]],
+  unknowns:["관측 경보가 끊긴 것과 실제 거점 장애는 따로 판단합니다"],
+  checks:[["Watchdog 끊김 확인","pass"],["대체 경로 도달","pass"],["수집기 재시작 영향","unknown"]],
+  stages:[
+   {d:"관측 서버로 지표와 로그가 오지 않습니다. 서비스는 돌고 있지만 눈을 잃은 상태입니다.",n:{obs:"fault"},e:{"ajs>obs":"broken"},x:["obs"],c:"bad"},
+   {d:"Watchdog 끊김과 대체 경로 도달 여부를 확인합니다.",n:{obs:"check",ajs:"check"},e:{"ajs>obs":"broken"},x:["obs"],c:"warn"},
+   {d:"수집기 재시작 영향이 미확인이면 승인이 막힙니다.",n:{obs:"check"},e:{},c:"bad",gate:true},
+   {d:"지표와 로그를 대체 경로로 보냅니다.",n:{obs:"work",ajs:"active"},e:{"ajs>obs":"flow"},c:"info"},
+   {d:"Watchdog 경보를 다시 받으면 관측 복구 확인입니다.",n:{obs:"ok"},e:{"ajs>obs":"flow"},c:"ok"}
+  ],
+  run:["대체 경로로 지표·로그 전송 전환","Watchdog 경보 재수신 확인"]},
+ d1:{label:"부천 D1 학습 재개",
+  impact:[["예측 모델 학습","D1 GPU 학습이 멈춤 · 지시와 정산에는 영향 없음",true]],
+  causes:[["D1 연결이 끊겨 학습 중단 (예시)","체크포인트 저장 기록"]],
+  unknowns:["마지막 체크포인트 뒤 진행분은 다시 학습해야 합니다"],
+  checks:[["마지막 체크포인트 해시","pass"],["A Garage GET","pass"],["GPU 메모리 여유","unknown"]],
+  stages:[
+   {d:"D1 학습 작업이 멈췄습니다.",n:{d1:"fault"},e:{"agarage>d1":"broken"},x:["d1"],c:"bad"},
+   {d:"체크포인트 해시, Garage 읽기, GPU 여유를 확인합니다.",n:{d1:"check",agarage:"check"},e:{"agarage>d1":"broken"},x:["d1"],c:"warn"},
+   {d:"GPU 여유가 미확인이면 승인이 막힙니다.",n:{d1:"check"},e:{},c:"bad",gate:true},
+   {d:"마지막 체크포인트에서 학습을 다시 시작합니다.",n:{d1:"work",agarage:"active"},e:{"agarage>d1":"flow"},c:"info"},
+   {d:"손실 값이 체크포인트에서 이어지면 재개 확인입니다(11월 D1 소량 학습·재개 실측).",n:{d1:"ok"},e:{"agarage>d1":"flow"},c:"ok"}
+  ],
+  run:["체크포인트에서 학습 재개","손실 곡선 이어짐 확인"]},
+ awstrain:{label:"AWS 학습 작업 복구",
+  impact:[["클라우드 학습","AWS 학습 작업 중단 · 운영 경로에는 영향 없음",true]],
+  causes:[["학습 인스턴스 중단 (예시)","작업 상태 (예시)"]],
+  unknowns:["후속 단계라 아직 실환경 시험이 없습니다"],
+  checks:[["S3 학습 입력 존재","pass"],["체크포인트 S3 업로드","unknown"],["비용 한도","pass"]],
+  stages:[
+   {d:"AWS 학습 작업이 중단됐습니다.",n:{s3:"fault"},e:{},x:["s3"],c:"bad"},
+   {d:"학습 입력, 체크포인트, 비용 한도를 확인합니다.",n:{s3:"check"},e:{},x:["s3"],c:"warn"},
+   {d:"체크포인트 업로드가 미확인이면 승인이 막힙니다.",n:{s3:"check"},e:{},c:"bad",gate:true},
+   {d:"S3 체크포인트에서 작업을 다시 시작합니다.",n:{s3:"work"},e:{},c:"info"},
+   {d:"결과 모델 해시를 기록하면 복구 확인입니다.",n:{s3:"ok"},e:{},c:"ok"}
+  ],
+  run:["S3 체크포인트에서 작업 재시작","결과 모델 해시 기록"]}
+};
+
+const lvl = {fault:["E","ERROR"],check:["I","CHECK"],work:["W","WORK"],active:["I","ROUTE"],ok:["O","OK"],standby:["I","IDLE"]};
+const verb = {fault:"응답 없음 · 처리 중단",check:"사전 점검 조회",work:"복구 작업 진행",active:"새 경로로 트래픽 수신",ok:"정상 확인",standby:"대기"};
+let liveTimer = null;
+function streamLines(el, lines){
+ clearInterval(liveTimer); el.innerHTML = "";
+ const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const put = l => { const p = document.createElement("p"); p.className = l[0]; p.textContent = l[1]; el.appendChild(p); el.scrollTop = el.scrollHeight; };
+ if (reduce) { lines.forEach(put); return; }
+ let i = 0; liveTimer = setInterval(() => { if (i >= lines.length) { clearInterval(liveTimer); return; } put(lines[i++]); }, 260);
+}
+const hms = new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false,timeZone:"Asia/Seoul"});
+function renderLive(s, S){
+ const entries = Object.entries(S.n || {}), raw = [];
+ entries.forEach(([id, st]) => { const L = lvl[st] || ["I","INFO"]; const src = id === "obs" ? "metrics" : (st === "check" ? "probe" : "victorialogs"); raw.push([L[0], L[1], src, `${nodes[id].t} · ${verb[st] || "상태 변경"}`]); });
+ const nm = k => k.split(">").map(x => nodes[x].t).join(" → ");
+ Object.entries(S.e || {}).forEach(([k, st]) => { if (st === "broken") raw.push(["E","ERROR","route",`${nm(k)} 연결 실패`]); if (st === "flow") raw.push(["O","OK","route",`${nm(k)} 흐름 확인`]); });
+ const t0 = Date.now() - raw.length * 4000;
+ const lines = raw.map((r, i) => [r[0], `${hms.format(new Date(t0 + i * 4000))} ${r[1].padEnd(5)} ${r[2].padEnd(12)} ${r[3]}`]);
+ streamLines($("live-log"), lines);
+ const faults = entries.filter(e => e[1] === "fault").map(e => nodes[e[0]].t), checks = entries.filter(e => e[1] === "check").length;
+ const st = stage === 4 ? ["ok","복구 확인 (모의)"] : faults.length ? ["ok","원인 위치 확인"] : ["mute","판단 보류"];
+ $("verdict").innerHTML = `<div class="verdict"><div class="row"><span class="chip ${st[0]}">${st[1]}</span><span class="src">근거 ${lines.length}건 · 점검 ${checks}건</span></div>
+ <ul>${faults.length ? `<li>장애 위치: ${esc(faults.join(", "))}</li>` : ""}<li>${esc(S.d)}</li>${s.unknowns.slice(0, 1).map(u => `<li>미확인: ${esc(u)}</li>`).join("")}</ul></div>`;
+}
+
+const chipFor = {pass:["ok","통과"],fail:["bad","실패"],unknown:["mute dash","미확인"],pending:["mute","대기"]};
+let sc = "takeover", stage = 0, approved = false, approvals = 0, logs = [], playing = null, requester = null, leadAsked = false;
+function blockers(){ return scenarios[sc].checks.filter(c => c[1] !== "pass"); }
+function renderDR(){
+ const s = scenarios[sc], S = s.stages[stage], b = blockers();
+ $("sc-seg").innerHTML = Object.entries(scenarios).map(([k,v]) => `<button type="button" data-sc="${k}" aria-pressed="${k===sc}">${esc(v.label)}</button>`).join("");
+ $("stepper").innerHTML = steps.map((n, i) => { const x = i < stage ? "done" : i === stage ? (i === 2 && b.length && !approved ? "blocked" : "now") : ""; return `<button type="button" data-i="${i}" data-s="${x}" aria-current="${i === stage}">${i + 1}<br>${n}</button>`; }).join("");
+ renderArch($("arch"), {nodes:S.n, edges:S.e, x:S.x});
+ { const wrap = $("arch").parentElement; if (wrap.scrollWidth > wrap.clientWidth) { const ids = Object.keys(S.n || {}), pick = ids.find(i => S.n[i] === "fault") || ids.find(i => S.n[i] === "work" || S.n[i] === "active") || ids[0]; if (pick) { const k = $("arch").clientWidth / 1100; wrap.scrollLeft = Math.max(0, (nodes[pick].x + NW / 2) * k - wrap.clientWidth / 2); } } }
+ $("st-call").className = "callout " + (S.c === "info" ? "" : S.c);
+ $("stage-title").textContent = `${stage + 1}단계 · ${steps[stage]}`;
+ $("stage-desc").textContent = (stage === 2 && approved) ? "2인 모의 승인 완료 · 계획 해시가 고정됐습니다. 다음 단계에서 모의 실행합니다." : (stage === 2 && approvals === 1) ? "요청자 승인 완료 · 책임자 승인을 기다립니다." : S.d;
+ $("checks").innerHTML = s.checks.map(c => `<li><span>${esc(c[0])}</span><span class="chip ${chipFor[c[1]][0]}">${chipFor[c[1]][1]}</span></li>`).join("");
+ $("gate").textContent = b.length ? `통과하지 않은 점검 ${b.length}건 · 미확인도 통과로 세지 않습니다.` : "모든 점검 통과";
+ $("prev").disabled = stage === 0;
+ $("next").textContent = stage === 2 && !approved ? (approvals === 0 ? (b.length ? "모의 통과 후 요청자 승인" : "요청자 승인") : (session && session.role === "lead" && session.user !== requester) ? "책임자 승인" : requester === "lead-park" ? "다른 책임자 승인 필요" : leadAsked ? "책임자로 전환해 승인 (시험)" : "책임자에게 승인 요청") : stage === 4 ? "처음부터" : "다음 단계";
+ $("appr-n").textContent = `${approvals} / 2`;
+ $("approvals").innerHTML = [[requester || (session ? session.user : "ops-kim"),"요청자 · " + ((ACCOUNTS[requester || (session && session.user)] || ACCOUNTS["ops-kim"]).label)],[requester === "lead-park" ? "다른 책임자" : "lead-park","책임자 · 요청자와 다른 사람"]].map((p, i) => `<div><span class="avatar" aria-hidden="true">${p[0][0].toUpperCase()}</span><span><b class="mono">${p[0]}</b><br><span class="src">${p[1]}</span></span><span class="chip ${approvals > i ? "ok" : stage >= 2 ? "warn" : "mute"}">${approvals > i ? "승인" : stage >= 2 ? "대기" : "점검 후"}</span></div>`).join("");
+ $("impact").innerHTML = s.impact.map(i => `<div class="claim ${i[2] ? "" : "unk"}"><b>${i[2] ? "" : "미확인 · "}${esc(i[0])}</b><small>${esc(i[1])}</small></div>`).join("");
+ $("causes").innerHTML = s.causes.map(c => `<div class="claim">${esc(c[0])}<small>근거 · ${esc(c[1])}</small></div>`).join("");
+ $("unknowns").innerHTML = s.unknowns.map(u => `<div class="claim unk">${esc(u)}</div>`).join("");
+ renderLive(s, S);
+ renderRTO();
+ $("log").innerHTML = logs.length ? logs.map(l => `<p>${esc(l)}</p>`).join("") : `<p class="src">단계를 진행하면 기록이 쌓입니다.</p>`;
+}
+const timing = {
+ takeover:[[30,"감지 기준"],[40,"예시"],[90,"예시"],[83.0,"실측"],[13.8,"실측"]],
+ failback:[[20,"예시"],[60,"예시"],[90,"예시"],[120,"예시"],[45,"예시"]],
+ replay:[[15,"예시"],[90,"예시"],[90,"예시"],[60,"예시"],[60,"예시"]]
+};
+function renderRTO(){
+ const T = timing[sc] || [[30,"예시"],[60,"예시"],[90,"예시"],[180,"예시"],[60,"예시"]], goal = 300;
+ const mx = Math.max(...T.map(t => t[0]));
+ let sum = 0;
+ $("rto").innerHTML = T.map((t, i) => { const cls = i < stage ? "done" : i === stage ? "now" : ""; if (i <= stage) sum += t[0]; return `<div class="r"><span>${i + 1}. ${steps[i]}</span><i class="${cls}" style="width:${Math.max(4, t[0] / mx * 100).toFixed(0)}%"></i><em>${t[0]}초 <span class="src">${t[1] === "실측" ? "실측" : t[1] === "감지 기준" ? "기준" : "예시"}</span></em></div>`; }).join("");
+ $("rto-sum").textContent = `누적 ${sum.toFixed(1)}초 · ${stage + 1}/5단계`;
+ $("rto-goal").textContent = `목표 복구 시간 ${goal / 60}분 (예시)`;
+ $("rto-bar").style.width = Math.min(100, sum / goal * 100).toFixed(0) + "%";
+ $("rto-bar").style.background = sum > goal ? "var(--bad)" : "var(--blue)";
+ $("rto-note").textContent = sc === "takeover" ? "12/19 회차: lease 인수 → 승격 83.0초, 승격 → 첫 ACK 13.8초" : "이 시나리오는 회차 실측이 없어 예시값입니다";
+}
+const original = Object.fromEntries(Object.entries(scenarios).map(([k,v]) => [k, JSON.stringify(v.checks)]));
+function resetSc(){ scenarios[sc].checks = JSON.parse(original[sc]); stage = 0; approved = false; approvals = 0; requester = null; leadAsked = false; logs = []; stopPlay(); }
+function advance(){
+ const s = scenarios[sc];
+ if (stage === 4) { resetSc(); renderDR(); return; }
+ if (stage === 2 && !approved) {
+  if (blockers().length) { s.checks = s.checks.map(c => [c[0], "pass"]); logs.push("시험용 모의 통과 적용 · 실제 점검 결과가 아닙니다"); }
+  if (approvals === 1) {
+   const me = session ? session.user : "ops-kim";
+   if (me === requester || (session && session.role !== "lead")) {
+    if (requester === "lead-park") { logs.push("2번째 승인은 요청자와 다른 책임자가 해야 합니다 · 시험 계정에는 다른 책임자가 없습니다"); toast("요청자와 다른 책임자의 승인이 필요합니다"); renderDR(); return; }
+    if (!leadAsked) { leadAsked = true; logs.push(`${fmt.format(new Date())} 책임자 승인 요청 · lead-park (모의 알림)`); toast("책임자 lead-park에게 승인을 요청했습니다 (모의)"); renderDR(); return; }
+    setSession("lead-park"); renderShell("console", "dr"); logs.push("시험 전환 · lead-park(운영 책임자) 계정으로 승인합니다");
+   }
+  }
+  approvals++; if (approvals === 1) requester = session ? session.user : "ops-kim";
+  const who = approvals === 1 ? `${requester} (요청자)` : `${session ? session.user : "lead-park"} (책임자)`; logs.push(`${fmt.format(new Date())} 모의 승인 ${approvals}/2 · ${who} · 계획 해시 ${sc.slice(0,4)}-7f3a9c (예시)`); pushAudit(who.split(" ")[0], `복구 승인 ${approvals}/2 (모의)`, scenarios[sc].label, "승인"); if (approvals === 2) approved = true; renderDR(); return;
+ }
+ stage++;
+ if (stage === 1) logs.push(`${fmt.format(new Date())} 사전 점검 ${s.checks.length}항목 · 통과 ${s.checks.length - blockers().length}`);
+ if (stage === 3) { s.run.forEach(r => logs.push("모의 실행 · " + r)); pushAudit(session ? session.user : "ops-kim", "복구 실행 (모의)", s.label, "실제 호출 없음"); }
+ if (stage === 4) logs.push("검증 · 서버 판정 recovery_verified = true (모의)");
+ renderDR();
+}
+function stopPlay(){ clearInterval(playing); playing = null; $("play").textContent = "자동 재생"; }
+$("next").addEventListener("click", () => { stopPlay(); advance(); });
+$("prev").addEventListener("click", () => { stopPlay(); if (stage > 0) { stage--; if (stage < 2) { approved = false; approvals = 0; requester = null; leadAsked = false; } renderDR(); } });
+$("play").addEventListener("click", () => {
+ if (playing) { stopPlay(); return; }
+ if (stage === 4) { resetSc(); renderDR(); }
+ $("play").textContent = "멈춤";
+ let pg = 0; playing = setInterval(() => { advance(); if (stage === 4 || ++pg > 12) stopPlay(); }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 400 : 1800);
+});
+$("stepper").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; stopPlay(); const i = +b.dataset.i; let guard = 0; while (stage < i && guard++ < 12) advance(); if (i < stage) { stage = i; if (stage < 2) { approved = false; approvals = 0; requester = null; leadAsked = false; } } renderDR(); });
+$("sc-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; sc = b.dataset.sc; resetSc(); renderDR(); });
+
+/* 사건 */
+const incidents = {
+ b2:{title:"A 복귀 뒤 계량 9배치 체류",j:["ok","원인 확인"],r:["warn","복구 중"],alert:"JammyTrialReplayBacklog",site:"B",started:"12/19 03:41:29",sc:"replay",
+  head:"A 복귀 중 들어온 9배치·36이벤트가 B 스트림에 원본째 남아 있고, A 반영 여부는 아직 모릅니다.",
+  tl:[["03:41:29","경보 수신 · 재주입 대기 잔량",""],["T+0","B 쓰기 차단 뒤 B 입구 유입","w"],["기록 시점","processor 저장 199 · 대기 9 · 미ACK 0",""],["기록 시점","archiver 미ACK 197 · 인증 실패","w"],["08:09","191번 재주입 사전 점검 · 통과 3 실패 1","u"]],
+  arch:{nodes:{bjs:"fault",agarage:"check"},edges:{"ajs>bjs":"broken"},x:["bjs"]},
+  logs:[["W","03:41:29 ALERT  alertmanager JammyTrialReplayBacklog firing site=b"],["I","03:41:30 QUERY  jetstream    processor stored=199 pending=9 ack_floor=190 unacked=0"],["E","03:41:30 QUERY  jetstream    archiver unacked=197 · object store auth failed"],["I","03:41:31 QUERY  raw-b        batch 191~199 readable · events=36"],["I","03:41:31 QUERY  garage-a     sealed=2 files=508 match=0 conflict=0"],["W","03:41:32 RULE   judge        A DB 영수증 미조회 → 재주입 미검증으로 남김"]],
+  verdict:["ok","원인 확인",["B 쓰기 차단 뒤 들어온 배치가 B 스트림에 원본째 남아 processor 대기 9","archiver 미ACK 197은 별도 소비자의 인증 문제로 분리","A DB 반영 여부는 미확인 · 재주입 전 영수증 조회 필요"]]},
+ w3:{title:"감축 지시 2 미전달",j:["ok","원인 확인"],r:["mute","복구 전"],alert:"JammyTrialCommandDeliveryMissing",site:"A",started:"12/19 03:41:29",sc:"takeover",
+  head:"감축 지시 2가 접수됐지만 선행 감축 중인 설비 4곳이 배분에서 빠져 ACK 없이 만료됐습니다.",
+  tl:[["03:41:29","경보 수신 · 지시 전달 누락",""],["T+194초","지시 1 라우터 전달 · 설비 4곳 ACK",""],["T+225초","지시 2 라우터 전달 · HTTP 200",""],["T+226초","지시 2 DB 접수 · 최종 만료","w"],["시각 없음","배분 제외 4곳 · 선행 감축 진행 중","w"]],
+  arch:{nodes:{adisp:"fault",plants:"check"},edges:{"adisp>plants":"broken"},x:["adisp"]},
+  logs:[["W","03:41:29 ALERT  alertmanager JammyTrialCommandDeliveryMissing firing site=a"],["I","T+194.3 QUERY router       cmd-1 HTTP 200 forwarded"],["O","T+195.0 QUERY a-db         cmd-1 plants=4 ack=4"],["I","T+225.4 QUERY router       cmd-2 HTTP 200 forwarded (설비 ACK 아님)"],["E","T+226.1 QUERY a-db         cmd-2 received → expired"],["W","-       QUERY allocation   cmd-2 excluded=4 reason=active_curtailment"]],
+  verdict:["ok","원인 확인",["선행 감축이 설비 4곳에서 진행 중이라 지시 2가 배분에서 빠짐","라우터 HTTP 200은 설비 ACK가 아님","A2 경로 중단은 지시 2와의 관계 근거 없음"]]},
+ none:{title:"dispatcher 오류 경보 · 증거 부족",j:["mute","판단 보류"],r:["mute","복구 전"],alert:"JammyTrialDispatcherErrors",site:"A",started:"12/19 04:20",sc:"takeover",
+  head:"조회 한도(24행)에 닿았고 오류는 0건이라 원인을 판단하지 않았습니다.",
+  tl:[["04:20","경보 수신",""],["04:20","로그 24행 조회 · 한도 도달 · 오류 0","u"],["04:20","지표 수집 안 됨","u"]],
+  arch:{nodes:{adisp:"check"},edges:{}},
+  logs:[["W","04:20:00 ALERT  alertmanager JammyTrialDispatcherErrors firing"],["I","04:20:01 QUERY  victorialogs dispatcher 직전 5분 · 24행 (한도 도달)"],["I","04:20:01 QUERY  victorialogs error=0"],["E","04:20:02 QUERY  metrics      수집되지 않음"],["W","04:20:02 RULE   judge        증거 부족 → 판단 보류"]],
+  verdict:["mute","판단 보류",["조회 한도에 닿아 전체 로그를 보지 못함","오류 0건 · 지표 미수집","근거 없는 가설은 쓰지 않음"]]},
+ a2vm:{title:"A2 VM 정지",j:["info","채점 사례 추가 예정"],r:["mute","기록 재생"],alert:"12/10 사건 기록",site:"A",started:"12/10",sc:"takeover",
+  head:"12/10 거점 A의 A2 VM이 멈춘 사건입니다. 장애 분석 채점 사례로 추가할 기록이며 세부 수치는 기록 정리 뒤 채웁니다.",
+  tl:[["12/10","A2 VM 정지","w"],["12/10","A1에서 처리 유지 여부 확인","u"]],
+  arch:{nodes:{aingest:"check",ajs:"check"},edges:{}},
+  logs:[["E","12/10 EVENT  node         A2 NotReady (예시 형식)"],["I","12/10 QUERY  k8s          Pod 재배치 확인 (예시 형식)"],["W","12/10 RULE   judge        사례 기록 정리 전 · 판정 예시"]],
+  verdict:["info","사례 정리 중",["채점 사례 2개 → 7개 확장 계획의 하나","같은 입력으로 후보 도구를 3회씩 돌려 비교 예정"]]},
+ skew:{title:"main 다운 뒤 processor 쏠림",j:["info","채점 사례 추가 예정"],r:["mute","기록 재생"],alert:"12/17 사건 기록",site:"A",started:"12/17",sc:"takeover",
+  head:"12/17 main 노드가 내려간 뒤 processor 배치가 0·2·2로 한쪽에 몰린 사건입니다. 자동 재분산(#79) 작업의 근거가 됐습니다.",
+  tl:[["12/17","main 다운","w"],["12/17","processor 0·2·2 배치","w"],["12/18","자동 재분산 설계 (#79)",""]],
+  arch:{nodes:{aproc:"fault"},edges:{},x:["aproc"]},
+  logs:[["E","12/17 EVENT  node         main NotReady"],["W","12/17 QUERY  k8s          processor per node = 0, 2, 2"],["I","12/18 RULE   judge        배치 쏠림 · 재분산 필요"]],
+  verdict:["info","사례 정리 중",["노드 복귀 뒤에도 배치가 다시 퍼지지 않음","Descheduler 기반 재분산 설계로 이어짐"]]},
+ ackfull:{title:"archiver 미ACK 1,000 포화",j:["mute","판단 보류"],r:["mute","기록 재생"],alert:"합성 경보 (이전 피크 기록)",site:"A",started:"12/19",sc:"replay",
+  head:"이전 피크의 운영 측정 위에 합성 경보를 얹은 사례입니다. archiver 미ACK가 1,000에 닿았고 processor 대기는 0이라 보류로 판정했습니다.",
+  tl:[["피크","archiver 미ACK 1,000","w"],["피크","processor 대기 0",""],["12/19","합성 경보 판정 · 보류","u"]],
+  arch:{nodes:{agarage:"check",ajs:"check"},edges:{"ajs>agarage":"broken"}},
+  logs:[["W","peak  QUERY  jetstream    archiver unacked=1000 (max_ack_pending)"],["O","peak  QUERY  jetstream    processor pending=0"],["W","12/19 RULE   judge        저장 경로 적체 · 처리 손실 근거 없음 → 보류"]],
+  verdict:["mute","판단 보류",["미ACK 포화는 processor 수를 늘려도 줄지 않을 수 있음","저장 주기와 Garage 경로를 먼저 확인"]]},
+ seal7:{title:"archiver 7초 저장 주기 시험",j:["info","채점 사례 추가 예정"],r:["mute","기록 재생"],alert:"12/18 시험 기록",site:"A",started:"12/18",sc:"replay",
+  head:"12/18 archiver 저장 주기를 10초에서 7초로 바꿔 비교한 시험입니다. 미ACK 적체를 줄이는 쪽인지 확인하는 사례입니다.",
+  tl:[["12/18","저장 주기 10초 기준선",""],["12/18","저장 주기 7초 비교","w"]],
+  arch:{nodes:{agarage:"check"},edges:{}},
+  logs:[["I","12/18 TEST   archiver     flush interval 10s → 7s"],["I","12/18 QUERY  jetstream    unacked 비교 (기록 정리 중)"]],
+  verdict:["info","사례 정리 중",["저장 주기 변경이 미ACK 적체에 주는 영향 비교","오토스케일링 대상과 분리해서 판단"]]}
+};
+const drafts = {
+ b2:[["b_processor_backlog_retained_after_fence","B 쓰기 차단 뒤 들어온 9배치가 B 스트림에 원본째 남아 있고, processor 전달 대기 9와 저장된 순번이 일치합니다."],["archiver_auth_backlog_is_separate","archiver 미ACK는 저장소 인증 실패로 쌓인 별도 소비자의 적체라 processor 대기와 따로 봐야 합니다."]],
+ w3:[["allocation_blocked_by_active_curtailment","선행 감축이 진행 중인 설비 4곳이 배분에서 빠져 지시 2가 전송되지 않았습니다."],["accepted_then_expired_without_delivery","라우터는 HTTP 200으로 접수했지만 설비 ACK 없이 만료됐습니다. 접수 성공과 설비 전달은 다른 단계입니다."]]
+};
+function renderIncident(k){
+ const v = incidents[k] || incidents.b2;
+ $("incident").innerHTML = `<div class="card"><div class="row"><span class="chip ${v.j[0]}">${esc(v.j[1])}</span><span class="chip ${v.r[0]}">${esc(v.r[1])}</span><span class="tag-mock">모의 · 고정 사례 재생</span></div>
+ <h1 style="font-size:28px;margin-top:10px">${esc(v.title)}</h1><p class="lead">${esc(v.head)}</p><p class="src" style="margin:0">${esc(v.alert)} · 거점 ${esc(v.site)} · 시작 ${esc(v.started)}</p></div>
+ <div class="grid wide" style="margin-top:16px"><section class="card"><h2>장애 위치</h2><div class="archwrap"><svg class="arch" id="inc-arch" role="img" aria-label="장애 위치를 표시한 아키텍처"></svg></div></section>
+ <section class="card"><h2>타임라인</h2><ol class="tl">${v.tl.map(t => `<li><span class="src">${esc(t[0])}</span><span class="dot ${t[2]}"></span><span>${esc(t[1])}</span></li>`).join("")}</ol>
+ <a class="btn primary" style="margin-top:12px;width:100%" href="#console/dr" data-sc="${v.sc}" id="to-dr">재해복구 화면에서 복구 진행</a></section></div>
+ <section class="card" style="margin-top:16px"><div class="row between"><h2 style="margin:0">로그 분석</h2><span class="tag-mock">기록 재생 · 규칙 판정</span></div>
+ <div class="grid g2" style="margin-top:12px"><div class="term" id="inc-log"></div>
+ <div class="verdict"><span class="chip ${v.verdict[0]}">${esc(v.verdict[1])}</span><ul>${v.verdict[2].map(x => `<li>${esc(x)}</li>`).join("")}</ul></div></div></section>`;
+ const D = drafts[k];
+ $("incident").insertAdjacentHTML("beforeend", `<section class="card draft" style="margin-top:16px"><div class="row between"><h2 style="margin:0">설명 초안</h2><span class="tag-mock">시험 기능 · 규칙 판정에 붙는 LLM 문장</span></div><p class="src" style="margin:4px 0 12px">판정은 규칙이 내리고, 문장은 그 판정의 근거만 인용합니다. 인용이 맞지 않거나 조치를 권하는 문장은 자동으로 버립니다. 아래는 형식 예시입니다.</p>${D ? D.map(d => `<p>${esc(d[1])} <code>${esc(d[0])}</code></p>`).join("") : `<p><span class="chip mute">판단 보류</span> 근거가 모자라 원인 설명을 쓰지 않았습니다. 확인할 것: ${esc(v.verdict[2][0])}</p>`}<p class="src" style="margin:8px 0 0">12/21 고정 사례 시험: 구독 모델 17/18 통과, 근거 부족 사례 12회 모두 보류. 로컬 7B는 보류 0회라 사용하지 않습니다.</p></section>`);
+ streamLines($("inc-log"), v.logs);
+ renderArch($("inc-arch"), {...v.arch, dim:true});
+ $("to-dr").addEventListener("click", () => { sc = v.sc; resetSc(); });
+}
+
+/* ===== v4 공통 ===== */
+const audit = [
+ ["12/19 08:09","ops-kim","사전 점검 실행","재주입 191–199","통과 3 · 실패 1 · 미확인 2 · 대기 1"],
+ ["12/19 14:05","ops-lee","감축 지시 제출","cmd-1219-03 · 120 kW","전송 4 · ACK 4"],
+ ["12/19 11:20","ops-lee","감축 지시 제출","cmd-1219-02 · 120 kW","전송 4 · ACK 3"],
+ ["12/19 09:00","ops-kim","감축 지시 제출","cmd-1219-01 · 120 kW","전송 4 · ACK 4"],
+ ["12/18 22:40","lead-park","승인","A 복귀 계획 (예시 해시)","승인"]
+];
+function pushAudit(user, act, target, res){ audit.unshift([fmt.format(new Date()), user, act, target, res]); }
+let toastT = null;
+function toast(msg){ const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
+let dl = null;
+function csv(name, head, rows){
+ const q = v => { const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+ const text = "\ufeff" + [head, ...rows].map(r => r.map(q).join(",")).join("\n");
+ if (dl) { dl.save({filename:name, data:text}).then(() => toast(name + " 파일을 저장했습니다."), () => toast("내려받기를 취소했거나 허용되지 않았습니다.")); return; }
+ const blob = new Blob([text], {type:"text/csv;charset=utf-8"});
+ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+ toast(name + " 파일을 내려받았습니다.");
+}
+function pills(el, opts, cur, cb){
+ el.innerHTML = opts.map(o => `<button type="button" data-v="${esc(o[0])}" aria-pressed="${o[0] === cur}">${esc(o[1])}</button>`).join("");
+ el.onclick = e => { const b = e.target.closest("button[data-v]"); if (b) cb(b.dataset.v); };
+}
+function spark(vals, color){
+ const w = 120, h = 30, mn = Math.min(...vals), mx = Math.max(...vals), r = mx - mn || 1;
+ const p = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - 3 - (v - mn) / r * (h - 6)).toFixed(1)}`).join(" ");
+ return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${p}" fill="none" stroke="${color}" stroke-width="2"/></svg>`;
+}
+const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+ dash:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+ plant:'<circle cx="12" cy="8" r="3"/><path d="M12 2v1M5 8H4M20 8h-1M6.3 3.3l.7.7M17.7 3.3l-.7.7M4 21l3-8h10l3 8z"/>',
+ report:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+ bell:'<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+ pulse:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+ meter:'<path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/>',
+ bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+ alert:'<path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17v.5"/>',
+ shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+ server:'<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+ list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+ out:'<path d="M15 4h4v16h-4M10 17l5-5-5-5M15 12H3"/>',
+ globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'
+};
+const NAV = {
+ portal:{title:"사업자 포털",user:"tenant-test",groups:[["",[["p-dash","#portal","대시보드","dash"],["p-plants","#portal/plants","발전소","plant"],["p-reports","#portal/reports","정산 리포트","report"],["p-notices","#portal/notices","공지 · 장애 이력","bell",1]]],["계정",[["p-account","#portal/account","계정 설정","user"],["","#status","서비스 상태","globe"],["logout","#home","로그아웃","out"]]]]},
+ console:{title:"운영자 콘솔",user:"ops-kim",groups:[["관제",[["c-overview","#console","관제 개요","pulse"],["c-monitor","#console/monitor","계량 모니터","meter"],["c-commands","#console/commands","감축 지시","bolt"]]],["장애 대응",[["c-incidents","#console/incidents","사건","alert",1],["dr","#console/dr","재해복구 센터","shield"]]],["운영",[["c-system","#console/system","시스템 상태","server"],["c-audit","#console/audit","감사 기록","list"],["","#home","서비스 소개로","out"],["logout","#console","로그아웃","out"]]]]}
+};
+const BELL = {
+ portal:[["#portal/notices","계량 반영 지연 · 해결","12/19 03:41–04:12 · 정산에는 영향 없음"],["#portal/reports","12월 19일 정산 확정","이행률 98.6% · 12/20 01:10"],["#portal/notices","정기 점검 안내","12/23 02:00–03:00 · 포털 조회만 잠시 중단"]],
+ console:[["#incident-b2","A 복귀 뒤 계량 9배치 체류","JammyTrialReplayBacklog · 복구 중"],["#incident-w3","감축 지시 2 미전달","원인 확인 · 복구 전"],["#console/monitor","plant-d ACK 지연","cmd-1219-02 · ACK 3 / 4"]]
+};
+function renderShell(app, view){
+ const N2 = NAV[app];
+ $("side").innerHTML = `<a class="logo" href="#home"><svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>JAMMY ${esc(N2.title)}</a>`
+  + N2.groups.map(g => (g[0] ? `<div class="grp">${esc(g[0])}</div>` : "") + g[1].map(n => `<a class="nav" href="${n[1]}" ${n[0] === "logout" ? 'data-logout="1"' : ""} aria-current="${n[0] && (n[0] === view || (view === "p-plant" && n[0] === "p-plants") || (view === "incident" && n[0] === "c-incidents")) ? "page" : "false"}">${I(ICON[n[3]])}<span>${esc(n[2])}</span>${n[4] ? `<span class="cnt">${n[0] === "c-incidents" ? incOpen.length : n[4]}</span>` : ""}</a>`).join("")).join("")
+  + (app === "console" ? `<div class="foot">거점<div class="site"><span class="dot8"></span>Site A 운영</div><div class="site"><span class="dot8 m"></span>Site B 대기</div><div class="site"><span class="dot8 w"></span>사건 ${incOpen.length}건 열림</div></div>` : `<div class="foot">tenant-test<br>계약 1,150 kW · 발전소 4곳</div>`);
+ const who = session ? session.user : N2.user; $("uname").textContent = who; $("avatar").textContent = who[0].toUpperCase(); $("urole").textContent = session ? session.label : "";
+ $("gsearch").placeholder = app === "portal" ? "발전소 검색" : "사건 · 경보 검색";
+ $("bellpop").innerHTML = BELL[app].map(b => `<a href="${b[0]}"><b>${esc(b[1])}</b><small>${esc(b[2])}</small></a>`).join("");
+}
+const CRUMB = {"p-dash":"대시보드","p-plants":"발전소","p-plant":"발전소 상세","p-reports":"정산 리포트","p-notices":"공지 · 장애 이력","p-account":"계정 설정","c-overview":"관제 개요","c-monitor":"계량 모니터","c-commands":"감축 지시","c-incidents":"사건","incident":"사건 상세","dr":"재해복구 센터","c-system":"시스템 상태","c-audit":"감사 기록"};
+$("side").addEventListener("click", e => { const a = e.target.closest("a[data-logout]"); if (a) { setSession(null); } $("shell").classList.remove("open"); });
+$("scrim").addEventListener("click", () => { $("shell").classList.remove("open"); $("menu-btn").setAttribute("aria-expanded", "false"); });
+$("menu-btn").addEventListener("click", () => { const o = $("shell").classList.toggle("open"); $("menu-btn").setAttribute("aria-expanded", String(o)); });
+$("bell").addEventListener("click", e => { e.stopPropagation(); const p = $("bellpop"); p.hidden = !p.hidden; $("bell").setAttribute("aria-expanded", String(!p.hidden)); });
+document.addEventListener("click", e => { if (!e.target.closest("#bellpop")) { $("bellpop").hidden = true; $("bell").setAttribute("aria-expanded", "false"); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { $("bellpop").hidden = true; $("shell").classList.remove("open"); } });
+$("gsearch").addEventListener("keydown", e => {
+ if (e.key !== "Enter") return;
+ const q = $("gsearch").value.trim();
+ if (document.body.dataset.app === "portal") { plQ = q; $("pl-q").value = q; location.hash = "#portal/plants"; renderPlants(); }
+ else { inQ = q; $("in-q").value = q; location.hash = "#console/incidents"; renderIncidents(); }
+});
+
+/* ===== 포털: 대시보드 보조 ===== */
+const notices = [
+ {k:"incident",t:"계량 반영 지연 · 해결",d:"12/19 03:41–04:12",b:"거점 A 복귀 중 계량 9배치가 늦게 반영되었습니다. 확정 정산에는 영향이 없고 원본은 보존되어 있습니다.",s:["ok","해결"]},
+ {k:"maint",t:"정기 점검 안내",d:"12/23 02:00–03:00 예정",b:"포털 조회가 최대 10분 중단될 수 있습니다. 계량 수집과 감축 지시는 계속 동작합니다.",s:["info","예정"]},
+ {k:"settle",t:"12월 17일 정산 보정",d:"12/18 01:12",b:"계량 1분 누락 구간을 보정해 확정했습니다. 이행률 96.1%.",s:["mute","공지"]},
+ {k:"incident",t:"감축 지시 일부 미전달",d:"12/19 03:45",b:"선행 감축 중인 설비가 배분에서 빠져 지시 1건이 만료되었습니다. 해당 시간대 정산에서 제외됩니다.",s:["ok","해결"]},
+ {k:"maint",t:"포털 화면 개편",d:"12/21",b:"서비스 상태 카드와 정산 리포트 목록이 추가되었습니다.",s:["mute","공지"]}
+];
+const ntIcon = {incident:["bad","alert"],maint:["info","server"],settle:["mute","report"]};
+const noticeHTML = list => list.map(n => `<div class="notice"><span class="ic ${ntIcon[n.k][0]}">${I(ICON[ntIcon[n.k][1]])}</span><div><div class="row between"><b>${esc(n.t)}</b><span class="chip ${n.s[0]}">${esc(n.s[1])}</span></div><p class="src" style="margin:2px 0 4px">${esc(n.d)}</p><p style="margin:0;font-size:14px">${esc(n.b)}</p></div></div>`).join("");
+let ntF = "all";
+function renderNotices(){
+ pills($("nt-filter"), [["all","전체"],["incident","장애"],["maint","점검"],["settle","정산"]], ntF, v => { ntF = v; renderNotices(); });
+ const l = notices.filter(n => ntF === "all" || n.k === ntF);
+ $("nt-list").innerHTML = l.length ? noticeHTML(l) : `<div class="empty">이 분류의 공지가 없습니다.</div>`;
+}
+
+/* ===== 포털: 발전소 ===== */
+const plantInfo = {
+ "plant-a":{type:"태양광",zone:"전남 해남",cap:480,today:1840,model:"인버터 3대 · 모듈 1,120장",since:"2025-04"},
+ "plant-b":{type:"태양광",zone:"충남 당진",cap:350,today:1290,model:"인버터 2대 · 모듈 820장",since:"2025-07"},
+ "plant-d":{type:"태양광",zone:"경북 상주",cap:120,today:410,model:"인버터 1대 · 모듈 280장",since:"2026-02"},
+ "ess-c":{type:"ESS",zone:"충남 당진",cap:200,today:-320,model:"리튬인산철 400 kWh",since:"2025-09"}
+};
+let plQ = "", plT = "all", plSort = ["id", 1];
+const plantRows = () => plants.map(p => ({id:p[0], kind:p[1], now:p[2], max:p[3], ...plantInfo[p[0]], st:p[0] === "plant-d" ? ["warn","ACK 지연"] : ["ok","정상"]}));
+function renderPlants(){
+ pills($("pl-type"), [["all","전체"],["태양광","태양광"],["ESS","ESS"]], plT, v => { plT = v; renderPlants(); });
+ const cols = [["id","발전소"],["type","종류"],["zone","위치"],["cap","용량 kW"],["now","현재 kW"],["today","오늘 kWh"],["st","상태"]];
+ $("pl-table").tHead.rows[0].innerHTML = cols.map(c => `<th class="${["cap","now","today"].includes(c[0]) ? "num" : ""}" aria-sort="${plSort[0] === c[0] ? (plSort[1] > 0 ? "ascending" : "descending") : "none"}"><button type="button" data-k="${c[0]}">${esc(c[1])}${plSort[0] === c[0] ? (plSort[1] > 0 ? " ▲" : " ▼") : ""}</button></th>`).join("");
+ let rows = plantRows().filter(r => (plT === "all" || r.type === plT) && r.id.toLowerCase().includes(plQ.toLowerCase()));
+ rows.sort((a, b) => { const x = a[plSort[0]], y = b[plSort[0]]; return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * plSort[1]; });
+ $("pl-table").tBodies[0].innerHTML = rows.map(r => `<tr data-id="${esc(r.id)}" tabindex="0"><td><b>${esc(r.id)}</b></td><td>${esc(r.type)}</td><td>${esc(r.zone)}</td><td class="num">${r.cap.toLocaleString("ko-KR")}</td><td class="num">${r.now}</td><td class="num">${r.today.toLocaleString("ko-KR")}</td><td><span class="chip ${r.st[0]}">${esc(r.st[1])}</span></td></tr>`).join("");
+ $("pl-empty").hidden = rows.length > 0;
+}
+$("pl-table").addEventListener("click", e => { const b = e.target.closest("th button"); if (b) { const k = b.dataset.k; plSort = [k, plSort[0] === k ? -plSort[1] : 1]; renderPlants(); return; } const tr = e.target.closest("tr[data-id]"); if (tr) location.hash = "#portal/plant-" + tr.dataset.id; });
+$("pl-table").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-id]"); if (tr && e.key === "Enter") location.hash = "#portal/plant-" + tr.dataset.id; });
+$("pl-q").addEventListener("input", () => { plQ = $("pl-q").value; renderPlants(); });
+$("pl-reset").addEventListener("click", () => { plQ = ""; plT = "all"; $("pl-q").value = ""; renderPlants(); });
+$("pl-csv").addEventListener("click", () => csv("plants-tenant-test.csv", ["발전소","종류","위치","용량 kW","현재 kW","오늘 kWh"], plantRows().map(r => [r.id, r.type, r.zone, r.cap, r.now, r.today])));
+const geo = {"plant-a":[62,236,"해남",1],"plant-b":[60,84,"당진",-1],"plant-d":[128,128,"상주",1],"ess-c":[78,104,"당진",1]};
+function renderPlantMap(){
+ const land = "M78 8 L118 4 L132 18 L150 40 L158 70 L170 100 L176 138 L172 172 L160 200 L146 222 L124 240 L100 250 L80 258 L58 252 L42 236 L44 214 L36 196 L46 178 L38 160 L48 142 L42 122 L54 104 L48 86 L62 66 L56 46 L70 28 Z";
+ const rows = plantRows();
+ $("pl-map").innerHTML = `<path class="land" d="${land}"/><path class="land" d="M70 262 L92 260 L96 268 L72 270 Z" opacity=".8"/>` + rows.map(r => { const g = geo[r.id], rad = 6 + Math.abs(r.now) / 480 * 12, col = r.now < 0 ? "var(--ok)" : r.st[0] === "warn" ? "var(--warn)" : "var(--blue)"; return `<a href="#portal/plant-${esc(r.id)}" aria-label="${esc(r.id)} ${esc(g[2])}"><circle cx="${g[0]}" cy="${g[1]}" r="${rad.toFixed(1)}" fill="${col}" fill-opacity=".25" stroke="${col}" stroke-width="2"/><circle cx="${g[0]}" cy="${g[1]}" r="3" fill="${col}"/></a><text x="${g[0] + g[3] * (rad + 3)}" y="${g[1] + 4}" text-anchor="${g[3] > 0 ? "start" : "end"}">${esc(r.id)}</text>`; }).join("");
+ $("pl-legend").innerHTML = rows.map(r => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);font-size:14px"><a href="#portal/plant-${esc(r.id)}">${esc(r.id)}</a><span class="src">${esc(geo[r.id][2])} · ${esc(r.type)}</span><b>${r.now} kW</b></div>`).join("");
+}
+function renderPlant(id){
+ const r = plantRows().find(x => x.id === id) || plantRows()[0];
+ const day = Array.from({length:24}, (_, h) => { const sun = Math.max(0, Math.sin((h - 6) / 12 * Math.PI)); return r.type === "ESS" ? Math.round((h >= 10 && h <= 14 ? -1 : h >= 18 && h <= 21 ? 1 : 0) * r.cap * .6) : Math.round(r.cap * .86 * sun * (h === 11 || h === 14 ? .78 : 1)); });
+ const w = 640, h = 200, mx = Math.max(...day.map(Math.abs)) || 1, bw = w / 24;
+ const bars = day.map((v, i) => { const hh = Math.abs(v) / mx * (h - 40); return `<rect x="${(i * bw + 3).toFixed(1)}" y="${(v >= 0 ? h - 24 - hh : h - 24).toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${Math.max(1, hh).toFixed(1)}" rx="3" fill="${v < 0 ? "var(--ok)" : (i === 11 || i === 14) && r.type !== "ESS" ? "var(--warn)" : "var(--blue)"}"/>`; }).join("") + [0, 6, 12, 18, 23].map(i => `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${h - 6}" font-size="12" fill="var(--sub)" text-anchor="middle">${i}시</text>`).join("");
+ $("plant-detail").innerHTML = `<p style="margin:0 0 12px"><a href="#portal/plants">← 발전소 목록</a></p>
+ <div class="ph"><div><h1>${esc(r.id)}</h1><p>${esc(r.type)} · ${esc(r.zone)} · ${esc(r.model)} · ${esc(r.since)} 연계</p></div><span class="chip ${r.st[0]}">${esc(r.st[1])}</span></div>
+ <div class="grid g4">${[[r.now + " kW","현재 출력",`용량 ${r.cap} kW의 ${Math.round(Math.abs(r.now) / r.cap * 100)}%`],[r.today.toLocaleString("ko-KR") + " kWh", r.type === "ESS" ? "오늘 순충전" : "오늘 발전량","어제 같은 시각 대비 +2.1%"],[r.id === "plant-d" ? "2 / 3" : "3 / 3","어제 지시 ACK", r.id === "plant-d" ? "11:20 지시 ACK 없음" : "모두 응답"],["1분 전","마지막 계량","15:38 KST 집계"]].map(k => `<div class="card kpi"><span>${esc(k[1])}</span><b>${esc(k[0])}</b><em class="src">${esc(k[2])}</em></div>`).join("")}</div>
+ <div class="grid wide" style="margin-top:16px"><section class="card"><div class="row between"><h2 style="margin:0">오늘 시간대별 ${r.type === "ESS" ? "충방전" : "발전"}</h2><span class="src">${r.type === "ESS" ? "초록은 충전" : "주황은 감축 지시 시간대"}</span></div><svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;margin-top:8px" role="img" aria-label="시간대별 출력 막대 차트">${bars}</svg></section>
+ <section class="card"><h2>설비 정보</h2><dl class="kv"><dt>설비 ID</dt><dd class="mono">${esc(r.id)}</dd><dt>용량</dt><dd>${r.cap} kW</dd><dt>구성</dt><dd>${esc(r.model)}</dd><dt>계량 주기</dt><dd>1분</dd><dt>통신</dt><dd><span class="chip ok">연결됨</span></dd></dl></section></div>
+ <section class="card" style="margin-top:16px"><h2>최근 감축 지시 참여</h2><div class="scroll"><table class="stack"><thead><tr><th>지시</th><th>시각</th><th class="num">배분 kW</th><th>ACK</th><th>이행</th></tr></thead><tbody>${[["cmd-1219-03","12/19 14:05",30,["ok","받음"],["ok","충족"]],["cmd-1219-02","12/19 11:20",30,r.id === "plant-d" ? ["warn","없음"] : ["ok","받음"],r.id === "plant-d" ? ["warn","미이행"] : ["ok","충족"]],["cmd-1219-01","12/19 09:00",30,["ok","받음"],["ok","충족"]]].map(c => `<tr><td class="mono">${c[0]}</td><td>${c[1]}</td><td class="num">${c[2]}</td><td><span class="chip ${c[3][0]}">${c[3][1]}</span></td><td><span class="chip ${c[4][0]}">${c[4][1]}</span></td></tr>`).join("")}</tbody></table></div></section>`;
+}
+
+/* ===== 포털: 정산 리포트 ===== */
+const reportsAll = (() => {
+ const base = [...reports];
+ const extra = [];
+ for (let d = 16; d >= 1; d--) extra.push({id:`b1-2026-12-${String(d).padStart(2,"0")}`,period:`12월 ${d}일`,sealed:`12/${String(d + 1).padStart(2,"0")} 01:1${d % 3}`,rate:[100,99.2,97.4,100,98.8,95.6,100,99.5][d % 8],acked:["8 / 8","8 / 8","7 / 8","8 / 8"][d % 4],cmds:[["10:00",120,120 - (d % 5)],["15:00",90,90 - (d % 3) * 2]],gap:d % 8 === 5 ? "통신 지연으로 ACK 1건 늦게 도착" : "없음"});
+ const nov = [30,29,28,27,26].map(d => ({id:`b1-2026-11-${d}`,period:`11월 ${d}일`,sealed:`11/${d + 1 > 30 ? "30" : d + 1} 01:10`,rate:[99.1,100,97.8,98.4,100][d % 5],acked:"8 / 8",cmds:[["10:00",120,119.4]],gap:"없음"}));
+ return [...base, ...extra, ...nov].map(r => ({...r, kwh: Math.round(3800 + (parseInt(r.id.slice(-2)) * 37) % 700), month:r.id.slice(3,10)}));
+})();
+let rpM = "2026-12", rpF = "all";
+function renderReports(){
+ pills($("rp-filter"), [["all","전체"],["ok","이행 98% 이상"],["warn","98% 미만"]], rpF, v => { rpF = v; renderReports(); });
+ const rows = reportsAll.filter(r => r.month === rpM && (rpF === "all" || (rpF === "ok" ? r.rate >= 98 : r.rate < 98)));
+ if (!rows.some(r => r.id === rep)) rep = rows[0]?.id;
+ $("rp-table").tBodies[0].innerHTML = rows.map(r => `<tr data-rep="${esc(r.id)}" tabindex="0" aria-selected="${r.id === rep}" style="${r.id === rep ? "background:var(--blue-bg)" : ""}"><td><b>${esc(r.period)}</b></td><td>${esc(r.sealed)}</td><td class="num">${r.rate}%</td><td>${esc(r.acked)}</td><td class="num">${r.kwh.toLocaleString("ko-KR")}</td><td><span class="chip ${r.rate >= 98 ? "ok" : "warn"}">${r.rate >= 98 ? "확정" : "확정 · 예외 있음"}</span></td></tr>`).join("");
+ $("rp-empty").hidden = rows.length > 0;
+ const r = rows.find(x => x.id === rep);
+ if (!r) { $("rep-view").innerHTML = `<div class="empty">왼쪽에서 리포트를 고르면 상세가 보입니다.</div>`; return; }
+ const max = Math.max(...r.cmds.map(c => Math.max(c[1], c[2])));
+ $("rep-view").innerHTML = `<div class="row" style="gap:16px">${ring(r.rate, r.rate >= 98 ? "var(--ok)" : "var(--warn)")}<div><h2 style="margin:0">${esc(r.period)} 확정 정산</h2><p class="src" style="margin:0">${esc(r.id)} · 봉인 ${esc(r.sealed)}</p></div></div>
+ <dl class="kv" style="margin-top:14px"><dt>정산 발전량</dt><dd>${r.kwh.toLocaleString("ko-KR")} kWh</dd><dt>설비 ACK</dt><dd>${esc(r.acked)}</dd><dt>예외</dt><dd>${esc(r.gap)}</dd></dl>
+ <h3 style="margin-top:16px">지시별 요청과 관측 감축 (kW)</h3>
+ ${r.cmds.map(c => `<div style="display:grid;grid-template-columns:3.5em minmax(0,1fr) 7em;gap:8px;align-items:center;margin:8px 0;font-size:14px"><span>${esc(c[0])}</span><div><div class="meter" style="height:9px;margin-bottom:3px"><i style="width:${(c[1] / max * 100).toFixed(0)}%;background:var(--mute)"></i></div><div class="meter" style="height:9px"><i style="width:${(c[2] / max * 100).toFixed(0)}%;background:${c[2] >= c[1] * .98 ? "var(--ok)" : "var(--warn)"}"></i></div></div><span style="text-align:right;font-variant-numeric:tabular-nums">${(+c[2]).toFixed(1)} / ${c[1]}</span></div>`).join("")}
+ <p class="src">회색은 요청, 색 막대는 관측 감축입니다.</p>
+ <div class="row"><button class="btn sm" type="button" id="rp-one">이 리포트 CSV</button><a class="btn sm" href="#portal/notices">관련 공지</a></div>`;
+ $("rp-one").onclick = () => csv(`${r.id}.csv`, ["지시 시각","요청 kW","관측 감축 kW"], r.cmds);
+}
+$("rp-table").addEventListener("click", e => { const tr = e.target.closest("tr[data-rep]"); if (tr) { rep = tr.dataset.rep; renderReports(); } });
+$("rp-table").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-rep]"); if (tr && e.key === "Enter") { rep = tr.dataset.rep; renderReports(); } });
+$("rp-month").addEventListener("change", () => { rpM = $("rp-month").value; renderReports(); });
+$("rp-csv").addEventListener("click", () => csv(`settlement-${rpM}.csv`, ["정산일","리포트 ID","확정","이행률 %","설비 ACK","정산 kWh"], reportsAll.filter(r => r.month === rpM).map(r => [r.period, r.id, r.sealed, r.rate, r.acked, r.kwh])));
+function renderDashExtras(){
+ $("pd-rep").tBodies[0].innerHTML = reportsAll.slice(0, 4).map(r => `<tr><td><a href="#portal/reports">${esc(r.period)}</a></td><td>${esc(r.sealed)}</td><td class="num"><span class="chip ${r.rate >= 98 ? "ok" : "warn"}">${r.rate}%</span></td><td class="num">${r.kwh.toLocaleString("ko-KR")}</td></tr>`).join("");
+ $("pd-notice").innerHTML = noticeHTML(notices.slice(0, 2));
+}
+
+/* ===== 포털: 계정 ===== */
+function renderAccount(){
+ const sw = [["장애·지연 알림 (메일)", true],["정산 확정 알림 (메일)", true],["감축 지시 알림 (문자)", false],["주간 발전 요약 (메일)", true]];
+ $("ac-sw").innerHTML = sw.map((s, i) => `<label class="switch" for="sw${i}"><span>${esc(s[0])}</span><input type="checkbox" role="switch" id="sw${i}" ${s[1] ? "checked" : ""}></label>`).join("");
+ $("ac-sw").onchange = e => { $("ac-res").textContent = `${e.target.closest("label").textContent.trim()} ${e.target.checked ? "켬" : "끔"} · 미리보기라 저장하지 않습니다.`; };
+ $("ac-log").tBodies[0].innerHTML = [["12/21 13:02","웹 포털",["ok","성공"]],["12/20 19:48","웹 포털",["ok","성공"]],["12/20 19:47","웹 포털",["bad","비밀번호 오류"]],["12/19 09:12","SSH 로그인 프록시",["ok","성공"]]].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td><span class="chip ${r[2][0]}">${r[2][1]}</span></td></tr>`).join("");
+}
+
+/* ===== 콘솔: 개요 보조 · 모니터 ===== */
+const incOpen = ["b2","w3","none"];
+function renderOverviewArch(){
+ const warnNode = {aproc:"check", agarage:"check"};
+ if (tick % 6 === 5) warnNode.adisp = "check";
+ renderArch($("co-arch"), {nodes:{...warnNode, d1:"standby", bjs:"", b1:""}, edges:{"plants>aingest":"flow","aingest>ajs":"flow","ajs>aproc":"flow","aproc>adb":"flow","awsin>router":"flow","router>adisp":"flow","adisp>plants":"flow","adb>bdb":"flow","ajs>bjs":"flow","ajs>agarage":"flow"}});
+}
+$("co-arch").addEventListener("click", e => { if (e.target.closest(".node")) location.hash = "#console/system"; });
+function renderOverviewExtras(){
+ renderOverviewArch();
+ $("co-inc").innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>사건</th><th>판정</th><th>복구</th><th>시작</th></tr></thead><tbody>${incOpen.map(k => { const v = incidents[k]; return `<tr><td><a href="#incident-${k}">${esc(v.title)}</a></td><td><span class="chip ${v.j[0]}">${esc(v.j[1])}</span></td><td><span class="chip ${v.r[0]}">${esc(v.r[1])}</span></td><td>${esc(v.started)}</td></tr>`; }).join("")}</tbody></table></div>`;
+}
+const fleet = [["plant-a","tenant-test",412,"ok"],["plant-b","tenant-test",289,"ok"],["plant-d","tenant-test",95,"warn"],["ess-c","tenant-test",-120,"ok"],["solar-11","tenant-b",640,"ok"],["solar-12","tenant-b",522,"ok"],["solar-21","tenant-c",0,"bad"],["ess-31","tenant-c",80,"ok"]];
+const fleetSeries = fleet.map((f, j) => Array.from({length:30}, (_, i) => f[3] === "bad" && i > 22 ? 0 : Math.max(0, Math.abs(f[2]) * (0.9 + 0.1 * Math.sin(i / 3 + j)) - (i > 11 && i < 19 ? Math.abs(f[2]) * .15 : 0))));
+let moF = "all", tick = 0;
+function renderMonitor(){
+ pills($("mo-filter"), [["all",`전체 ${fleet.length}`],["ok","정상"],["warn","주의"],["bad","계량 없음"]], moF, v => { moF = v; renderMonitor(); });
+ const lab = {ok:"정상",warn:"ACK 지연",bad:"계량 없음 7분"};
+ const rows = fleet.map((f, i) => [f, fleetSeries[i]]).filter(([f]) => moF === "all" || f[3] === moF);
+ $("mo-table").tBodies[0].innerHTML = rows.map(([f, s]) => `<tr><td><b>${esc(f[0])}</b></td><td>${esc(f[1])}</td><td>${spark(s, f[3] === "bad" ? css("--bad") : f[3] === "warn" ? css("--warn") : css("--blue"))}</td><td class="num">${f[3] === "bad" ? "-" : f[2]}</td><td>${f[3] === "bad" ? "7분 전" : (tick % 2 ? "방금" : "10초 전")}</td><td><span class="chip ${f[3]}">${lab[f[3]]}</span></td></tr>`).join("");
+ $("mo-empty").hidden = rows.length > 0;
+}
+
+/* ===== 콘솔: 지시 필터 ===== */
+let cmF = "all";
+function renderCmdFilter(){
+ pills($("cm-filter"), [["all","전체"],["ok","충족"],["warn","부분 충족"],["mute","관측 대기"]], cmF, v => { cmF = v; renderCmdFilter(); });
+ const rows = cmds.filter(c => cmF === "all" || c.c[0] === cmF);
+ $("cmd-table").tBodies[0].innerHTML = rows.length ? rows.map(c => `<tr><td><code>${esc(c.id)}</code></td><td>${esc(c.t)}</td><td class="num">${esc(c.kw)}</td><td><span class="chip ${c.ack[0]}">${esc(c.ack[1])}</span></td><td><span class="chip ${c.c[0]}">${esc(c.c[1])}</span></td></tr>`).join("") : `<tr><td colspan="5" class="empty">이 판정의 지시가 없습니다.</td></tr>`;
+}
+
+/* ===== 콘솔: 사건 목록 ===== */
+let inQ = "", inF = "all";
+function renderIncidents(){
+ pills($("in-filter"), [["all","전체"],["ok","원인 확인"],["mute","판단 보류"],["info","사례 정리 중"]], inF, v => { inF = v; renderIncidents(); });
+ const rows = Object.entries(incidents).filter(([k, v]) => (inF === "all" || v.j[0] === inF) && (v.title + v.alert).toLowerCase().includes(inQ.toLowerCase()));
+ $("in-table").tBodies[0].innerHTML = rows.map(([k, v]) => `<tr data-k="${k}" tabindex="0"><td><b>${esc(v.title)}</b></td><td class="mono">${esc(v.alert)}</td><td>${esc(v.site)}</td><td>${esc(v.started)}</td><td><span class="chip ${v.j[0]}">${esc(v.j[1])}</span></td><td><span class="chip ${v.r[0]}">${esc(v.r[1])}</span></td></tr>`).join("");
+ $("in-empty").hidden = rows.length > 0;
+}
+$("in-table").addEventListener("click", e => { const tr = e.target.closest("tr[data-k]"); if (tr) location.hash = "#incident-" + tr.dataset.k; });
+$("in-table").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-k]"); if (tr && e.key === "Enter") location.hash = "#incident-" + tr.dataset.k; });
+$("in-q").addEventListener("input", () => { inQ = $("in-q").value; renderIncidents(); });
+
+/* ===== 콘솔: 시스템 상태 ===== */
+const comps = [
+ ["AWS 입구 (HAProxy · 라우터)","aws","ok",38,[]],["SQS FIFO · 리스 감시","aws","ok",22,[]],
+ ["ingest · JetStream (A)","a","ok",14,[3]],["processor (A)","a","warn",210,[3,4]],["db-main (A)","a","ok",9,[]],
+ ["dispatcher (A)","a","ok",41,[3]],["Garage 저장소 (A)","a","warn",95,[3,4,5]],["portal-web · 콘솔","a","ok",62,[]],
+ ["B1 정산 · Airflow","b","ok",0,[]],["raw-b JetStream · dispatcher B","b","ok",17,[]],
+ ["관측 (VictoriaMetrics · Logs)","obs","ok",31,[]],["부천 D1 GPU","d1","mute",0,[]]
+];
+const zoneLabel = {aws:"AWS",a:"Site A",b:"Site B",obs:"관측",d1:"부천 D1"};
+function renderSystem(){
+ const cnt = s => comps.filter(c => c[2] === s).length;
+ $("sy-kpi").innerHTML = [[`${cnt("ok")} / ${comps.length}`,"정상 구성 요소","ok","정상"],[String(cnt("warn")),"주의","warn","지연·적체"],["99.92%","24시간 가용률","info","목표 99.9%"],["13.8초","최근 인수 후 첫 ACK","mute","12/19 실측"]].map(k => `<div class="card kpi"><span>${esc(k[1])}</span><b>${esc(k[0])}</b><span class="chip ${k[2]}">${esc(k[3])}</span></div>`).join("");
+ const lab = {ok:"정상",warn:"주의",bad:"장애",mute:"대기"};
+ $("sy-list").innerHTML = comps.map(c => `<div class="svcrow"><div class="row"><span class="dot8 ${c[2] === "warn" ? "w" : c[2] === "bad" ? "b" : c[2] === "mute" ? "m" : ""}"></span><b>${esc(c[0])}</b><span class="src">${zoneLabel[c[1]]}</span>${c[3] ? `<span class="src">p95 ${c[3]} ms</span>` : ""}</div><span class="chip ${c[2]}">${lab[c[2]]}</span><div class="up24" aria-label="최근 24시간">${Array.from({length:24}, (_, h) => `<i class="${c[4].includes(h) ? (c[2] === "bad" ? "b" : "w") : ""}" title="${h}시"></i>`).join("")}</div></div>`).join("");
+}
+
+/* ===== 콘솔: 감사 기록 ===== */
+function renderAudit(){
+ $("au-table").tBodies[0].innerHTML = audit.map(a => `<tr><td>${esc(a[0])}</td><td class="mono">${esc(a[1])}</td><td>${esc(a[2])}</td><td>${esc(a[3])}</td><td>${esc(a[4])}</td></tr>`).join("");
+}
+$("au-csv").addEventListener("click", () => csv("audit-log.csv", ["시각","사용자","행위","대상","결과"], audit));
+
+/* ===== 공개 상태 페이지 ===== */
+const pubComps = [["사업자 포털","p"],["계량 수집 (1분)","m"],["감축 지시 전달","c"],["정산 리포트","r"]];
+const dayMarks = {m:{88:"w",61:"w"},c:{88:"b"},p:{40:"w"},r:{}};
+function renderStatusPage(){
+ const s = states[st];
+ $("ps-seg").innerHTML = Object.entries(states).map(([k,v]) => `<button type="button" data-st="${k}" aria-pressed="${k===st}">${v.label}</button>`).join("");
+ $("ps-bar").className = "statusbar " + (s.cls === "ok" ? "" : s.cls);
+ $("ps-icon").setAttribute("d", s.icon);
+ $("ps-title").textContent = st === "ok" ? "모든 서비스가 정상입니다" : s.title;
+ $("ps-sub").textContent = s.sub + (s.lag === null ? "" : ` 계량 기준 ${when(series[N - s.lag].t)}`);
+ $("ps-upd").textContent = "마지막 확인 " + (s.lag === null ? "-" : when(ago(8)));
+ $("ps-comp").innerHTML = pubComps.map(c => { const cur = c[1] === "m" && st === "delayed" ? ["warn","지연"] : st === "unavailable" ? ["bad","확인 불가"] : st === "checking" ? ["mute","확인 중"] : ["ok","정상"]; const days = Array.from({length:90}, (_, i) => dayMarks[c[1]][i] || ""); const up = (100 - days.filter(Boolean).length * 0.07).toFixed(2); return `<div class="svcrow"><div class="row"><b>${esc(c[0])}</b><span class="src">90일 가용률 ${up}%</span></div><span class="chip ${cur[0]}">${cur[1]}</span><div class="uptime" role="img" aria-label="${esc(c[0])} 최근 90일 상태">${days.map(d => `<i class="${d}"></i>`).join("")}</div></div>`; }).join("") + `<div class="row between src" style="margin-top:6px"><span>90일 전</span><span>오늘</span></div>`;
+ $("ps-hist").innerHTML = noticeHTML(notices.filter(n => n.k !== "settle").slice(0, 3));
+}
+$("ps-seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { st = b.dataset.st; renderStatusPage(); } });
+$("sub-form").addEventListener("submit", e => { e.preventDefault(); const v = $("sub-mail").value.trim(); $("sub-res").textContent = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) ? "구독 요청을 받았습니다. 미리보기라 실제 메일은 보내지 않습니다." : "메일 주소 형식을 확인해 주세요."; });
+
+
+/* ===== 테마 · 키보드 ===== */
+const THEMES = ["system","light","dark"], THEME_LBL = {system:"시스템 설정",light:"밝게",dark:"어둡게"};
+let theme = "system"; try { theme = localStorage.getItem("jammy-theme") || "system"; } catch (e) {}
+function applyTheme(){
+ if (theme === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+ document.querySelectorAll(".theme-btn").forEach(b => { b.setAttribute("aria-label", `화면 테마: ${THEME_LBL[theme]} (눌러서 바꾸기)`); b.title = `테마: ${THEME_LBL[theme]}`; });
+}
+function cycleTheme(){ theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; try { localStorage.setItem("jammy-theme", theme); } catch (e) {} applyTheme(); toast(`화면 테마: ${THEME_LBL[theme]}`); }
+document.querySelectorAll(".theme-btn").forEach(b => b.addEventListener("click", cycleTheme));
+applyTheme();
+$("skip").addEventListener("click", () => { const t = document.body.dataset.app === "public" ? document.querySelector("main.pub section:not([hidden]) h1, main.pub section:not([hidden]) h2") : document.querySelector(".page section:not([hidden]) h1"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } });
+let gPending = 0;
+document.addEventListener("keydown", e => {
+ const typing = e.target.closest && e.target.closest("input,textarea,select,[contenteditable=true]");
+ if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+ if (e.key === "Escape") { const d = $("kbd-dlg"); if (d.open) d.close(); return; }
+ if (e.key === "/" && document.body.dataset.app !== "public") { e.preventDefault(); $("gsearch").focus(); return; }
+ if (e.key === "?") { e.preventDefault(); $("kbd-dlg").showModal(); return; }
+ if (e.key === "t") { cycleTheme(); return; }
+ if (e.key === "g") { gPending = Date.now(); return; }
+ if (Date.now() - gPending < 1200) { const to = {p:"#portal",c:"#console",d:"#console/dr",h:"#home",s:"#status"}[e.key]; gPending = 0; if (to) { e.preventDefault(); location.hash = to; } }
+});
+function keyChart(svg){
+ if (svg._k) return; svg._k = true; svg.setAttribute("tabindex", "0");
+ svg.setAttribute("aria-description", "왼쪽·오른쪽 화살표로 시각별 값을 볼 수 있습니다");
+ svg.addEventListener("keydown", e => {
+  const m = svg._m; if (!m || !["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+  e.preventDefault();
+  let i = svg._ki ?? m.lastIdx;
+  i = e.key === "Home" ? 0 : e.key === "End" ? m.lastIdx : Math.max(0, Math.min(m.lastIdx, i + (e.key === "ArrowLeft" ? -1 : 1)));
+  svg._ki = i;
+  const r = svg.getBoundingClientRect(), k = r.width / m.w;
+  svg.dispatchEvent(new PointerEvent("pointermove", {clientX: r.left + m.x(i) * k, clientY: r.top + m.y(series[i].v) * (r.height / (svg.viewBox.baseVal.height || r.height)) }));
+  $("sr-live").textContent = `${fmtT.format(series[i].t)} ${series[i].v} kW${series[i].cut ? ", 감축 지시 중" : ""}`;
+ });
+ svg.addEventListener("blur", () => { svg._ki = undefined; svg.dispatchEvent(new PointerEvent("pointerleave")); });
+}
+/* ===== 라우팅 ===== */
+let tickT = null;
+function route(){
+ const h = (location.hash || "#home").slice(1);
+ let app = "public", view = "home", arg = "";
+ if (h === "status") view = "status";
+ else if (h === "portal" || h.startsWith("portal/")) {
+  if (!session) { view = "login"; loginFor = "portal"; }
+  else if (!canUse("portal")) { view = "denied"; document.body.dataset.denied = "portal"; }
+  else { app = "portal"; const sub = h.split("/")[1] || ""; if (sub.startsWith("plant-")) { view = "p-plant"; arg = sub.slice(6); } else view = ({"":"p-dash",plants:"p-plants",reports:"p-reports",notices:"p-notices",account:"p-account"})[sub] || "p-dash"; }
+ }
+ else if (h === "console" || h.startsWith("console/") || h.startsWith("incident-") || h === "dr") {
+  const sub = h.startsWith("console/") ? h.split("/")[1] : "";
+  if (!session) { view = "login"; loginFor = "console"; }
+  else if (!canUse("console")) { view = "denied"; document.body.dataset.denied = "console"; }
+  else if ((app = "console") && h.startsWith("incident-")) { view = "incident"; arg = h.slice(9); }
+  else if (h === "dr" || sub === "dr") view = "dr";
+  else view = ({"":"c-overview",monitor:"c-monitor",commands:"c-commands",incidents:"c-incidents",system:"c-system",audit:"c-audit"})[sub] || "c-overview";
+ }
+ document.body.dataset.app = app;
+ document.querySelectorAll("[data-view]").forEach(s => s.hidden = s.dataset.view !== view);
+ document.querySelectorAll("nav.main a").forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + (view === "login" ? loginFor : view === "denied" ? document.body.dataset.denied : view) ? "page" : "false"));
+ if (view === "login") renderLogin();
+ if (view === "denied") $("denied-msg").textContent = `지금 로그인한 ${session.user}(${session.label}) 계정으로는 ${document.body.dataset.denied === "portal" ? "사업자 포털" : "운영자 콘솔"}에 들어갈 수 없습니다. 사업자 계정은 자기 발전소만, 운영 계정은 콘솔만 볼 수 있습니다.`;
+ clearInterval(tickT);
+ if (app !== "public") {
+  renderShell(app, view);
+  $("crumb").innerHTML = `<span class="p0">${esc(NAV[app].title)}</span><span class="sep" aria-hidden="true">›</span><b>${esc(CRUMB[view] || "")}${arg && view === "p-plant" ? " · " + esc(arg) : ""}</b>`;
+  $("shell").classList.remove("open");
+ }
+ if (view === "p-dash") { renderPortal2(); renderDashExtras(); tickT = setInterval(() => { if (st === "ok") { liveTick(); renderPortal2(); } }, 10000); }
+ if (view === "p-plants") { renderPlants(); renderPlantMap(); }
+ if (view === "p-plant") renderPlant(arg);
+ if (view === "p-reports") renderReports();
+ if (view === "p-notices") renderNotices();
+ if (view === "p-account") renderAccount();
+ if (view === "c-overview") { renderConsole(); renderOverviewExtras(); tickT = setInterval(() => { tick++; liveTick(); drawChart($("con-chart"), {cuts:true}); renderOverviewArch(); $("co-tick").textContent = "· 마지막 갱신 " + fmtT.format(new Date()); }, 10000); $("co-tick").textContent = "· 마지막 갱신 " + fmtT.format(new Date()); }
+ if (view === "c-monitor") { renderMonitor(); $("mo-tick").textContent = "10초마다 갱신 · 마지막 " + fmtT.format(new Date()); tickT = setInterval(() => { tick++; renderMonitor(); $("mo-tick").textContent = "10초마다 갱신 · 마지막 " + fmtT.format(new Date()); }, 10000); }
+ if (view === "c-commands") renderCmdFilter();
+ if (view === "c-incidents") renderIncidents();
+ if (view === "incident") renderIncident(arg);
+ if (view === "dr") renderDR();
+ if (view === "c-system") renderSystem();
+ if (view === "c-audit") renderAudit();
+ if (view === "status") renderStatusPage();
+ window.scrollTo(0, 0);
+}
+const ro = new ResizeObserver(() => {
+ if (!document.querySelector('[data-view="p-dash"]').hidden) drawChart($("out-chart"), {lastIdx: states[st].lag === null ? N - 1 : N - states[st].lag, cuts:true});
+ if (!document.querySelector('[data-view="c-overview"]').hidden) drawChart($("con-chart"), {cuts:true});
+});
+ro.observe(document.body);
+addEventListener("hashchange", route);
+route();
+}
+
+</script>
+<dialog id="kbd-dlg" aria-labelledby="kbd-h"><h2 id="kbd-h" style="margin-top:0">키보드 단축키</h2>
+<dl class="kbdhelp"><dt><kbd>/</kbd></dt><dd>검색창으로 이동</dd><dt><kbd>g</kbd> <kbd>p</kbd></dt><dd>사업자 포털</dd><dt><kbd>g</kbd> <kbd>c</kbd></dt><dd>운영자 콘솔</dd><dt><kbd>g</kbd> <kbd>d</kbd></dt><dd>재해복구 센터</dd><dt><kbd>t</kbd></dt><dd>화면 테마 바꾸기</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>그래프에서 시각별 값 보기</dd><dt><kbd>Esc</kbd></dt><dd>알림·메뉴·이 창 닫기</dd><dt><kbd>?</kbd></dt><dd>이 도움말</dd></dl>
+<form method="dialog" style="margin-top:16px;text-align:right"><button class="btn primary">닫기</button></form></dialog>
+<p id="sr-live" class="sr" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"></p>
+</body>
+</html>
