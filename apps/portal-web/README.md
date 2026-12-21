@@ -123,3 +123,18 @@ The portal checks that `tenant_id` matches the authenticated tenant and
 returns the non-null `report` value from `/reports/latest`. The object has a
 1 MiB size limit. The example shows the envelope only. The report fields and
 publication rules still need agreement with the B1 team.
+
+## Dashboard totals and output trend
+
+The signed-in page shows the summed average output, the number of plants and
+the meter reading count of the latest minute. These come from the same
+`latest.json` object, so the home page reads no extra objects.
+
+The "최근 30분 출력" chart calls `GET /history?minutes=30` once a minute.
+`/history` requires the same login and reads
+`${S3_PREFIX}portal/<tenant>/1m/<YYYYMMDDHHMM>.json` for each whole UTC minute
+before the current one, up to 60 minutes, with at most 6 reads at a time and a
+4 second limit for the request. It returns the authenticated tenant's
+`total_kw` and per-asset `avg_kw` for each minute, oldest first. A missing,
+unreadable or mislabeled minute is counted in `missing` and left as a gap; it
+never fails the response. `minutes` outside 1 to 60 returns HTTP 400.

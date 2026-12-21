@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -330,5 +333,76 @@ func TestPublicStatusFreshness(t *testing.T) {
 				t.Fatal("unverified meter timestamp retained")
 			}
 		})
+	}
+}
+
+func TestHistoryReadsTenantMinutesAndSkipsGaps(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 30, 0, time.UTC)
+	var mu sync.Mutex
+	var keys []string
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		statusPrefix: "portal/",
+		now:          func() time.Time { return now },
+		read: func(ctx context.Context, _, key string) ([]byte, error) {
+			if _, ok := ctx.Deadline(); !ok {
+				t.Fatal("history reads must have a deadline")
+			}
+			mu.Lock()
+			keys = append(keys, key)
+			mu.Unlock()
+			switch key {
+			case "portal/tenant-a/1m/202612210557.json":
+				return []byte(`{"tenant_id":"tenant-a","assets":[{"asset_id":"plant-a","avg_kw":10},{"asset_id":"ess-c","avg_kw":-4}]}`), nil
+			case "portal/tenant-a/1m/202612210558.json":
+				return nil, errMissing
+			case "portal/tenant-a/1m/202612210559.json":
+				return []byte(`{"tenant_id":"tenant-b","assets":[{"asset_id":"other-tenant-asset","avg_kw":99}]}`), nil
+			}
+			return nil, fmt.Errorf("unexpected key %s", key)
+		},
+	}.handler()
+
+	if response := get(h, "/history", "", ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated history: status=%d", response.Code)
+	}
+	for _, bad := range []string{"0", "61", "x"} {
+		if response := get(h, "/history?minutes="+bad, "alice", "pw"); response.Code != http.StatusBadRequest {
+			t.Errorf("minutes=%s: status=%d", bad, response.Code)
+		}
+	}
+	response := get(h, "/history?minutes=3", "alice", "pw")
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "other-tenant-asset") {
+		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
+	}
+	var got historyView
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Tenant != "tenant-a" || got.Missing != 2 || len(got.Points) != 1 {
+		t.Fatalf("history=%+v", got)
+	}
+	if p := got.Points[0]; p.Minute != "2026-12-21T05:57:00Z" || p.TotalKW != 6 || p.Assets["ess-c"] != -4 {
+		t.Fatalf("point=%+v", p)
+	}
+	sort.Strings(keys)
+	if strings.Join(keys, ",") != "portal/tenant-a/1m/202612210557.json,portal/tenant-a/1m/202612210558.json,portal/tenant-a/1m/202612210559.json" {
+		t.Fatalf("keys=%v", keys)
+	}
+}
+
+func TestHomeShowsTotalsAndTrend(t *testing.T) {
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		statusPrefix: "portal/",
+		read: func(context.Context, string, string) ([]byte, error) {
+			return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-21T05:59:00Z","assets":[{"asset_id":"plant-a","avg_kw":412,"count":60},{"asset_id":"ess-c","avg_kw":-120,"count":60}]}`), nil
+		},
+	}.handler()
+	home := get(h, "/", "alice", "pw")
+	for _, want := range []string{"292.0 kW", "2곳", "120건", `id="trend"`, `href="#plants"`, "발전소 상태", "집계 시각"} {
+		if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), want) {
+			t.Fatalf("home status=%d missing %q", home.Code, want)
+		}
 	}
 }
