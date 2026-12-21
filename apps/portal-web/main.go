@@ -37,11 +37,14 @@ const service = "portal-web"
 const (
 	meteringReadTimeout  = 2 * time.Second
 	publicSnapshotMaxAge = 3 * time.Minute
+	publicClockSkew      = 30 * time.Second
 
 	historyDefaultMinutes = 30
 	historyMaxMinutes     = 60
 	historyReadWorkers    = 6
 	historyTimeout        = 4 * time.Second
+	historyCacheTTL       = 75 * time.Second
+	historyCacheLimit     = 2048
 )
 
 var portalKST = time.FixedZone("KST", 9*60*60)
@@ -76,6 +79,15 @@ func (v statusView) MinuteKST() string {
 		return minute.In(portalKST).Format(time.RFC3339Nano)
 	}
 	return v.Minute
+}
+
+func (v statusView) CoverageEnd() *time.Time {
+	minute, err := time.Parse(time.RFC3339, v.Minute)
+	if err != nil {
+		return nil
+	}
+	end := minute.Add(time.Minute).In(portalKST)
+	return &end
 }
 
 // MaxKW is the largest absolute average among assets, used to scale bars.
@@ -126,7 +138,8 @@ type portal struct {
 	// now is the clock for GET /history. nil uses time.Now.
 	now func() time.Time
 	// sites holds registered asset locations for the map. nil hides it.
-	sites map[string]assetSite
+	sites        map[string]assetSite
+	historyCache *minuteCache
 }
 
 func (p portal) clock() time.Time {
@@ -136,14 +149,14 @@ func (p portal) clock() time.Time {
 	return time.Now()
 }
 
-var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent, "add": func(a, b, c float64) float64 { return a + b + c }, "sub": func(a, b, c float64) float64 { return a - b - c }}).Parse(`{{define "metering"}}{{if .Assets}}<div class="kpis"><div><span>합계 평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b></div><div><span>발전소</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
-{{if .Minute}}<p class="muted">집계 시각 <time datetime="{{.Minute}}">{{.MinuteKST}}</time></p>{{end}}
+var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent, "add": func(a, b, c float64) float64 { return a + b + c }, "sub": func(a, b, c float64) float64 { return a - b - c }}).Parse(`{{define "metering"}}{{if .Assets}}<div class="kpis"><div><span>순평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
+{{with .CoverageEnd}}<p hidden>집계 시각 <time datetime="{{$.Minute}}">{{$.MinuteKST}}</time></p><div class="muted">이 화면의 계량 <time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "01/02 15:04 KST"}}</time>까지 반영</div>{{end}}
 {{if .Assets}}<div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
 <tbody>{{$max := .MaxKW}}{{range .Assets}}<tr><td>{{.ID}}</td><td class="bar"><div class="meter"><i style="width:{{percent .Avg $max}}%"></i></div></td><td>{{printf "%.2f" .Avg}}</td><td>{{printf "%.2f" .Min}}</td><td>{{printf "%.2f" .Max}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table></div>
 {{with .SiteMap}}<div class="map"><svg viewBox="0 0 {{printf "%.0f" .Width}} {{printf "%.0f" .Height}}" role="img" aria-label="등록된 발전소 위치와 최근 집계 평균 출력">{{range .Land}}<path class="land" d="{{.}}"/>{{end}}
 {{range .Points}}<g role="img" aria-label="{{.ID}} {{.Name}}" class="{{if .Charging}}charging{{else}}output{{end}}"><circle class="area" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.1f" .R}}"/><circle class="pin" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="2.5"/><text x="{{if .LabelOnLeft}}{{printf "%.1f" (sub .X .R 3)}}{{else}}{{printf "%.1f" (add .X .R 3)}}{{end}}" y="{{printf "%.1f" (add .Y 4 0)}}"{{if .LabelOnLeft}} text-anchor="end"{{end}}>{{.ID}}</text></g>{{end}}</svg>
 <ul>{{range .Points}}<li><b>{{.ID}}</b> {{.Name}}{{if .Charging}} · 충전 방향{{end}}</li>{{end}}{{range .Unplaced}}<li><b>{{.}}</b> 위치 미등록</li>{{end}}</ul>
-<div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 계량 기준은 위 집계 시각을 확인하세요.</div></div>{{end}}
+<div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 위에 표시된 계량 반영 시각 기준입니다.</div></div>{{end}}
 {{else}}<p>표시할 계량이 없습니다.</p>{{end}}{{end}}<!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JAMMY 사업자 포털</title>
@@ -162,7 +175,7 @@ main{min-width:0}
 h2.page{font-size:1.75rem;margin:0 0 .25rem}h2{font-size:1.15rem;margin:0 0 .75rem}
 section.panel{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.1rem 1.25rem;scroll-margin-top:5rem}
 .kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-bottom:.75rem}.kpis div{border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
-.kpis span{display:block;font-size:.85rem;color:var(--sub)}.kpis b{font-size:1.45rem;font-variant-numeric:tabular-nums}
+.kpis span{display:block;font-size:.85rem;color:var(--sub)}.kpis b{font-size:1.45rem;font-variant-numeric:tabular-nums}.kpis small{display:block;color:var(--sub);margin-top:.2rem}
 table{width:100%;border-collapse:collapse}th,td{padding:.6rem;text-align:left;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 th{font-size:.85rem;color:var(--sub);font-weight:600}td.bar{width:30%}td:first-child{white-space:nowrap}
 .meter{height:10px;border-radius:5px;background:var(--soft);overflow:hidden}.meter i{display:block;height:100%;background:var(--blue);border-radius:5px}
@@ -198,17 +211,17 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <div class="hero-text"><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2><p id="status-sub">서비스 상태를 불러오고 있습니다.</p></div>
 <button type="button" id="status-refresh">지금 확인</button></div>
 <dl class="cells"><div><dt>서비스 이용</dt><dd id="status-service">확인 중</dd></div>
-<div><dt>계량 기준 시각</dt><dd id="status-as-of">-</dd><dd class="note" id="status-window" hidden></dd></div>
+<div><dt>상태 점검으로 확인한 계량 반영 시각</dt><dd id="status-as-of">-</dd><dd class="note" id="status-window" hidden></dd></div>
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
 <noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>
 </section>{{end}}
 <section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
 <div id="metering-data">{{if not .MeteringUnavailable}}{{template "metering" .}}{{end}}</div>
 {{if .RefreshMetering}}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{{end}}</section>
-<section class="panel" id="trend-panel"><h2>최근 30분 출력</h2><p class="muted" id="trend-note">1분 집계의 합계 평균 출력입니다. 1분마다 갱신합니다.</p>
-<div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 합계 평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
+<section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
+<div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
-<section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 봉인된 계량과 같은 기간 제어 이력을 맞춰 확정한 리포트입니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
+<section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 마감한 최신 리포트입니다. 방금 반영된 계량은 이후 마감본에서 확인할 수 있습니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
 <script>
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
@@ -261,9 +274,9 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
       const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
       if (!r.ok) throw new Error("history " + r.status);
       const h = await r.json();
-      pts = h.points.map(p => ({t: Date.parse(p.minute), kw: Number(p.total_kw)})).filter(p => Number.isFinite(p.t) && Number.isFinite(p.kw));
+      pts = h.points.map(p => ({t: Date.parse(p.minute) + 60000, kw: Number(p.total_kw)})).filter(p => Number.isFinite(p.t) && Number.isFinite(p.kw));
       sel = -1; tip.hidden = true; draw();
-      note.textContent = pts.length ? "1분 집계의 합계 평균 출력입니다. 1분마다 갱신합니다." + (h.missing ? " 집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "최근 30분 집계가 없습니다.";
+      note.textContent = pts.length ? "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(pts.at(-1).t) + " KST까지이며, 1분마다 갱신합니다." + (h.missing ? " 집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "최근 30분 집계가 없습니다.";
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
@@ -274,10 +287,6 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
   const mark = () => { const ids = ["reports", "trend-panel", "plants"]; let cur = "content"; for (const id of ids) { const e = document.getElementById(id); if (e && e.getBoundingClientRect().top < 140) { cur = id; break; } } links.forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + cur ? "page" : "false")); };
   addEventListener("scroll", mark, {passive: true});
   addEventListener("resize", () => draw());
-  const full = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
-  const friendly = () => document.querySelectorAll("#metering-data time[datetime]").forEach(t => { const d = new Date(t.getAttribute("datetime")); if (!isNaN(d)) t.textContent = full.format(d) + " KST"; });
-  friendly();
-  new MutationObserver(friendly).observe(document.getElementById("metering-data"), {childList: true});
   load();
 })();
 </script>
@@ -310,13 +319,19 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
   const icons = {ok: "M5 12.5l4.5 4.5L19 7.5", delayed: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18", checking: "M12 7v5l3 2", unavailable: "M12 8v5M12 16.5v.5M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0"};
   const fmt = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
   const when = v => { if (!v) return "-"; const d = new Date(v); return isNaN(d) ? "-" : fmt.format(d) + " KST"; };
+  const minute = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+  const covered = v => {
+    if (!v) return "-";
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? minute.format(t % 60000 === 0 ? t + 60000 : t) + " KST까지" : "-";
+  };
   const services = {available: "이용 가능", degraded: "일부 지연", unavailable: "이용 불가", checking: "확인 중"};
   let timer, next = 0;
   function classify(s) {
     const service = s.service && s.service.state, data = s.data && s.data.state;
     if (service === "unavailable") return ["unavailable", "서비스를 이용할 수 없습니다", "로그인이나 리포트 열람이 되지 않을 수 있습니다. 복구되면 자동으로 바뀝니다."];
     if (service === "checking" || data === "checking" || !service || !data) return ["checking", "상태를 확인하는 중입니다", "최근 점검 결과가 아직 없습니다. 잠시 뒤 다시 확인합니다."];
-    if (service === "degraded" || data === "stale" || data === "partial") return ["delayed", "계량 반영이 지연되고 있습니다", data === "partial" ? "일부 구간의 계량 반영을 확인하고 있습니다. 확정 리포트는 그대로 열람할 수 있습니다." : "아래 기준 시각까지의 계량만 반영되어 있습니다."];
+    if (service === "degraded" || data === "stale" || data === "partial") return ["delayed", "계량 반영이 지연되고 있습니다", data === "partial" ? "일부 구간의 계량 반영을 확인하고 있습니다. 리포트는 확정되어 게시된 최신본을 제공합니다." : "아래 기준 시각까지의 계량만 반영되어 있습니다."];
     return ["ok", "정상 운영 중입니다", "서비스를 이용할 수 있고 계량이 최신입니다."];
   }
   function render(state, title, sub, s) {
@@ -325,7 +340,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     el("status-title").textContent = title;
     el("status-sub").textContent = sub;
     el("status-service").textContent = s ? (services[s.service.state] || "확인 중") : "조회 불가";
-    el("status-as-of").textContent = s ? when(s.data.as_of) : "-";
+    el("status-as-of").textContent = s ? covered(s.data.as_of) : "-";
     el("status-checked").textContent = s ? when(s.last_checked_at) : "-";
     const w = s && s.data.affected_window;
     el("status-window").hidden = !w;
@@ -356,6 +371,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 </html>`))
 
 func (p portal) handler() http.Handler {
+	p.historyCache = &minuteCache{entries: make(map[string]cachedMinute)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /{$}", p.auth(p.home))
@@ -447,8 +463,8 @@ type historyView struct {
 }
 
 // history returns the tenant's minute aggregates for the last whole minutes,
-// oldest first. A missing, unreadable or mislabeled minute is counted in
-// Missing and never fails the response, so the chart shows a gap instead.
+// oldest first. The newest missing object may still be publishing. Missing
+// or invalid objects in the rest of the window are reported as gaps.
 func (p portal) history(w http.ResponseWriter, r *http.Request, tenant string) {
 	minutes := historyDefaultMinutes
 	if v := r.URL.Query().Get("minutes"); v != "" {
@@ -463,6 +479,7 @@ func (p portal) history(w http.ResponseWriter, r *http.Request, tenant string) {
 	ctx, cancel := context.WithTimeout(r.Context(), historyTimeout)
 	defer cancel()
 	points := make([]*historyPoint, minutes)
+	newestUnpublished := false
 	slots := make(chan struct{}, historyReadWorkers)
 	var wg sync.WaitGroup
 	for i := range minutes {
@@ -473,24 +490,18 @@ func (p portal) history(w http.ResponseWriter, r *http.Request, tenant string) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			key := p.statusPrefix + tenant + "/1m/" + minute.Format("200601021504") + ".json"
-			view, err := p.readMetering(ctx, tenant, key)
-			if err != nil {
-				return
+			point, err := p.readHistoryMinute(ctx, tenant, key, minute)
+			points[i] = point
+			if i == minutes-1 {
+				newestUnpublished = errors.Is(err, errMissing)
 			}
-			recorded, err := time.Parse(time.RFC3339, view.Minute)
-			if err != nil || !recorded.Equal(minute) {
-				warnReadFailed(tenant, key, errors.New("metering minute does not match history object key"))
-				return
-			}
-			point := historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW(), Assets: make(map[string]float64, len(view.Assets))}
-			for _, a := range view.Assets {
-				point.Assets[a.ID] = a.Avg
-			}
-			points[i] = &point
 		}()
 	}
 	wg.Wait()
 	out := historyView{Tenant: tenant, Points: []historyPoint{}}
+	if newestUnpublished {
+		points = points[:len(points)-1]
+	}
 	for _, point := range points {
 		if point == nil {
 			out.Missing++
@@ -500,6 +511,65 @@ func (p portal) history(w http.ResponseWriter, r *http.Request, tenant string) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+type cachedMinute struct {
+	point   *historyPoint
+	expires time.Time
+}
+
+type minuteCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedMinute
+}
+
+func (c *minuteCache) get(key string, now time.Time) *historyPoint {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[key]
+	if now.Before(entry.expires) {
+		return entry.point
+	}
+	delete(c.entries, key)
+	return nil
+}
+
+func (c *minuteCache) put(key string, now time.Time, point *historyPoint) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.entries) >= historyCacheLimit {
+		for key, entry := range c.entries {
+			if !now.Before(entry.expires) {
+				delete(c.entries, key)
+			}
+		}
+	}
+	if len(c.entries) < historyCacheLimit {
+		c.entries[key] = cachedMinute{point: point, expires: now.Add(historyCacheTTL)}
+	}
+}
+
+func (p portal) readHistoryMinute(ctx context.Context, tenant, key string, minute time.Time) (*historyPoint, error) {
+	// The object key includes the authenticated tenant and UTC minute.
+	if point := p.historyCache.get(key, p.clock()); point != nil {
+		return point, nil
+	}
+	view, err := p.readMetering(ctx, tenant, key)
+	if err != nil {
+		return nil, err
+	}
+	recorded, err := time.Parse(time.RFC3339, view.Minute)
+	if err != nil || !recorded.Equal(minute) {
+		err := errors.New("metering minute does not match history object key")
+		warnReadFailed(tenant, key, err)
+		return nil, err
+	}
+	point := &historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW(), Assets: make(map[string]float64, len(view.Assets))}
+	for _, a := range view.Assets {
+		point.Assets[a.ID] = a.Avg
+	}
+	p.historyCache.put(key, p.clock(), point)
+	return point, nil
 }
 
 func (p portal) readMetering(ctx context.Context, tenant, key string) (statusView, error) {
@@ -578,18 +648,18 @@ func sanitizePublicStatus(raw []byte) (publicStatus, error) {
 }
 
 func (s *publicStatus) applyFreshness(now time.Time) {
-	if s.LastCheckedAt == nil || s.LastCheckedAt.After(now) || now.Sub(*s.LastCheckedAt) > publicSnapshotMaxAge {
+	if s.LastCheckedAt == nil || s.LastCheckedAt.After(now.Add(publicClockSkew)) || now.Sub(*s.LastCheckedAt) > publicSnapshotMaxAge {
 		s.Service.State = "checking"
 		s.Data.State = "checking"
 		s.Data.AsOf = nil
 		s.Data.AffectedWindow = nil
-		if s.LastCheckedAt != nil && s.LastCheckedAt.After(now) {
+		if s.LastCheckedAt != nil && s.LastCheckedAt.After(now.Add(publicClockSkew)) {
 			s.LastCheckedAt = nil
 		}
 		return
 	}
 	if s.Data.State == "fresh" && s.Data.AsOf != nil {
-		if s.Data.AsOf.After(now) {
+		if s.Data.AsOf.After(now.Add(publicClockSkew)) {
 			s.Data.State = "checking"
 			s.Data.AsOf = nil
 		} else if now.Sub(*s.Data.AsOf) > publicSnapshotMaxAge {

@@ -65,7 +65,12 @@ timeout or a body over 8 KiB returns HTTP 503.
 A status snapshot older than three minutes is reported as checking. If the
 snapshot is current but the meter timestamp is more than three minutes old,
 the meter is reported as stale. These limits prevent an old snapshot from
-keeping the status card green.
+keeping the status card green. Timestamps up to 30 seconds ahead are accepted
+at the portal boundary to accommodate differences between server clocks. The
+publisher waits 10 seconds after the minute closes. The threshold counts from
+the minute start and also covers the next probe tick. Measuring live
+publication lag is still required before changing the current three-minute
+metering threshold.
 
 With `PUBLIC_STATUS_URL` unset, the route returns 404 and the card is hidden.
 
@@ -73,8 +78,10 @@ The signed-in home page renders the meter once with a two-second read deadline
 and refreshes it separately through the tenant-authenticated `GET /status`.
 A metering failure leaves the home page and report link available. An open
 page keeps the last displayed readings and their timestamp while retrying.
-The screen shows the aggregation time in KST. The `time` element retains the
-original RFC 3339 timestamp, and the probe can still read the displayed offset.
+The meter and the status card show coverage through the end of the completed
+minute, in KST. The time the status probe itself ran has a separate label.
+A hidden aggregation line retains the minute start and its offset for the
+existing probe.
 A historical `?minute=` view does not automatically switch to the latest meter.
 
 ## Tailnet access
@@ -127,7 +134,8 @@ publication rules still need agreement with the B1 team.
 ## Dashboard totals and output trend
 
 The signed-in page shows the summed average output, the number of plants and
-the meter reading count of the latest minute. These come from the same
+the meter reading count of the latest minute. The displayed net output
+includes ESS charging as a negative contribution. These come from the same
 `latest.json` object, so the home page reads no extra objects.
 
 The "최근 30분 출력" chart calls `GET /history?minutes=30` once a minute.
@@ -136,8 +144,12 @@ The "최근 30분 출력" chart calls `GET /history?minutes=30` once a minute.
 before the current one, up to 60 minutes, with at most 6 reads at a time and a
 4 second limit for the request. It returns the authenticated tenant's
 `total_kw` and per-asset `avg_kw` for each minute, oldest first. A missing,
-unreadable or mislabeled minute is counted in `missing` and left as a gap; it
-never fails the response. `minutes` outside 1 to 60 returns HTTP 400.
+unreadable or mislabeled minute is counted in `missing` and left as a gap.
+A missing object for the newest closed minute is retried on the next poll and
+excluded from the gap count while the publisher finishes. Successful validated
+minutes are cached for 75 seconds per tenant and UTC minute (at most 2,048
+entries per process). Errors and missing objects are always retried, and
+responses remain private. `minutes` outside 1 to 60 returns HTTP 400.
 
 Set `PORTAL_ASSET_SITES_FILE` to a JSON file that maps asset IDs to a place
 name and coordinates, such as

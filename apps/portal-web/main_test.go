@@ -317,6 +317,7 @@ func TestPublicStatusFreshness(t *testing.T) {
 		{"boundary", publicSnapshotMaxAge, publicSnapshotMaxAge, "available", "fresh"},
 		{"old snapshot", 10 * time.Minute, 11 * time.Minute, "checking", "checking"},
 		{"fresh check but old metering", time.Minute, 10 * time.Minute, "available", "stale"},
+		{"clock skew allowed", -30 * time.Second, -30 * time.Second, "available", "fresh"},
 		{"future snapshot", -time.Minute, time.Minute, "checking", "checking"},
 		{"future metering", time.Minute, -time.Minute, "available", "checking"},
 	} {
@@ -404,9 +405,57 @@ func TestHomeShowsTotalsAndTrend(t *testing.T) {
 		},
 	}.handler()
 	home := get(h, "/", "alice", "pw")
-	for _, want := range []string{"292.0 kW", "2곳", "120건", `id="trend"`, `href="#plants"`, "발전소 상태", "집계 시각"} {
+	for _, want := range []string{"292.0 kW", "2곳", "120건", `id="trend"`, `href="#plants"`, "발전소 상태", "15:00 KST", "순평균 출력", "ESS 충전 시 차감"} {
 		if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), want) {
 			t.Fatalf("home status=%d missing %q", home.Code, want)
 		}
+	}
+}
+
+func TestHistoryCachesPublishedMinutesAndRetriesPending(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 5, 0, time.UTC)
+	var mu sync.Mutex
+	reads := make(map[string]int)
+	published := false
+	ab := map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}, "ben": {Tenant: "tenant-b", Password: "pw"}}
+	h := portal{
+		users: ab,
+		now:   func() time.Time { return now },
+		read: func(_ context.Context, _, key string) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			reads[key]++
+			if key == "tenant-a/1m/202612210559.json" && !published {
+				return nil, errMissing
+			}
+			tenant, path, _ := strings.Cut(key, "/1m/")
+			minute, err := time.Parse("200601021504.json", path)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(map[string]string{"tenant_id": tenant, "minute": minute.Format(time.RFC3339)})
+		},
+	}.handler()
+	check := func(user string, points int) {
+		t.Helper()
+		r := get(h, "/history?minutes=2", user, "pw")
+		var got historyView
+		if err := json.Unmarshal(r.Body.Bytes(), &got); err != nil || r.Code != 200 ||
+			got.Tenant != ab[user].Tenant || got.Missing != 0 || len(got.Points) != points {
+			t.Fatalf("user=%s history=%s status=%d err=%v", user, r.Body.String(), r.Code, err)
+		}
+	}
+	check("alice", 1)
+	published = true
+	check("alice", 2)
+	check("ben", 2)
+	if reads["tenant-a/1m/202612210558.json"] != 1 || reads["tenant-a/1m/202612210559.json"] != 2 ||
+		reads["tenant-b/1m/202612210558.json"] != 1 {
+		t.Fatalf("unexpected upstream reads: %v", reads)
+	}
+	now = now.Add(historyCacheTTL)
+	check("alice", 2)
+	if reads["tenant-a/1m/202612210559.json"] != 3 {
+		t.Fatalf("expired aggregate was reused: %v", reads)
 	}
 }
