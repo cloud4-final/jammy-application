@@ -244,6 +244,7 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | `PORTAL_LISTEN_ADDR` | `:8080` | No | HTTP listen address. |
 | `PORTAL_REPORTS_BUCKET` | — | With `PORTAL_REPORTS_PREFIX` | Bucket for confirmed reports. |
 | `PORTAL_REPORTS_PREFIX` | Empty | No | Empty disables confirmed reports. |
+| `PUBLIC_STATUS_URL` | Empty | No | Status receiver URL proxied at `GET /public/status` (http/https only). Empty disables the route (404) and hides the status card. |
 
 ## ssh-login
 
