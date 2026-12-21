@@ -239,7 +239,7 @@ table.dt th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-it
 table.dt th button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 table.dt tbody tr{cursor:pointer}
 table.dt tbody tr:hover{background:var(--bg)}
-table.dt td{font-size:14px;vertical-align:middle}
+table.dt td{font-size:14px;vertical-align:middle}.dt td:first-child,.dt td:nth-child(2),.dt .chip{white-space:nowrap}@media(max-width:1240px){body[data-app] .wide{grid-template-columns:1fr}}
 .empty{padding:36px 12px;text-align:center;color:var(--sub)}
 .empty svg{width:44px;height:44px;display:block;margin:0 auto 8px;opacity:.6}
 .spark{width:120px;height:30px;display:block}
@@ -422,7 +422,7 @@ svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-
 <section class="card status" id="status" data-s="ok" aria-labelledby="st-title">
 <span class="badge ok" id="st-badge" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="st-icon" d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
 <div><h2 id="st-title" role="status" aria-live="polite" style="margin:0;font-size:22px">정상 운영 중입니다</h2><p id="st-sub" class="src" style="margin:2px 0 0;font-size:15px">서비스를 이용할 수 있고 계량이 최신입니다.</p></div>
-<span class="tag-real">실데이터 연결 · /public/status</span>
+<span class="tag-real" title="미리보기 값은 모의입니다">실서비스 연결 대상 · /public/status</span>
 <dl class="cells" style="margin:0"><div><dt>서비스 이용</dt><dd id="st-svc">이용 가능</dd></div><div><dt>계량 기준 시각</dt><dd id="st-asof">-</dd></div><div><dt>마지막 확인 시각</dt><dd id="st-chk">-</dd></div></dl>
 <div class="row" style="grid-column:1/-1"><span class="src">시험용 상태</span><div class="seg" id="st-seg"></div></div>
 </section>
@@ -431,7 +431,7 @@ svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-
 
 <div class="grid wide" style="margin-top:16px">
 <section class="card">
-<div class="row between"><h2 style="margin:0">최근 60분 출력</h2><div class="row"><span class="live" id="pd-live">실시간</span><span class="tag-real">실데이터 연결 · 1분 집계</span></div></div>
+<div class="row between"><h2 style="margin:0">최근 60분 출력</h2><div class="row"><span class="live" id="pd-live">실시간</span><span class="tag-real" title="미리보기 값은 모의입니다">실서비스 연결 대상 · 1분 집계</span></div></div>
 <p class="src" id="chart-note" style="margin:4px 0 8px"></p>
 <svg class="chart" id="out-chart" height="240" role="img" aria-label="최근 60분 합계 출력 차트"></svg>
 </section>
@@ -1252,8 +1252,9 @@ function renderReports(){
  <div class="row"><button class="btn sm" type="button" id="rp-one">이 리포트 CSV</button><a class="btn sm" href="#portal/notices">관련 공지</a></div>`;
  $("rp-one").onclick = () => csv(`${r.id}.csv`, ["지시 시각","요청 kW","관측 감축 kW"], r.cmds);
 }
-$("rp-table").addEventListener("click", e => { const tr = e.target.closest("tr[data-rep]"); if (tr) { rep = tr.dataset.rep; renderReports(); } });
-$("rp-table").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-rep]"); if (tr && e.key === "Enter") { rep = tr.dataset.rep; renderReports(); } });
+function showRep(){ const v = $("rep-view"); if (v.getBoundingClientRect().top > innerHeight - 80) v.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start"}); }
+$("rp-table").addEventListener("click", e => { const tr = e.target.closest("tr[data-rep]"); if (tr) { rep = tr.dataset.rep; renderReports(); showRep(); } });
+$("rp-table").addEventListener("keydown", e => { const tr = e.target.closest("tr[data-rep]"); if (tr && e.key === "Enter") { rep = tr.dataset.rep; renderReports(); showRep(); } });
 $("rp-month").addEventListener("change", () => { rpM = $("rp-month").value; renderReports(); });
 $("rp-csv").addEventListener("click", () => csv(`settlement-${rpM}.csv`, ["정산일","리포트 ID","확정","이행률 %","설비 ACK","정산 kWh"], reportsAll.filter(r => r.month === rpM).map(r => [r.period, r.id, r.sealed, r.rate, r.acked, r.kwh])));
 function renderDashExtras(){
