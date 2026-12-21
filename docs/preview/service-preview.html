@@ -304,7 +304,7 @@ svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-
 <body data-app="public">
 <button class="skip" id="skip" type="button">본문으로 건너뛰기</button>
 <header class="top">
-<div class="trial">시험 미리보기 · 값은 모의 데이터이고 거점 전환·재주입·지시를 실제로 호출하지 않습니다</div>
+<div class="trial">시험 미리보기 · 기본 화면은 모의 데이터입니다. 실제 지시·거점 전환·재주입 호출 없음</div>
 <div class="bar">
 <a class="logo" href="#home"><svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>JAMMY VPP</a>
 <nav class="main" aria-label="주 메뉴"><a href="#home">서비스 소개</a><a href="#status">서비스 상태</a><a href="#portal">사업자 포털</a><a href="#console">운영자 콘솔</a></nav><button class="iconbtn theme-btn" type="button" aria-label="화면 테마 바꾸기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
@@ -360,7 +360,7 @@ svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-
 </div>
 
 <div class="card" style="margin-top:24px">
-<div class="row between"><h2 style="margin:0">데이터 구분</h2><span class="src">미리보기는 전부 모의 데이터입니다. 오른쪽 열은 저장소 구현 때 연결할 곳입니다.</span></div>
+<div class="row between"><h2 style="margin:0">데이터 구분</h2><span class="src">오른쪽 열에서 운영 데이터의 연결 경로와 공개 실측 재생 범위를 확인합니다.</span></div>
 <div class="scroll"><table class="stack" id="data-table"><thead><tr><th>화면 기능</th><th>미리보기</th><th>저장소 구현 시 연결</th></tr></thead><tbody></tbody></table></div>
 </div>
 </section>
@@ -406,7 +406,7 @@ svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-
 <aside class="side" id="side" aria-label="메뉴"></aside>
 <div class="scrim" id="scrim"></div>
 <div class="appmain">
-<div class="trial">시험 미리보기 · 모의 데이터 · 실제 지시·거점 전환·재주입 호출 없음</div>
+<div class="trial">시험 미리보기 · 기본 화면은 모의 데이터 · 실제 지시·거점 전환·재주입 호출 없음</div>
 <div class="topbar">
 <button class="iconbtn menu-btn" id="menu-btn" type="button" aria-label="메뉴 열기" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <nav class="crumb" id="crumb" aria-label="현재 위치"></nav>
@@ -449,6 +449,69 @@ svg.chart:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-
 
 <section data-view="p-plants" hidden>
 <div class="ph"><div><h1>발전소</h1><p>내 계정에 연결된 발전소와 ESS · 1분 집계 기준</p></div><button class="btn sm" type="button" id="pl-csv">CSV 내려받기</button></div>
+<details class="card" id="pv-replay" style="margin-bottom:16px">
+<summary>공개 실측 재생 · 한수원 발전기 51개</summary>
+<p>2025년 6월 13일 12:00~13:00 KST · 8개 지역 · 시간 평균 출력 합계 <strong>17,512.767 kW</strong></p>
+<p class="src">과거 시간별 계량을 보여 주는 시연입니다. 지도·현재 출력·정산은 아래 시험 사업자 시나리오를 따릅니다. 표의 지역은 원본 집계 구역입니다. <a href="https://www.data.go.kr/data/15165984/fileData.do">한수원 원본</a></p>
+<div class="scroll">
+<table class="dt stack" id="pv-replay-table">
+<thead><tr><th scope="col">발전기 코드</th><th scope="col">이름</th><th scope="col">지역</th><th scope="col" class="num">정격 kW</th><th scope="col" class="num">평균 출력 kW</th></tr></thead>
+<tbody>
+<tr><td data-l="발전기 코드">khnp-1425</td><td data-l="이름">예천태양광#1</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">1,386.000</td><td class="num" data-l="평균 출력 kW">344.400</td></tr>
+<tr><td data-l="발전기 코드">khnp-1738</td><td data-l="이름">한빛솔라파크#3</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">10,947.000</td><td class="num" data-l="평균 출력 kW">2,908.800</td></tr>
+<tr><td data-l="발전기 코드">khnp-1747</td><td data-l="이름">예천태양광#2</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">629.000</td><td class="num" data-l="평균 출력 kW">163.440</td></tr>
+<tr><td data-l="발전기 코드">khnp-5588</td><td data-l="이름">고리태양광#1</td><td data-l="지역">부산</td><td class="num" data-l="정격 kW">5,145.600</td><td class="num" data-l="평균 출력 kW">1,763.640</td></tr>
+<tr><td data-l="발전기 코드">khnp-6514</td><td data-l="이름">보성강(고흥솔라)태양광#1</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">992.340</td><td class="num" data-l="평균 출력 kW">90.000</td></tr>
+<tr><td data-l="발전기 코드">khnp-6515</td><td data-l="이름">보성강(다니엘)태양광#2</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">998.640</td><td class="num" data-l="평균 출력 kW">94.320</td></tr>
+<tr><td data-l="발전기 코드">khnp-7696</td><td data-l="이름">삼랑진양수태양광#1</td><td data-l="지역">경남</td><td class="num" data-l="정격 kW">2,233.800</td><td class="num" data-l="평균 출력 kW">730.980</td></tr>
+<tr><td data-l="발전기 코드">khnp-9811</td><td data-l="이름">한빛솔라파크#1</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">1,250.000</td><td class="num" data-l="평균 출력 kW">316.992</td></tr>
+<tr><td data-l="발전기 코드">khnp-9812</td><td data-l="이름">한빛솔라파크#2</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">1,750.000</td><td class="num" data-l="평균 출력 kW">432.360</td></tr>
+<tr><td data-l="발전기 코드">khnp-A149</td><td data-l="이름">삼랑진양수태양광#2</td><td data-l="지역">경남</td><td class="num" data-l="정격 kW">538.740</td><td class="num" data-l="평균 출력 kW">171.024</td></tr>
+<tr><td data-l="발전기 코드">khnp-A942</td><td data-l="이름">월평태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">553.500</td><td class="num" data-l="평균 출력 kW">148.006</td></tr>
+<tr><td data-l="발전기 코드">khnp-A943</td><td data-l="이름">제주탑태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">803.250</td><td class="num" data-l="평균 출력 kW">239.040</td></tr>
+<tr><td data-l="발전기 코드">khnp-AA38</td><td data-l="이름">수망태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">999.000</td><td class="num" data-l="평균 출력 kW">116.640</td></tr>
+<tr><td data-l="발전기 코드">khnp-AA39</td><td data-l="이름">평대태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">695.250</td><td class="num" data-l="평균 출력 kW">87.840</td></tr>
+<tr><td data-l="발전기 코드">khnp-AA40</td><td data-l="이름">미리내태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">938.250</td><td class="num" data-l="평균 출력 kW">97.920</td></tr>
+<tr><td data-l="발전기 코드">khnp-AA41</td><td data-l="이름">표선태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">918.000</td><td class="num" data-l="평균 출력 kW">47.520</td></tr>
+<tr><td data-l="발전기 코드">khnp-ABC5</td><td data-l="이름">광진상공태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">1,819.680</td><td class="num" data-l="평균 출력 kW">316.382</td></tr>
+<tr><td data-l="발전기 코드">khnp-ABFB</td><td data-l="이름">한솔태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">998.400</td><td class="num" data-l="평균 출력 kW">277.920</td></tr>
+<tr><td data-l="발전기 코드">khnp-ABFC</td><td data-l="이름">대성메탈태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">982.800</td><td class="num" data-l="평균 출력 kW">208.080</td></tr>
+<tr><td data-l="발전기 코드">khnp-ABHU</td><td data-l="이름">월성자재창고태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">1,391.040</td><td class="num" data-l="평균 출력 kW">249.152</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF14</td><td data-l="이름">봉성태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">659.100</td><td class="num" data-l="평균 출력 kW">179.040</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF15</td><td data-l="이름">남원태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">709.020</td><td class="num" data-l="평균 출력 kW">75.360</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF16</td><td data-l="이름">애월태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">649.740</td><td class="num" data-l="평균 출력 kW">176.160</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF17</td><td data-l="이름">우리태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">749.190</td><td class="num" data-l="평균 출력 kW">228.240</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF18</td><td data-l="이름">오름제주태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">538.980</td><td class="num" data-l="평균 출력 kW">57.120</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF19</td><td data-l="이름">탐라태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">723.060</td><td class="num" data-l="평균 출력 kW">0.000</td></tr>
+<tr><td data-l="발전기 코드">khnp-AF20</td><td data-l="이름">케이원태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">894.270</td><td class="num" data-l="평균 출력 kW">95.040</td></tr>
+<tr><td data-l="발전기 코드">khnp-AH00</td><td data-l="이름">한빛솔라파크#4</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">3,686.760</td><td class="num" data-l="평균 출력 kW">918.411</td></tr>
+<tr><td data-l="발전기 코드">khnp-AH01</td><td data-l="이름">월성본부태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">3,396.600</td><td class="num" data-l="평균 출력 kW">574.428</td></tr>
+<tr><td data-l="발전기 코드">khnp-AJ85</td><td data-l="이름">금악태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">986.310</td><td class="num" data-l="평균 출력 kW">302.400</td></tr>
+<tr><td data-l="발전기 코드">khnp-AK61</td><td data-l="이름">한빛솔라파크#5</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">2,243.520</td><td class="num" data-l="평균 출력 kW">578.526</td></tr>
+<tr><td data-l="발전기 코드">khnp-AK65</td><td data-l="이름">금오름태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">428.220</td><td class="num" data-l="평균 출력 kW">127.400</td></tr>
+<tr><td data-l="발전기 코드">khnp-AM05</td><td data-l="이름">우리별태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">877.500</td><td class="num" data-l="평균 출력 kW">103.680</td></tr>
+<tr><td data-l="발전기 코드">khnp-AM06</td><td data-l="이름">성읍태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">961.740</td><td class="num" data-l="평균 출력 kW">107.280</td></tr>
+<tr><td data-l="발전기 코드">khnp-AM07</td><td data-l="이름">한동태양광</td><td data-l="지역">제주</td><td class="num" data-l="정격 kW">996.840</td><td class="num" data-l="평균 출력 kW">125.280</td></tr>
+<tr><td data-l="발전기 코드">khnp-AN25</td><td data-l="이름">한빛솔라파크#6</td><td data-l="지역">전남</td><td class="num" data-l="정격 kW">1,485.990</td><td class="num" data-l="평균 출력 kW">389.300</td></tr>
+<tr><td data-l="발전기 코드">khnp-AN48</td><td data-l="이름">고리태양광#2</td><td data-l="지역">부산</td><td class="num" data-l="정격 kW">1,708.800</td><td class="num" data-l="평균 출력 kW">615.407</td></tr>
+<tr><td data-l="발전기 코드">khnp-AS22</td><td data-l="이름">본사사옥지붕태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">1,296.360</td><td class="num" data-l="평균 출력 kW">275.764</td></tr>
+<tr><td data-l="발전기 코드">khnp-BD44</td><td data-l="이름">산청양수수상태양광</td><td data-l="지역">경남</td><td class="num" data-l="정격 kW">3,024.000</td><td class="num" data-l="평균 출력 kW">611.792</td></tr>
+<tr><td data-l="발전기 코드">khnp-BF04</td><td data-l="이름">울산남부 태양광</td><td data-l="지역">울산</td><td class="num" data-l="정격 kW">999.600</td><td class="num" data-l="평균 출력 kW">221.040</td></tr>
+<tr><td data-l="발전기 코드">khnp-BF05</td><td data-l="이름">세진E&amp;T태양광</td><td data-l="지역">부산</td><td class="num" data-l="정격 kW">840.480</td><td class="num" data-l="평균 출력 kW">338.438</td></tr>
+<tr><td data-l="발전기 코드">khnp-BF30</td><td data-l="이름">청평양수유휴부지태양광#1</td><td data-l="지역">경기</td><td class="num" data-l="정격 kW">408.750</td><td class="num" data-l="평균 출력 kW">240.000</td></tr>
+<tr><td data-l="발전기 코드">khnp-BF31</td><td data-l="이름">청평양수유휴부지태양광#2</td><td data-l="지역">경기</td><td class="num" data-l="정격 kW">287.760</td><td class="num" data-l="평균 출력 kW">169.920</td></tr>
+<tr><td data-l="발전기 코드">khnp-BH95</td><td data-l="이름">원방테크태양광</td><td data-l="지역">충남</td><td class="num" data-l="정격 kW">999.000</td><td class="num" data-l="평균 출력 kW">414.720</td></tr>
+<tr><td data-l="발전기 코드">khnp-BQ15</td><td data-l="이름">삼홍기계3공장태양광</td><td data-l="지역">경남</td><td class="num" data-l="정격 kW">499.800</td><td class="num" data-l="평균 출력 kW">155.600</td></tr>
+<tr><td data-l="발전기 코드">khnp-BT70</td><td data-l="이름">하나3공장지붕태양광</td><td data-l="지역">경기</td><td class="num" data-l="정격 kW">1,628.000</td><td class="num" data-l="평균 출력 kW">705.079</td></tr>
+<tr><td data-l="발전기 코드">khnp-BU57</td><td data-l="이름">거평그린태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">708.400</td><td class="num" data-l="평균 출력 kW">200.160</td></tr>
+<tr><td data-l="발전기 코드">khnp-BU58</td><td data-l="이름">대명산업사태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">392.700</td><td class="num" data-l="평균 출력 kW">156.200</td></tr>
+<tr><td data-l="발전기 코드">khnp-BU59</td><td data-l="이름">팔팔온유어완트지붕태양광</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">250.250</td><td class="num" data-l="평균 출력 kW">69.700</td></tr>
+<tr><td data-l="발전기 코드">khnp-BW88</td><td data-l="이름">산호수출포장태양광</td><td data-l="지역">경남</td><td class="num" data-l="정격 kW">907.200</td><td class="num" data-l="평균 출력 kW">276.480</td></tr>
+<tr><td data-l="발전기 코드">khnp-BW96</td><td data-l="이름">청송양수수상태양광#2</td><td data-l="지역">경북</td><td class="num" data-l="정격 kW">787.320</td><td class="num" data-l="평균 출력 kW">220.346</td></tr>
+</tbody>
+</table>
+</div>
+</details>
 <section class="card" style="margin-bottom:16px"><div class="mapwrap"><svg class="kmap" viewBox="0 0 200 270" role="img" aria-label="발전소 위치 개략 지도" id="pl-map"></svg><div><h2>발전소 위치</h2><p class="src">개략 위치입니다. 원 크기는 현재 출력, 초록은 ESS 충전입니다. 원을 누르면 상세로 이동합니다.</p><div id="pl-legend"></div></div></div></section>
 <div class="toolbar"><input type="search" id="pl-q" placeholder="발전소 이름 검색" aria-label="발전소 이름 검색"><div class="pills" id="pl-type" role="group" aria-label="종류"></div></div>
 <section class="card" style="padding:6px 12px"><div class="scroll"><table class="dt stack" id="pl-table"><thead><tr></tr></thead><tbody></tbody></table></div><div class="empty" id="pl-empty" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>조건에 맞는 발전소가 없습니다.<br><button class="btn sm" type="button" id="pl-reset" style="margin-top:10px">필터 초기화</button></div></section>
@@ -589,6 +652,7 @@ const NS = "http://www.w3.org/2000/svg";
 const dataRows = [
  ["서비스 상태 카드", "모의 4상태", "실데이터 · portal-web이 /public/status를 허용 목록으로 중계"],
  ["발전소 출력·집계 시각", "모의", "실데이터 · Garage 1분 집계 (기존 portal-web)"],
+ ["태양광 51개 발전기 재생", "한수원 공개 실측", "과거 시간 평균 출력 · 발전소 목록에서 확인"],
  ["로그인", "미리보기 전용 계정", "실데이터 · 기존 Basic 인증과 SSH 로그인 프록시"],
  ["B1 리포트 목록·열람", "모의", "열람은 기존 /reports/latest, 목록은 새 기능. 게시 버킷이 비어 시험은 모의"],
  ["출력 관제·감축 지시·ACK·이행 판정", "모의", "실데이터 · 기존 operator-dashboard API"],
