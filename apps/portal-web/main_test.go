@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -62,8 +63,8 @@ func TestPortalRejectsMislabeledDataAndHandlesMissingReport(t *testing.T) {
 		name, statusTenant, reportPrefix, path string
 		code                                   int
 	}{
-		{"mislabeled status", "tenant-b", "", "/", http.StatusBadGateway},
-		{"unlabeled status", "", "", "/", http.StatusBadGateway},
+		{"mislabeled status", "tenant-b", "", "/status", http.StatusBadGateway},
+		{"unlabeled status", "", "", "/status", http.StatusBadGateway},
 		{"report awaiting publication", "tenant-a", "", "/reports/latest", http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,5 +162,173 @@ func TestPortalServerDrainsActiveRequest(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("server did not return")
+	}
+}
+
+func TestPublicStatusAllowListAndCard(t *testing.T) {
+	checked := time.Now().UTC().Truncate(time.Second)
+	asOf := checked.Add(-time.Minute)
+	upstream := fmt.Sprintf(`{"service":{"state":"available"},"data":{"state":"partial","as_of":%q,"affected_window":{"start":%q,"end":%q}},"last_checked_at":%q,"alertname":"B2Takeover","state":"investigating"}`,
+		asOf.Format(time.RFC3339), asOf.Add(-time.Minute).Format(time.RFC3339), asOf.Format(time.RFC3339), checked.Format(time.RFC3339))
+	var fail bool
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		read:         func(context.Context, string, string) ([]byte, error) { return nil, errMissing },
+		statusPrefix: "portal/",
+		publicStatus: func(context.Context) ([]byte, error) {
+			if fail {
+				return nil, fmt.Errorf("down")
+			}
+			return []byte(upstream), nil
+		},
+	}.handler()
+	rec := get(h, "/public/status", "", "")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
+	}
+	for _, leaked := range []string{"alertname", "investigating", "B2Takeover"} {
+		if strings.Contains(body, leaked) {
+			t.Fatalf("leaked %q: %s", leaked, body)
+		}
+	}
+	for _, want := range []string{`"state":"partial"`, `"affected_window"`, `"last_checked_at":"` + checked.Format(time.RFC3339) + `"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q: %s", want, body)
+		}
+	}
+	if page := get(h, "/", "alice", "pw").Body.String(); !strings.Contains(page, `id="service-status"`) {
+		t.Fatal("status card missing")
+	}
+	for _, bad := range []string{`{"service":{"state":"weird"},"data":{"state":"fresh"}}`, `{"service":{"state":"available"},"data":{"state":"fresh"}}`, `nope`} {
+		upstream = bad
+		if rec := get(h, "/public/status", "", ""); rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: status=%d", bad, rec.Code)
+		}
+	}
+	fail = true
+	if rec := get(h, "/public/status", "", ""); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("upstream failure: status=%d", rec.Code)
+	}
+}
+
+func TestPublicStatusOffWithoutUpstream(t *testing.T) {
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		read:         func(context.Context, string, string) ([]byte, error) { return nil, errMissing },
+		statusPrefix: "portal/",
+	}.handler()
+	if rec := get(h, "/public/status", "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("status=%d", rec.Code)
+	}
+	if strings.Contains(get(h, "/", "alice", "pw").Body.String(), "service-status") {
+		t.Fatal("card rendered without upstream")
+	}
+}
+
+func TestPercentScalesBars(t *testing.T) {
+	for _, tc := range []struct {
+		value, largest float64
+		want           string
+	}{{50, 100, "50"}, {-120, 120, "100"}, {5, 0, "0"}, {300, 100, "100"}} {
+		if got := percent(tc.value, tc.largest); got != tc.want {
+			t.Errorf("percent(%v, %v)=%s want %s", tc.value, tc.largest, got, tc.want)
+		}
+	}
+}
+
+func TestMeteringFailureKeepsPortalAndReportAvailable(t *testing.T) {
+	data := `{"tenant_id":"tenant-a","minute":"2026-12-20T23:00:00Z","assets":[{"asset_id":"plant-a","avg_kw":12}]}`
+	var meteringErr error
+	h := portal{
+		users:        map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		statusPrefix: "portal/", reportPrefix: "settlement/",
+		read: func(ctx context.Context, _, key string) ([]byte, error) {
+			if key == "settlement/tenant-a/latest.json" {
+				return []byte(`{"tenant_id":"tenant-a","report":{"period":"2026-12"}}`), nil
+			}
+			if _, ok := ctx.Deadline(); !ok {
+				t.Fatal("metering reads must have a deadline")
+			}
+			return []byte(data), meteringErr
+		},
+		publicStatus: func(context.Context) ([]byte, error) {
+			return []byte(`{"service":{"state":"checking"},"data":{"state":"checking"}}`), nil
+		},
+	}.handler()
+
+	if response := get(h, "/status", "", ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated meter refresh: status=%d", response.Code)
+	}
+	home := get(h, "/", "alice", "pw")
+	for _, want := range []string{"plant-a", "2026-12-21T08:00:00+09:00", `datetime="2026-12-20T23:00:00Z"`} {
+		if home.Code != http.StatusOK || !strings.Contains(html.UnescapeString(home.Body.String()), want) {
+			t.Fatalf("healthy portal status=%d missing %q", home.Code, want)
+		}
+	}
+
+	meteringErr = fmt.Errorf("storage temporarily offline")
+	home = get(h, "/", "alice", "pw")
+	for _, want := range []string{`href="/reports/latest"`, `id="service-status"`, "계량 정보를 조회할 수 없습니다"} {
+		if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), want) {
+			t.Fatalf("degraded portal status=%d missing %q", home.Code, want)
+		}
+	}
+	for path, want := range map[string]int{
+		"/status":               http.StatusBadGateway,
+		"/?minute=202612202300": http.StatusBadGateway,
+		"/reports/latest":       http.StatusOK,
+		"/public/status":        http.StatusOK,
+	} {
+		if response := get(h, path, "alice", "pw"); response.Code != want {
+			t.Errorf("%s: status=%d want %d", path, response.Code, want)
+		}
+	}
+
+	meteringErr = errMissing
+	if response := get(h, "/status", "alice", "pw"); response.Code != http.StatusNotFound {
+		t.Fatalf("missing metering refresh status=%d", response.Code)
+	}
+	if response := get(h, "/", "alice", "pw"); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "표시할 계량이 없습니다.") {
+		t.Fatal("missing initial metering must leave the home available")
+	}
+
+	meteringErr = nil
+	if recovered := get(h, "/status", "alice", "pw"); recovered.Code != http.StatusOK || !strings.Contains(recovered.Body.String(), "plant-a") {
+		t.Fatalf("recovered metering status=%d", recovered.Code)
+	}
+	data = `{"tenant_id":"tenant-b","assets":[{"asset_id":"other-tenant-secret-asset"}]}`
+	if response := get(h, "/", "alice", "pw"); response.Code != http.StatusOK || strings.Contains(response.Body.String(), "other-tenant-secret-asset") {
+		t.Fatal("home must retain access without returning another tenant's asset")
+	}
+}
+
+func TestPublicStatusFreshness(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name                    string
+		checkedAge, meteringAge time.Duration
+		wantService, wantData   string
+	}{
+		{"fresh", time.Minute, 2 * time.Minute, "available", "fresh"},
+		{"boundary", publicSnapshotMaxAge, publicSnapshotMaxAge, "available", "fresh"},
+		{"old snapshot", 10 * time.Minute, 11 * time.Minute, "checking", "checking"},
+		{"fresh check but old metering", time.Minute, 10 * time.Minute, "available", "stale"},
+		{"future snapshot", -time.Minute, time.Minute, "checking", "checking"},
+		{"future metering", time.Minute, -time.Minute, "available", "checking"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checked, meter := now.Add(-tc.checkedAge), now.Add(-tc.meteringAge)
+			var s publicStatus
+			s.Service.State, s.Data.State = "available", "fresh"
+			s.LastCheckedAt, s.Data.AsOf = &checked, &meter
+			s.applyFreshness(now)
+			if s.Service.State != tc.wantService || s.Data.State != tc.wantData {
+				t.Fatalf("status=%s/%s want=%s/%s", s.Service.State, s.Data.State, tc.wantService, tc.wantData)
+			}
+			if tc.wantData == "checking" && s.Data.AsOf != nil {
+				t.Fatal("unverified meter timestamp retained")
+			}
+		})
 	}
 }

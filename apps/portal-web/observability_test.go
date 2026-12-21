@@ -45,9 +45,9 @@ func TestPortalLogsBadGateway(t *testing.T) {
 		err        error
 		want       string
 	}{
-		{"status read error", "/", "", errors.New("s3 down"), `"error":"s3 down"`},
-		{"status bad json", "/", "garbage", nil, `"key":"portal/tenant-a/latest.json"`},
-		{"status tenant mismatch", "/", `{"tenant_id":"tenant-b"}`, nil, `"tenant":"tenant-a"`},
+		{"status read error", "/status", "", errors.New("s3 down"), `"error":"s3 down"`},
+		{"status bad json", "/status", "garbage", nil, `"key":"portal/tenant-a/latest.json"`},
+		{"status tenant mismatch", "/status", `{"tenant_id":"tenant-b"}`, nil, `"tenant":"tenant-a"`},
 		{"report read error", "/reports/latest", "", errors.New("s3 down"), `"key":"published/tenant-a/latest.json"`},
 		{"report tenant mismatch", "/reports/latest", `{"tenant_id":"tenant-b","report":{}}`, nil, `"tenant":"tenant-a"`},
 	} {

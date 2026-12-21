@@ -41,6 +41,42 @@ The Deployment uses Secret `jammy/jammy-platform-portal-web`.
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Garage key `task14-portal-reader` with read access to `jammy-meter` and `jammy-reports` |
 | `PORTAL_USERS` | JSON mapping a Basic auth username to `tenant_id` and `password`. The deployed `tenant-test` account maps to tenant `tenant-test`. |
 
+## Service status card
+
+Set `PUBLIC_STATUS_URL` to the HTTP(S) address of an allow-listed public
+status source, such as the incident receiver's `GET /public/status` in
+`tools/dr-incident-eval`. The portal then serves `GET /public/status` without
+authentication and shows a status card at the top of the signed-in page. The
+card refreshes every minute and has a "지금 확인" button.
+
+The portal re-applies the allow list and forwards only `service.state`,
+`data.state`, `data.as_of`, `data.affected_window` (only for `partial`) and
+`last_checked_at`. Any other field, such as an alert name or cause, is
+dropped. An unknown state, a missing timestamp, an upstream error, a 3 second
+timeout or a body over 8 KiB returns HTTP 503.
+
+| Upstream | Card |
+| --- | --- |
+| `available` and `fresh` | 정상 |
+| `degraded`, `stale` or `partial` | 계량 지연 |
+| `checking` | 확인 중 |
+| `unavailable`, HTTP 503 or no answer | 조회 불가 |
+
+A status snapshot older than three minutes is reported as checking. If the
+snapshot is current but the meter timestamp is more than three minutes old,
+the meter is reported as stale. These limits prevent an old snapshot from
+keeping the status card green.
+
+With `PUBLIC_STATUS_URL` unset, the route returns 404 and the card is hidden.
+
+The signed-in home page renders the meter once with a two-second read deadline
+and refreshes it separately through the tenant-authenticated `GET /status`.
+A metering failure leaves the home page and report link available. An open
+page keeps the last displayed readings and their timestamp while retrying.
+The screen shows the aggregation time in KST. The `time` element retains the
+original RFC 3339 timestamp, and the probe can still read the displayed offset.
+A historical `?minute=` view does not automatically switch to the latest meter.
+
 ## Tailnet access
 
 On a tailnet client with SSH access to `jammy-main`, open both forwards.
