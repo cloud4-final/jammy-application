@@ -260,3 +260,14 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | --- | --- | --- | --- |
 | `PLANTSIM_DELAY_MS` | `0` | No | Simulated command response delay. |
 | `PLANTSIM_FAIL_RATIO` | `0` | No | Simulated command failure ratio. |
+
+### AWS Portal
+
+| Variable | Service | Default / behavior |
+| --- | --- | --- |
+| `PORTAL_AWS_BUCKET` | portal-publisher | Unset disables AWS publication. When set, `S3_BUCKET` may be omitted for AWS-only mode. AWS keys use `PORTAL_PREFIX` and omit `S3_PREFIX`. |
+| `PORTAL_AWS_REGION` | portal-publisher | `ap-northeast-2` |
+| `PORTAL_AWS_PROFILE` | portal-publisher | Required with AWS publication. Configure `AWS_CONFIG_FILE` with a Roles Anywhere credential process and clear `AWS_CA_BUNDLE` in that process. |
+| `PORTAL_AWS_LEASE_TABLE` | portal-publisher | `jammy-lease`. The publisher consistently reads the `db-primary` lease. |
+| `PORTAL_AWS_LEASE_HOLDER` | portal-publisher | Required with AWS publication. `A` or `B`. |
+| `PORTAL_USERS_FILE`, `PORTAL_ASSET_SITES_FILE` | portal-web | Local file path or `secretsmanager://<secret-name>` SecretString with the same JSON format. |

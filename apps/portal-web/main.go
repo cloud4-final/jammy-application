@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/awsinput"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
@@ -801,7 +802,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup(service, cfg.common); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(os.Getenv("PORTAL_USERS_FILE"))
+	data, err := awsinput.ReadFile(ctx, os.Getenv("PORTAL_USERS_FILE"))
 	if err != nil {
 		return fmt.Errorf("read portal accounts: %w", err)
 	}
@@ -848,7 +849,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if reportPrefix != "" && reportBucket == "" {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
-	sites, err := loadAssetSites(os.Getenv("PORTAL_ASSET_SITES_FILE"))
+	sites, err := loadAssetSites(ctx, os.Getenv("PORTAL_ASSET_SITES_FILE"))
 	if err != nil {
 		slog.Warn("portal site map disabled", "error", err)
 	}
