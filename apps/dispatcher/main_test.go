@@ -429,12 +429,14 @@ func (l *fakeLeader) IsHeld(context.Context) bool { return l.Generation() != 0 }
 func (l *fakeLeader) Tx(_ context.Context, fn func(leader.DB) error) error { return fn(nil) }
 
 type fakeDispatcher struct {
-	active     func() bool
-	dispatch   func() (bool, error)
-	expired    int
-	refreshed  int
-	expireErr  error
-	refreshErr error
+	active       func() bool
+	dispatch     func() (bool, error)
+	expired      int
+	refreshed    int
+	expireErr    error
+	refreshErr   error
+	pendingCount int64
+	pendingAge   float64
 }
 
 func (d *fakeDispatcher) ActiveLease(context.Context) lease.State {
@@ -447,8 +449,10 @@ func (d *fakeDispatcher) DispatchNext(context.Context, context.Context, context.
 	}
 	return "instruction", err
 }
-func (d *fakeDispatcher) PendingStats(context.Context) (int64, float64, error) { return 0, 0, nil }
-func (d *fakeDispatcher) Expire(context.Context) error                         { d.expired++; return d.expireErr }
+func (d *fakeDispatcher) PendingStats(context.Context) (int64, float64, error) {
+	return d.pendingCount, d.pendingAge, nil
+}
+func (d *fakeDispatcher) Expire(context.Context) error { d.expired++; return d.expireErr }
 func (d *fakeDispatcher) RefreshRanking(context.Context) error {
 	d.refreshed++
 	return d.refreshErr
@@ -1138,5 +1142,40 @@ func TestSQSRequiresHMACKeys(t *testing.T) {
 	cfg, err := load()
 	if err != nil || cfg.sqsAuth == nil || cfg.sqsAuth.Headers().Signature != "X-Sig" {
 		t.Fatalf("%+v %v", cfg, err)
+	}
+}
+
+func TestPendingGaugesResetOnLeaseAndLeadershipLoss(t *testing.T) {
+	for _, loseLeader := range []bool{false, true} {
+		held, active := true, true
+		ld := &fakeLeader{acquire: func() (int64, bool, error) { return 1, held, nil }}
+		d := &fakeDispatcher{active: func() bool { return active }, dispatch: func() (bool, error) { return false, nil }, pendingCount: 7, pendingAge: 61}
+		l, reader := testLoop(t, ld, d)
+		for _, want := range []float64{7, 0} {
+			l.cycle(t.Context(), t.Context())
+			var rm metricdata.ResourceMetrics
+			if err := reader.Collect(t.Context(), &rm); err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]float64{}
+			for _, scope := range rm.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					switch m.Name {
+					case "jammy_dispatcher_pending_instructions":
+						got[m.Name] = float64(m.Data.(metricdata.Gauge[int64]).DataPoints[0].Value)
+					case "jammy_dispatcher_oldest_pending_seconds":
+						got[m.Name] = m.Data.(metricdata.Gauge[float64]).DataPoints[0].Value
+					}
+				}
+			}
+			wantAge := 0.0
+			if want != 0 {
+				wantAge = 61
+			}
+			if len(got) != 2 || got["jammy_dispatcher_pending_instructions"] != want || got["jammy_dispatcher_oldest_pending_seconds"] != wantAge {
+				t.Fatalf("pending gauges %v, want %v and %v", got, want, wantAge)
+			}
+			held, active = !loseLeader, false
+		}
 	}
 }

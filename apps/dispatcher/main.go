@@ -811,6 +811,10 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 	l.observe(work, l.leader.Generation())
 	l.isLeader.Record(work, boolGauge(isLeader))
 	l.leaseActive.Record(work, boolGauge(leaseActive))
+	if !isLeader || !leaseActive {
+		l.pending.Record(work, 0)
+		l.oldest.Record(work, 0)
+	}
 	return delay
 }
 
