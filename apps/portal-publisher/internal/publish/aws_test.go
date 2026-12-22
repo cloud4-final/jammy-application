@@ -3,9 +3,11 @@ package publish
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,6 +76,8 @@ type condStore struct {
 	objects   map[string]string
 	etags     map[string]int
 	beforePut func(*condStore, *s3.PutObjectInput) error
+	beforeGet func(context.Context, string) error
+	mu        sync.Mutex
 }
 
 func newCondStore() *condStore {
@@ -85,7 +89,14 @@ func (s *condStore) set(key, body string) {
 	s.etags[key]++
 }
 
-func (s *condStore) GetObject(_ context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+func (s *condStore) GetObject(ctx context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+	if s.beforeGet != nil {
+		if err := s.beforeGet(ctx, *in.Key); err != nil {
+			return nil, err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	body, ok := s.objects[*in.Key]
 	if !ok {
 		return nil, &smithy.GenericAPIError{Code: "NoSuchKey"}
@@ -99,6 +110,8 @@ func (s *condStore) PutObject(_ context.Context, in *s3.PutObjectInput, _ ...fun
 			return nil, err
 		}
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	_, exists := s.objects[*in.Key]
 	if (in.IfNoneMatch != nil && exists) || (in.IfMatch != nil && *in.IfMatch != strconv.Itoa(s.etags[*in.Key])) {
 		return nil, &smithy.GenericAPIError{Code: "PreconditionFailed"}
@@ -211,5 +224,45 @@ func TestGaragePublicationRetriesMissedAWSMinutes(t *testing.T) {
 	}
 	if history != 2 {
 		t.Fatalf("AWS history objects %d, want 2: %v", history, store.objects)
+	}
+}
+
+func TestAWSPublishesTenantsInParallelWithIndependentTimeouts(t *testing.T) {
+	store := newCondStore()
+	var mu sync.Mutex
+	var waiting int
+	release := make(chan struct{})
+	store.beforeGet = func(ctx context.Context, key string) error {
+		if strings.HasPrefix(key, "portal/stuck/") {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		mu.Lock()
+		waiting++
+		if waiting == uploadWorkers-1 {
+			close(release)
+		}
+		mu.Unlock()
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	tenants := []TenantView{{TenantID: "stuck", Minute: isoformat(fenceMinute)}}
+	for i := range uploadWorkers - 1 {
+		tenants = append(tenants, TenantView{TenantID: fmt.Sprintf("tenant-%d", i), Minute: isoformat(fenceMinute)})
+	}
+	target := NewAWS(store, "bucket", "portal", func(context.Context) (int64, error) { return 7, nil }, nil)
+	target.tenantTimeout = 200 * time.Millisecond
+	result, err := target.upload(t.Context(), tenants, fenceMinute)
+	if result != "error" || err == nil {
+		t.Fatalf("stuck tenant not reported: %s, %v", result, err)
+	}
+	for i := range uploadWorkers - 1 {
+		if _, ok := store.objects[fmt.Sprintf("portal/tenant-%d/latest.json", i)]; !ok {
+			t.Fatalf("tenant-%d not published: %v", i, store.objects)
+		}
 	}
 }
