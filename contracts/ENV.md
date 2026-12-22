@@ -101,6 +101,9 @@ AWS credentials use the SDK's standard provider chain. PostgreSQL is used by ins
 
 The default liveness limit allows for two DynamoDB calls per renewal, each with a 2-second connect timeout, a 3-second read timeout and no SDK retries. It also leaves room for a serialized readiness read and the default 2.5-second loop delay. Size the limit for the configured renewal cadence and expected dependency latency.
 
+`DISPATCH_BATCH_ENABLED` (dispatcher, default `false`) separates allocation
+from per-asset delivery within a bounded cycle.
+
 ## control events
 
 | Variable | Default | Required | Use |
@@ -260,6 +263,3 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | --- | --- | --- | --- |
 | `PLANTSIM_DELAY_MS` | `0` | No | Simulated command response delay. |
 | `PLANTSIM_FAIL_RATIO` | `0` | No | Simulated command failure ratio. |
-
-`DISPATCH_BATCH_ENABLED` (dispatcher, default `false`) separates allocation
-from per-asset delivery within a bounded cycle.
