@@ -54,6 +54,11 @@ type watermark struct {
 	AsOf  time.Time `json:"as_of"`
 }
 
+type tenantErrors struct {
+	error
+	failed map[string]bool
+}
+
 func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute time.Time) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, awsUploadTimeout)
 	defer cancel()
@@ -77,6 +82,7 @@ func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute tim
 		firstErr error
 	)
 	result := "skipped"
+	failed := map[string]bool{}
 	slots := make(chan struct{}, uploadWorkers)
 	for _, tenant := range tenants {
 		slots <- struct{}{}
@@ -85,8 +91,11 @@ func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute tim
 			written, err := a.uploadTenant(ctx, tenant, watermark{epoch, minute})
 			mu.Lock()
 			defer mu.Unlock()
-			if err != nil && firstErr == nil {
-				firstErr = err
+			if err != nil {
+				failed[tenant.TenantID] = true
+				if firstErr == nil {
+					firstErr = err
+				}
 			}
 			if written {
 				result = "ok"
@@ -95,7 +104,7 @@ func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute tim
 	}
 	wg.Wait()
 	if firstErr != nil {
-		return "error", firstErr
+		return "error", &tenantErrors{firstErr, failed}
 	}
 	return result, nil
 }
