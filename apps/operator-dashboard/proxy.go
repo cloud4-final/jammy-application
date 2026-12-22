@@ -19,6 +19,7 @@ import (
 
 const snapshotHeader = "X-Jammy-Snapshot-As-Of"
 const basisHeader = "X-Jammy-As-Of"
+const targetBasisHeader = "X-Jammy-Target-As-Of"
 const maxProxyResponse = 8 << 20
 
 type snapshot struct {
@@ -36,6 +37,7 @@ type readProxy struct {
 type proxyResponse struct {
 	status             int
 	contentType, basis string
+	targetBasis        string
 	body               []byte
 }
 
@@ -99,7 +101,8 @@ func (p *readProxy) fetchPeer(ctx context.Context, bound time.Duration, host, en
 		return proxyResponse{}, errors.New("unexpected dashboard edge status")
 	}
 	data, err := boundedBody(res.Body)
-	return proxyResponse{res.StatusCode, res.Header.Get("Content-Type"), res.Header.Get(basisHeader), data}, err
+	return proxyResponse{status: res.StatusCode, contentType: res.Header.Get("Content-Type"),
+		basis: res.Header.Get(basisHeader), targetBasis: res.Header.Get(targetBasisHeader), body: data}, err
 }
 
 func boundedBody(r io.Reader) ([]byte, error) {
@@ -130,6 +133,22 @@ func (p *readProxy) fallback(ctx context.Context) (snapshot, error) {
 	return data, nil
 }
 
+func (s snapshot) response(path string) ([]byte, bool) {
+	body := s.Responses[path]
+	if len(body) == 0 || string(body) == "null" {
+		return nil, false
+	}
+	if path == "/api/overview" {
+		var overview struct {
+			PlantCount *int64 `json:"plant_count"`
+		}
+		if json.Unmarshal(body, &overview) != nil || overview.PlantCount == nil {
+			return nil, false
+		}
+	}
+	return body, true
+}
+
 func (p *readProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	res, err := p.fetch(r, r.URL.RequestURI())
 	if err == nil {
@@ -145,8 +164,8 @@ func (p *readProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/overview", "/api/instructions", "/api/ranking", "/api/anomalies":
 		if r.URL.RawQuery == "" {
 			data, err := p.fallback(r.Context())
-			body := data.Responses[r.URL.Path]
-			if err == nil && len(body) != 0 && string(body) != "null" {
+			body, complete := data.response(r.URL.Path)
+			if err == nil && complete {
 				w.Header().Set(basisHeader, data.Basis.UTC().Format(time.RFC3339Nano))
 				w.Header().Set(snapshotHeader, data.Generated.UTC().Format(time.RFC3339Nano))
 				w.Header().Set("Content-Type", "application/json")
@@ -160,17 +179,28 @@ func (p *readProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	problem(w, 503, "read_unavailable", "Dashboard data unavailable", "")
 }
 
-func (p *readProxy) submitBasis(r *http.Request, _ []string) (time.Time, error) {
-	res, err := p.fetch(r, "/api/overview")
+func (p *readProxy) submitBasis(r *http.Request, keys []string) (time.Time, error) {
+	path := "/api/overview"
+	if len(keys) > 0 {
+		path += "?" + url.Values{"routing_key": keys}.Encode()
+	}
+	res, err := p.fetch(r, path)
 	if err == nil {
 		if res.status != http.StatusOK {
 			return time.Time{}, errors.New("overview rejected")
 		}
-		return time.Parse(time.RFC3339Nano, res.basis)
+		basis := res.basis
+		if len(keys) > 0 {
+			basis = res.targetBasis
+		}
+		return time.Parse(time.RFC3339Nano, basis)
+	}
+	if len(keys) > 0 {
+		return time.Time{}, errors.New("target measurements cannot be verified without the edge")
 	}
 	data, err := p.fallback(r.Context())
-	if len(data.Responses["/api/overview"]) == 0 {
-		return time.Time{}, errors.New("overview snapshot missing")
+	if _, complete := data.response("/api/overview"); !complete {
+		return time.Time{}, errors.New("overview snapshot incomplete")
 	}
 	return data.Basis, err
 }

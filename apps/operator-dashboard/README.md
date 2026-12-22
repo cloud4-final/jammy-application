@@ -93,3 +93,9 @@ viewer origin, `INSTRUCTION_API_URL` to the private router origin, and
 `DASHBOARD_HMAC_SECRET=secretsmanager://jammy/dashboard-hmac`.
 Use the same signing secret that the on-premises instruction API accepts.
 Disable the write flag to return the proxy to read-only mode.
+
+A submission with `routing_keys` needs `X-Jammy-Target-As-Of` from the upstream
+dashboard. The upstream sends it for `GET /api/overview?routing_key=...` only when
+every listed asset has a fresh measurement. Update the upstream dashboard before
+you enable writes. The snapshot holds no per-asset evidence, so the proxy rejects
+a routed submission with HTTP 422 while it serves the fallback.

@@ -163,3 +163,27 @@ func TestSubmissionTargetBasisIsCappedAt900Seconds(t *testing.T) {
 		t.Fatalf("fresh target rejected: %v, %v", at, err)
 	}
 }
+
+func TestOverviewReportsTargetBasisOnlyWhenEveryTargetIsFresh(t *testing.T) {
+	id := startPostgres(t, postgresImage)
+	pool := testDatabase(t, "postgres://postgres:test@"+published(t, id)+"/postgres?sslmode=disable")
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100), ('solar-b','tenant-a','solar',100);
+		INSERT INTO jammy.latest_state VALUES ('solar-a','solar',40,now() - interval '1000 seconds',now()),
+			('solar-b','solar',40,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testSettings()
+	cfg.stateMaxAge = 1800
+	h := newApp(pool, cfg, nil)
+	for query, verified := range map[string]bool{"routing_key=solar-b": true, "routing_key=solar-a&routing_key=solar-b": false, "": false} {
+		r := httptest.NewRequest(http.MethodGet, "/api/overview?"+query, nil)
+		r.SetBasicAuth("operator", "password")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assertStatus(t, w, 200)
+		if (w.Header().Get("X-Jammy-Target-As-Of") != "") != verified || w.Header().Get("X-Jammy-As-Of") == "" {
+			t.Fatalf("query %q headers %v", query, w.Header())
+		}
+	}
+}

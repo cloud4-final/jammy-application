@@ -49,14 +49,18 @@ func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handle
 		basis: func(r *http.Request, keys []string) (time.Time, error) {
 			ctx, cancel := requestContext(r)
 			defer cancel()
-			var basis *time.Time
-			err := pool.QueryRow(ctx, submitBasisSQL, float64(min(cfg.stateMaxAge, 900)), keys).Scan(&basis)
-			if basis == nil {
-				return time.Time{}, err
-			}
-			return *basis, err
+			return submitBasis(ctx, pool, cfg.stateMaxAge, keys)
 		},
 	}}
+}
+
+func submitBasis(ctx context.Context, pool *pgxpool.Pool, maxAge int64, keys []string) (time.Time, error) {
+	var basis *time.Time
+	err := pool.QueryRow(ctx, submitBasisSQL, float64(min(maxAge, 900)), keys).Scan(&basis)
+	if basis == nil {
+		return time.Time{}, err
+	}
+	return *basis, err
 }
 
 // requestTimeout bounds the queries of one request.
@@ -193,6 +197,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data, err := overview(ctx, a.pool, a.cfg.stateMaxAge)
 		if result, ok := data.(Overview); err == nil && ok && result.BasisAsOf != nil {
 			w.Header().Set(basisHeader, result.BasisAsOf.UTC().Format(time.RFC3339Nano))
+		}
+		if keys := r.URL.Query()["routing_key"]; err == nil && len(keys) > 0 {
+			var basis time.Time
+			if basis, err = submitBasis(ctx, a.pool, a.cfg.stateMaxAge, keys); !basis.IsZero() {
+				w.Header().Set(targetBasisHeader, basis.UTC().Format(time.RFC3339Nano))
+			}
 		}
 		queryResponse(w, matched, data, err)
 	case "/api/instructions":

@@ -57,7 +57,7 @@ func TestProxyUsesSnapshotBasisForRouterSubmission(t *testing.T) {
 	cfg.publicOrigin = "https://ops.example.test"
 	cfg.proxyWrite = true
 	h := newProxyApp(cfg, newUpstreamClient(), func(context.Context) ([]byte, error) {
-		return []byte(`{"generated_at":"2026-11-30T04:00:00Z","basis_as_of":"2026-11-30T04:00:00Z","responses":{"/api/overview":{}}}`), nil
+		return []byte(`{"generated_at":"2026-11-30T04:00:00Z","basis_as_of":"2026-11-30T04:00:00Z","responses":{"/api/overview":{"plant_count":0}}}`), nil
 	}).(*app)
 	h.post.now = func() time.Time { return submitNow }
 	for _, tc := range []struct {
@@ -80,5 +80,74 @@ func TestProxyUsesSnapshotBasisForRouterSubmission(t *testing.T) {
 	}
 	if calls := routerCalls.Load(); calls != 1 {
 		t.Fatalf("router calls = %d, want 1", calls)
+	}
+}
+
+func proxySubmit(t *testing.T, edge http.HandlerFunc, snapshotBody, body string) (int, int64) {
+	t.Helper()
+	read := httptest.NewServer(edge)
+	t.Cleanup(read.Close)
+	var routerCalls atomic.Int64
+	router := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		routerCalls.Add(1)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"result":"queued"}`))
+	}))
+	t.Cleanup(router.Close)
+	cfg := testSettings()
+	cfg.readURL, cfg.upstream = read.URL, router.URL
+	cfg.publicOrigin = "https://ops.example.test"
+	cfg.proxyWrite = true
+	h := newProxyApp(cfg, newUpstreamClient(), func(context.Context) ([]byte, error) {
+		return []byte(`{"generated_at":"2026-11-30T04:00:00Z","basis_as_of":"2026-11-30T04:00:00Z","responses":{"/api/overview":` + snapshotBody + `}}`), nil
+	}).(*app)
+	h.post.now = func() time.Time { return submitNow }
+	r := httptest.NewRequest(http.MethodPost, "https://function.example.test/api/instructions", strings.NewReader(body))
+	r.Header.Set("Origin", cfg.publicOrigin)
+	r.Header.Set("Content-Type", "application/json")
+	r.SetBasicAuth("operator", "password")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w.Code, routerCalls.Load()
+}
+
+func TestProxyRequiresTargetBasisForRoutedSubmission(t *testing.T) {
+	routed := strings.Replace(freshDraft, `"valid_until"`, `"routing_keys":["solar-a","solar b&c"],"valid_until"`, 1)
+	global := `2026-11-30T04:00:00Z`
+	for _, tc := range []struct {
+		name, targetBasis string
+		edgeStatus, want  int
+	}{
+		{"targets verified", global, 200, 202},
+		{"another asset is newest", "", 200, 422},
+		{"targets stale", "2026-11-30T03:44:59Z", 200, 422},
+		{"snapshot fallback", "", 503, 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, calls := proxySubmit(t, func(w http.ResponseWriter, r *http.Request) {
+				if got := r.URL.Query()["routing_key"]; len(got) != 2 || got[0] != "solar-a" || got[1] != "solar b&c" {
+					t.Errorf("targets not sent to the edge: %q", r.URL.RawQuery)
+				}
+				w.Header().Set("X-Jammy-As-Of", global)
+				if tc.targetBasis != "" {
+					w.Header().Set("X-Jammy-Target-As-Of", tc.targetBasis)
+				}
+				w.WriteHeader(tc.edgeStatus)
+			}, `{"plant_count":3}`, routed)
+			if status != tc.want || (calls == 1) != (tc.want == 202) {
+				t.Fatalf("status %d, router calls %d", status, calls)
+			}
+		})
+	}
+}
+
+func TestProxyIncompleteSnapshotOverviewNeverReachesRouter(t *testing.T) {
+	for _, overview := range []string{"null", "{}", "[]"} {
+		status, calls := proxySubmit(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}, overview, freshDraft)
+		if status != 422 || calls != 0 {
+			t.Fatalf("overview %s: status %d, router calls %d", overview, status, calls)
+		}
 	}
 }
