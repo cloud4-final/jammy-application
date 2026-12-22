@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -232,3 +233,48 @@ func TestOnlyLeaderPublishes(t *testing.T) {
 		t.Fatal("stopped replica still leads")
 	}
 }
+
+func TestAWSOnlyConfigBuildsAWSReadinessClient(t *testing.T) {
+	isolate(t)
+	t.Setenv("SITE_ID", "site-b")
+	t.Setenv("S3_BUCKET", "")
+	t.Setenv("S3_ENDPOINT", "not-an-endpoint")
+	t.Setenv("AWS_ACCESS_KEY_ID", "garage-key")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "garage-secret")
+	t.Setenv("AWS_CA_BUNDLE", "")
+	t.Setenv("PORTAL_AWS_BUCKET", "portal-bucket")
+	t.Setenv("PORTAL_AWS_REGION", "ap-northeast-2")
+	t.Setenv("PORTAL_AWS_PROFILE", "portal-test")
+	t.Setenv("PORTAL_AWS_LEASE_HOLDER", "B")
+	profile := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(profile, []byte("[profile portal-test]\naws_access_key_id = portal-key\naws_secret_access_key = portal-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", profile)
+	cfg, err := load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.bucket != "" || cfg.aws.bucket != "portal-bucket" {
+		t.Fatalf("unexpected bucket selection %q / %q", cfg.bucket, cfg.aws.bucket)
+	}
+	client, _, err := cfg.aws.clients(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := client.Options()
+	opts.HTTPClient = readinessHTTPFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodHead || r.URL.Host != "portal-bucket.s3.ap-northeast-2.amazonaws.com" ||
+			!strings.Contains(r.Header.Get("Authorization"), "Credential=portal-key/") {
+			t.Errorf("unexpected AWS readiness request %s %s", r.Method, r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: http.NoBody, Header: make(http.Header)}, nil
+	})
+	if !publish.S3Ready(s3.New(opts), cfg.aws.bucket)(t.Context()) {
+		t.Fatal("AWS bucket readiness failed")
+	}
+}
+
+type readinessHTTPFunc func(*http.Request) (*http.Response, error)
+
+func (f readinessHTTPFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
