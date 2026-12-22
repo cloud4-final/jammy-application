@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -33,6 +34,7 @@ func (v decimal) MarshalJSON() ([]byte, error) {
 }
 
 type Overview struct {
+	BasisAsOf         *time.Time       `json:"-"`
 	AbnormalCount     int64            `json:"abnormal_count"`
 	AbnormalCounts    map[string]int64 `json:"abnormal_counts"`
 	InstructionCounts map[string]int64 `json:"instruction_counts"`

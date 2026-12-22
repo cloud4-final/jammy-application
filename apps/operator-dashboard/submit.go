@@ -28,6 +28,8 @@ type submitProxy struct {
 	secret   []byte
 	client   *http.Client
 	now      func() time.Time
+	maxAge   time.Duration
+	basis    func(*http.Request, []string) (time.Time, error)
 }
 
 func newUpstreamClient() *http.Client {
@@ -86,9 +88,22 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	user, _, _ := r.BasicAuth()
 	var draft struct {
-		InstructionID string `json:"instruction_id"`
+		InstructionID string    `json:"instruction_id"`
+		ValidUntil    time.Time `json:"valid_until"`
+		BasisAsOf     time.Time `json:"basis_as_of"`
+		RoutingKeys   []string  `json:"routing_keys"`
 	}
-	_ = json.Unmarshal(body, &draft)
+	now := p.now()
+	if err := json.Unmarshal(body, &draft); err != nil || !draft.ValidUntil.After(now) ||
+		draft.ValidUntil.After(now.Add(900*time.Second)) || !p.freshBasis(draft.BasisAsOf, now) {
+		problem(w, 422, "invalid_submission_time", "The validity or measurement time is outside the allowed window", "")
+		return
+	}
+	basis, err := p.basis(r, draft.RoutingKeys)
+	if err != nil || !p.freshBasis(basis, now) || draft.BasisAsOf.After(basis) {
+		problem(w, 422, "invalid_basis", "The measurement basis could not be verified", "")
+		return
+	}
 	status, data, err := p.forward(r.Context(), body)
 	if data == nil {
 		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.InstructionID,
@@ -109,6 +124,10 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
+}
+
+func (p submitProxy) freshBasis(basis, now time.Time) bool {
+	return !basis.IsZero() && !basis.Before(now.Add(-p.maxAge)) && !basis.After(now.Add(300*time.Second))
 }
 
 func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte, error) {

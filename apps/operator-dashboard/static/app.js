@@ -257,9 +257,12 @@ function plantPage(row) {
   return page;
 }
 
-async function read(path, signal) {
+let basisAsOf;
+
+async function read(path, signal, readBasis) {
   const response = await fetch(path, {signal});
   if (!response.ok) throw new Error(`조회에 실패했습니다 (${response.status}).`);
+  if (readBasis) readBasis(response.headers.get("X-Jammy-As-Of"));
   return response.json();
 }
 
@@ -273,9 +276,13 @@ async function refresh() {
   try {
     let content;
     if (path === "/") {
+      let overviewBasis;
       const data = await Promise.all(
-        ["overview", "instructions", "ranking", "anomalies"].map(name => request(`/api/${name}`)),
+        ["overview", "instructions", "ranking", "anomalies"].map(name => name === "overview"
+          ? read("/api/overview", controller.signal, value => { overviewBasis = value; })
+          : request(`/api/${name}`)),
       );
+      if (!controller.signal.aborted) basisAsOf = overviewBasis;
       content = overviewPage(data);
     } else if (path.startsWith("/instructions/")) {
       content = instructionPage(await request(`/api${path}`));
@@ -289,13 +296,17 @@ async function refresh() {
       loadStatus.textContent = "";
     }
   } catch (error) {
-    if (!controller.signal.aborted) loadStatus.textContent = error.message;
+    if (!controller.signal.aborted) {
+      basisAsOf = undefined;
+      loadStatus.textContent = error.message;
+    }
   } finally {
     if (activeRequest === controller) activeRequest = null;
   }
 }
 
 function changePage() {
+  basisAsOf = undefined;
   activeRequest?.abort();
   activeRequest = null;
   view.replaceChildren();
@@ -321,6 +332,10 @@ closeDraft.addEventListener("click", () => {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
+  if (!basisAsOf) {
+    submitResult.textContent = "계량 근거를 조회한 뒤 제출할 수 있습니다.";
+    return;
+  }
   const [whole, fraction = ""] = form.elements.target.value.split(".");
   const target = `${whole}.${fraction.padEnd(3, "0")}`;
   const start = new Date(form.elements.start.value);
@@ -332,7 +347,7 @@ form.addEventListener("submit", async event => {
   const routing = form.elements.routing.value.split(",").map(value => value.trim()).filter(Boolean);
   const body = JSON.stringify({
     instruction_id: draftId, target_reduction_kw: target,
-    valid_from: start.toISOString(), valid_until: end.toISOString(),
+    basis_as_of: basisAsOf, valid_from: start.toISOString(), valid_until: end.toISOString(),
     ...(routing.length ? {routing_keys: routing} : {}),
   });
   if (!window.confirm(`${target} kW 감축 지시를 전송하시겠습니까?`)) return;

@@ -72,3 +72,8 @@ kubectl -n jammy port-forward svc/jammy-platform-operator-dashboard 8080:8080
 ```
 
 Open `http://127.0.0.1:8080` and sign in with the dashboard credentials.
+
+지시 제출에는 overview 응답의 `X-Jammy-As-Of`를 `basis_as_of`로 전달한다.
+서버는 현재 계량을 다시 확인하고 근거 시각의 허용 범위와
+`now < valid_until <= now + 900s`를 서명 전에 검사한다.
+조회가 실패하거나 필요한 계량이 오래됐으면 제출은 HTTP 422를 반환한다.

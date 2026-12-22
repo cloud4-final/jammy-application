@@ -16,6 +16,10 @@ import (
 )
 
 const draft = `{ "instruction_id": "draft/one", "target_reduction_kw": "12.500", "valid_from": "2026-11-30T04:00:00Z", "valid_until": "2026-11-30T04:10:00Z" }` + "\n"
+
+var submitNow = time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)
+var freshDraft = strings.Replace(draft, `"valid_until"`, `"basis_as_of": "2026-11-30T04:00:00Z", "valid_until"`, 1)
+
 const receipt = `{ "status": "fixture", "instruction_id": "draft/one" }` + "\n"
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -23,7 +27,9 @@ type transportFunc func(*http.Request) (*http.Response, error)
 func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func post(transport transportFunc, body, contentType, origin string, auth bool) *httptest.ResponseRecorder {
-	h := newApp(nil, testSettings(), &http.Client{Transport: transport})
+	h := newApp(nil, testSettings(), &http.Client{Transport: transport}).(*app)
+	h.post.now = func() time.Time { return submitNow }
+	h.post.basis = func(*http.Request, []string) (time.Time, error) { return submitNow, nil }
 	r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(body))
 	r.Header.Set("Content-Type", contentType)
 	if origin != "" {
@@ -74,15 +80,16 @@ func TestSignedProxyMatchesPythonGolden(t *testing.T) {
 		}
 		return upstreamReply(202, receipt), nil
 	})
-	p := submitProxy{cfg.upstream, cfg.secret, &http.Client{Transport: transport}, func() time.Time {
+	p := submitProxy{upstream: cfg.upstream, secret: cfg.secret, client: &http.Client{Transport: transport}, now: func() time.Time {
 		return time.Unix(timestamp, 0)
 	}}
-	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(draft))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", "http://dashboard")
-	p.serveHTTP(w, r)
-	assertStatus(t, w, 202)
+	status, _, err := p.forward(r.Context(), []byte(draft))
+	if err != nil || status != 202 {
+		t.Fatalf("forward returned %d, %v", status, err)
+	}
 }
 
 func TestSignedProxyForwardsUntouchedBodyAndStatus(t *testing.T) {
@@ -91,15 +98,15 @@ func TestSignedProxyForwardsUntouchedBodyAndStatus(t *testing.T) {
 			w := post(func(r *http.Request) (*http.Response, error) {
 				data, err := io.ReadAll(r.Body)
 				ts, tsErr := strconv.ParseInt(r.Header.Get("X-Jammy-Timestamp"), 10, 64)
-				if err != nil || tsErr != nil || string(data) != draft || r.Method != "POST" ||
+				if err != nil || tsErr != nil || string(data) != freshDraft || r.Method != "POST" ||
 					r.URL.RequestURI() != "/v1/instructions" || r.Header.Get("X-Jammy-Key-Id") != "dashboard" ||
-					time.Since(time.Unix(ts, 0)).Abs() >= 5*time.Second ||
+					ts != submitNow.Unix() ||
 					r.Header.Get("X-Jammy-Signature") != hmacauth.Sign(testSettings().secret, ts, "POST", "/v1/instructions", data) ||
 					r.Header.Get("Authorization") != "" || r.Header.Get("Content-Type") != "application/json" {
 					t.Fatalf("unexpected upstream request: %s %s %v %q", r.Method, r.URL, r.Header, data)
 				}
 				return upstreamReply(status, receipt), nil
-			}, draft, "application/json; charset=utf-8", "http://dashboard", true)
+			}, freshDraft, "application/json; charset=utf-8", "http://dashboard", true)
 			assertStatus(t, w, status)
 			wantType := "application/json"
 			if status >= 400 {
@@ -142,7 +149,7 @@ func TestInvalidRequestsDoNotCallUpstream(t *testing.T) {
 }
 
 func TestMaximumSizeBodyIsAccepted(t *testing.T) {
-	body := draft + strings.Repeat(" ", 65536-len(draft))
+	body := freshDraft + strings.Repeat(" ", 65536-len(freshDraft))
 	w := post(func(r *http.Request) (*http.Response, error) {
 		data, err := io.ReadAll(r.Body)
 		if err != nil || string(data) != body {
@@ -161,7 +168,7 @@ func TestUpstreamFailuresAreGenericProblems(t *testing.T) {
 		"non-JSON":      func(*http.Request) (*http.Response, error) { return upstreamReply(200, "<html>unexpected</html>"), nil },
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := post(transport, draft, "application/json", "http://dashboard", true)
+			w := post(transport, freshDraft, "application/json", "http://dashboard", true)
 			body := decodeResponse[map[string]any](t, w, 502)
 			if w.Header().Get("Content-Type") != "application/problem+json" || strings.Contains(w.Body.String(), secret) ||
 				body["status"] != float64(502) || body["type"] != "https://jammy.dev/problems/upstream_unavailable" {
@@ -175,3 +182,32 @@ type timeoutError struct{ message string }
 
 func (e timeoutError) Error() string { return e.message }
 func (e timeoutError) Timeout() bool { return true }
+
+func TestSubmissionRejectsMissingBasisAndOutOfWindowValidity(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+	}{
+		{"missing basis", time.Date(2026, 11, 30, 4, 0, 0, 0, time.UTC)},
+		{"expired", time.Date(2026, 11, 30, 4, 10, 0, 0, time.UTC)},
+		{"too far", time.Date(2026, 11, 30, 3, 54, 59, 0, time.UTC)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			body := freshDraft
+			if tc.name == "missing basis" {
+				body = draft
+			}
+			r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(body))
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", "http://dashboard")
+			p := newApp(nil, testSettings(), &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+				t.Error("invalid submission reached instruction API")
+				return upstreamReply(202, receipt), nil
+			})}).(*app).post
+			p.now = func() time.Time { return tc.now }
+			p.serveHTTP(w, r)
+			assertStatus(t, w, 422)
+		})
+	}
+}
