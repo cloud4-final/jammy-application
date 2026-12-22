@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -139,4 +141,25 @@ func TestDashboardReconnectsAfterStandbyPromotion(t *testing.T) {
 		t.Fatalf("unexpected database failure response: %v", data)
 	}
 	assertReadiness(t, probe, 503, "fail")
+}
+
+func TestSubmissionTargetBasisIsCappedAt900Seconds(t *testing.T) {
+	id := startPostgres(t, postgresImage)
+	pool := testDatabase(t, "postgres://postgres:test@"+published(t, id)+"/postgres?sslmode=disable")
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100), ('solar-b','tenant-a','solar',100);
+		INSERT INTO jammy.latest_state VALUES ('solar-a','solar',40,now() - interval '1000 seconds',now()),
+			('solar-b','solar',40,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testSettings()
+	cfg.stateMaxAge = 1800
+	basis := newApp(pool, cfg, nil).(*app).post.basis
+	request := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", nil)
+	if at, err := basis(request, []string{"solar-a", "solar-b"}); err != nil || !at.IsZero() {
+		t.Fatalf("stale target accepted: %v, %v", at, err)
+	}
+	if at, err := basis(request, []string{"solar-b"}); err != nil || at.IsZero() {
+		t.Fatalf("fresh target rejected: %v, %v", at, err)
+	}
 }
