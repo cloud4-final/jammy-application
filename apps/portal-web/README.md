@@ -95,6 +95,10 @@ conditional GET once a second and serves each signed-in tenant its own part.
 - `GET /now` returns the same data as one JSON document with an `ETag`. The page
   uses it while the stream is unavailable.
 
+The first `metering` event of a page carries the complete HTML. Later events
+carry only the minute's numbers in asset order, and the page updates the table,
+totals and map from them. A changed asset list sends the complete HTML again.
+
 The page stops polling `/status`, reads `/history` only when it opens or finds a
 gap, and closes its stream in a hidden tab.
 

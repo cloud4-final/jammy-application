@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,12 +61,28 @@ func newLiveFetcher(client *s3.Client, bucket, key string) liveFetch {
 	}
 }
 
+type liveMetering struct {
+	layout, version, full, delta string
+}
+
+func (m liveMetering) since(layout, version string) string {
+	switch {
+	case m.version == version:
+		return ""
+	case m.layout == layout:
+		return m.delta
+	}
+	return m.full
+}
+
 type liveTenant struct {
-	live, metering, source string
+	live, source string
+	metering     liveMetering
 }
 
 type liveSnapshot struct {
-	live, metering, status string
+	live, status string
+	liveMetering
 }
 
 type liveHub struct {
@@ -156,7 +174,7 @@ func (h *liveHub) refresh(ctx context.Context) error {
 	for tenant, assets := range object.Summaries {
 		entry := tenants[tenant]
 		if source := object.Minute + string(assets); source != entry.source {
-			metering, err := h.meteringData(tenant, object.Minute, assets)
+			metering, err := h.meteringData(tenant, object.Minute, source, assets)
 			if err != nil {
 				return err
 			}
@@ -179,21 +197,44 @@ func liveData(asOf time.Time, assets json.RawMessage) string {
 	return string(data)
 }
 
-func (h *liveHub) meteringData(tenant, minute string, assets json.RawMessage) (string, error) {
+func (h *liveHub) meteringData(tenant, minute, source string, assets json.RawMessage) (liveMetering, error) {
 	view := statusView{Tenant: tenant, Minute: minute, Sites: h.sites}
 	if err := json.Unmarshal(assets, &view.Assets); err != nil {
-		return "", err
+		return liveMetering{}, err
 	}
 	var html bytes.Buffer
 	if err := page.ExecuteTemplate(&html, "metering", view); err != nil {
-		return "", err
+		return liveMetering{}, err
 	}
-	data, err := json.Marshal(struct {
-		Minute  string  `json:"minute"`
-		TotalKW float64 `json:"total_kw"`
-		HTML    string  `json:"html"`
-	}{minute, view.TotalKW(), html.String()})
-	return string(data), err
+	ids := make([]string, 0, len(view.Assets))
+	values := make([]float64, 0, 4*len(view.Assets))
+	round := func(v float64) float64 { return math.Round(v*100) / 100 }
+	for _, a := range view.Assets {
+		ids = append(ids, a.ID)
+		values = append(values, round(a.Avg), round(a.Min), round(a.Max), float64(a.Count))
+	}
+	out := liveMetering{layout: shortHash(strings.Join(ids, "\n")), version: shortHash(source)}
+	event := struct {
+		Minute  string    `json:"minute"`
+		TotalKW float64   `json:"total_kw"`
+		Layout  string    `json:"layout"`
+		Version string    `json:"version"`
+		HTML    string    `json:"html,omitempty"`
+		Values  []float64 `json:"v,omitempty"`
+	}{Minute: minute, TotalKW: round(view.TotalKW()), Layout: out.layout, Version: out.version, HTML: html.String()}
+	full, err := json.Marshal(event)
+	if err != nil {
+		return liveMetering{}, err
+	}
+	event.HTML, event.Values = "", values
+	delta, err := json.Marshal(event)
+	out.full, out.delta = string(full), string(delta)
+	return out, err
+}
+
+func shortHash(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return fmt.Sprintf("%x", sum[:6])
 }
 
 func (h *liveHub) refreshStatus(ctx context.Context) {
@@ -227,7 +268,7 @@ func (h *liveHub) snapshot(tenant string) (liveSnapshot, <-chan struct{}) {
 	if entry.live == "" && !h.asOf.IsZero() {
 		entry.live = liveData(h.asOf, json.RawMessage("[]"))
 	}
-	return liveSnapshot{entry.live, entry.metering, h.statusJSON}, h.changed
+	return liveSnapshot{entry.live, h.statusJSON, entry.metering}, h.changed
 }
 
 func (h *liveHub) join(delta int) bool {
@@ -267,6 +308,10 @@ func (p portal) events(w http.ResponseWriter, r *http.Request, tenant string) {
 	defer resend.Stop()
 	var sent liveSnapshot
 	due := false
+	layout := r.Header.Get("Last-Event-ID")
+	if layout == "" {
+		layout = r.URL.Query().Get("layout")
+	}
 	for {
 		current, changed := hub.snapshot(tenant)
 		out := ""
@@ -276,8 +321,9 @@ func (p portal) events(w http.ResponseWriter, r *http.Request, tenant string) {
 		} else if due {
 			out += "event: ping\ndata: null\n\n"
 		}
-		if current.metering != sent.metering {
-			out += "event: metering\ndata: " + current.metering + "\n\n"
+		if data := current.since(layout, sent.version); data != "" {
+			out += "id: " + current.layout + "\nevent: metering\ndata: " + data + "\n\n"
+			layout = current.layout
 		}
 		if current.status != sent.status {
 			out += "event: status\ndata: " + current.status + "\n\n"
@@ -306,11 +352,12 @@ func (p portal) nowView(w http.ResponseWriter, r *http.Request, tenant string) {
 		http.Error(w, "현재값이 아직 없습니다.", http.StatusServiceUnavailable)
 		return
 	}
+	metering := current.since(r.URL.Query().Get("layout"), r.URL.Query().Get("have"))
 	body, err := json.Marshal(struct {
 		Live     json.RawMessage `json:"live,omitempty"`
 		Metering json.RawMessage `json:"metering,omitempty"`
 		Status   json.RawMessage `json:"status,omitempty"`
-	}{json.RawMessage(current.live), json.RawMessage(current.metering), json.RawMessage(current.status)})
+	}{json.RawMessage(current.live), json.RawMessage(metering), json.RawMessage(current.status)})
 	if err != nil {
 		slog.Error("portal live view failed", "error", err)
 		http.Error(w, "현재값을 조회할 수 없습니다.", http.StatusInternalServerError)
