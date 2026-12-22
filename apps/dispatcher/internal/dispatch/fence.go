@@ -23,13 +23,6 @@ func (d *Dispatcher) ActiveLease(ctx context.Context) lease.State {
 	return lease.State{Active: d.leaseFresh(), Epoch: d.state.Epoch}
 }
 
-// leaseFreshNow reads leaseFresh under pubMu.
-func (d *Dispatcher) leaseFreshNow() bool {
-	d.pubMu.Lock()
-	defer d.pubMu.Unlock()
-	return d.leaseFresh()
-}
-
 func (d *Dispatcher) leaseFresh() bool {
 	return d.state.Active && d.leaseGen == d.leader.Generation() && d.renewalFresh()
 }

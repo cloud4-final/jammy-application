@@ -67,8 +67,8 @@ func (d *Dispatcher) send(cycle, gateway context.Context, inst *claimed, cmd com
 	if err != nil {
 		return false, err
 	}
-	if generation != d.leader.Generation() || !inst.validUntil.After(time.Now()) ||
-		(d.lease.Enabled() && !d.leaseFreshNow()) {
+	active = d.ActiveLease(ctx)
+	if !active.Active || active.Epoch != epoch || generation != d.leader.Generation() || !inst.validUntil.After(time.Now()) {
 		return false, nil
 	}
 
@@ -96,7 +96,7 @@ func (d *Dispatcher) send(cycle, gateway context.Context, inst *claimed, cmd com
 	if !d.leader.IsHeld(ctx) || d.leader.Generation() != generation {
 		return false, nil
 	}
-	err = d.leader.Tx(ctx, func(tx leader.DB) error {
+	err = d.rankingTx(ctx, generation, epoch, func(tx leader.DB) error {
 		_, err := tx.Exec(ctx, `
 			WITH updated AS (
 				UPDATE jammy.commands SET status = $1,
@@ -117,6 +117,9 @@ func (d *Dispatcher) send(cycle, gateway context.Context, inst *claimed, cmd com
 			result, cmd.id, generation, epoch, d.siteID, d.events)
 		return err
 	})
+	if errors.Is(err, errFenceLost) {
+		return false, nil
+	}
 	return err == nil, err
 }
 

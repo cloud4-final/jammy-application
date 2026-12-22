@@ -605,7 +605,7 @@ func (d *Dispatcher) proportional(ctx context.Context, tx leader.DB, inst *claim
 
 func (d *Dispatcher) finalize(ctx context.Context, instructionID string, generation, epoch int64) error {
 	status := ""
-	err := d.leader.Tx(ctx, func(tx leader.DB) error {
+	err := d.rankingTx(ctx, generation, epoch, func(tx leader.DB) error {
 		status = ""
 		err := tx.QueryRow(ctx, `
 			WITH updated AS (
@@ -632,6 +632,9 @@ func (d *Dispatcher) finalize(ctx context.Context, instructionID string, generat
 		}
 		return err
 	})
+	if errors.Is(err, errFenceLost) {
+		return nil
+	}
 	if err == nil && status != "" {
 		slog.InfoContext(ctx, "Instruction finalized", "instruction_id", instructionID, "status", status)
 	}

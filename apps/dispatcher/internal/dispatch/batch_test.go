@@ -2,10 +2,14 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease"
+	"github.com/cloud4-final/jammy-application/apps/dispatcher/internal/lease/leasetest"
 )
 
 func TestBatchKeepsAssetOrderWhileAnotherAssetProgresses(t *testing.T) {
@@ -89,5 +93,108 @@ func TestBatchLeavesUnsentCommandsForNextCycle(t *testing.T) {
 	after, status := statuses(t, pool, second)
 	if status != "dispatched" || len(after) != 1 || after[0].id != before[0].id || after[0].status != "acked" {
 		t.Fatalf("second instruction after recovery = %s, %+v", status, after)
+	}
+}
+
+func TestBatchRecordsFailureBeforeSendingNextCommandForAsset(t *testing.T) {
+	ctx := t.Context()
+	pool := setup(t)
+	first := insertInstruction(t, pool, "5.000", []byte("{}"))
+	second := insertInstruction(t, pool, "5.000", []byte("{}"))
+	server := gateway(t, func(body sent, _ http.Header) int {
+		if body["instruction_id"] == first {
+			return http.StatusServiceUnavailable
+		}
+		commands, _ := statuses(t, pool, first)
+		if len(commands) != 1 || commands[0].status != "error" {
+			t.Errorf("first result must be recorded before the second send: %+v", commands)
+		}
+		return http.StatusOK
+	})
+	d := newDispatcher(t, Options{Leader: acquire(t, pool, "a"), GatewayURL: server.URL,
+		CommandTimeout: time.Second, MaxAge: 120 * time.Second})
+	if err := d.DispatchBatch(ctx, ctx, ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	commands, _ := statuses(t, pool, second)
+	if len(commands) != 1 || commands[0].status != "acked" {
+		t.Fatalf("second command: %+v", commands)
+	}
+}
+
+func TestBatchCannotFinalizeUnderStaleEpoch(t *testing.T) {
+	ctx := t.Context()
+	pool := setup(t)
+	id := insertInstruction(t, pool, "5.000", []byte("{}"))
+	exec(t, pool, "UPDATE jammy.instructions SET status='dispatching' WHERE instruction_id=$1", id)
+	clock := newClock(100)
+	table := &leasetest.Table{}
+	table.Put(&leasetest.Item{Holder: "site-a", Epoch: 4, ExpiresAt: farFuture})
+	l := lease.New(table, leaseOptions("site-a", clock))
+	ld := acquire(t, pool, "a")
+	d := newDispatcher(t, Options{Leader: ld, SiteID: "site-a", Lease: l, Clock: clock.Now})
+	if err := d.RenewLease(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.finalize(ctx, id, ld.Generation(), 3); err != nil && !errors.Is(err, errFenceLost) {
+		t.Fatal(err)
+	}
+	if _, status := statuses(t, pool, id); status != "dispatching" {
+		t.Fatalf("stale epoch finalized instruction: %s", status)
+	}
+}
+
+func TestBatchStopsAtEpochChangeAndResumesWithSameCommandIDs(t *testing.T) {
+	ctx := t.Context()
+	pool := setup(t)
+	ids := []string{
+		insertInstruction(t, pool, "5.000", []byte("{}")),
+		insertInstruction(t, pool, "5.000", []byte("{}")),
+		insertInstruction(t, pool, "5.000", []byte("{}")),
+	}
+	clock := newClock(100)
+	table := &leasetest.Table{}
+	table.Put(&leasetest.Item{Holder: "site-a", Epoch: 4, ExpiresAt: farFuture})
+	var d *Dispatcher
+	var received []string
+	var switched bool
+	server := gateway(t, func(body sent, _ http.Header) int {
+		id, _ := body["instruction_id"].(string)
+		command, _ := body["command_id"].(string)
+		received = append(received, id+" "+command)
+		if id == ids[1] && !switched {
+			switched = true
+			table.Put(&leasetest.Item{Holder: "site-a", Epoch: 5, ExpiresAt: farFuture})
+			clock.Advance(5 * time.Second)
+			if err := d.RenewLease(ctx); err != nil {
+				t.Error(err)
+			}
+		}
+		return http.StatusOK
+	})
+	d = newDispatcher(t, Options{Leader: acquire(t, pool, "a"), GatewayURL: server.URL, SiteID: "site-a",
+		Lease: lease.New(table, leaseOptions("site-a", clock)), Clock: clock.Now,
+		CommandTimeout: time.Second, MaxAge: 120 * time.Second})
+	if err := d.RenewLease(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DispatchBatch(ctx, ctx, ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	unfinished, status := statuses(t, pool, ids[1])
+	if len(received) != 2 || status != "dispatching" || len(unfinished) != 1 || unfinished[0].status != "pending" {
+		t.Fatalf("after epoch change: sends %v, %s %+v", received, status, unfinished)
+	}
+	if err := d.DispatchBatch(ctx, ctx, ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	last, _ := statuses(t, pool, ids[2])
+	if len(received) != 4 || received[2] != received[1] || len(last) != 1 || received[3] != ids[2]+" "+last[0].id {
+		t.Fatalf("resume order: %v", received)
+	}
+	for _, id := range ids {
+		if _, status := statuses(t, pool, id); status != "dispatched" {
+			t.Fatalf("instruction %s status %s", id, status)
+		}
 	}
 }

@@ -470,6 +470,7 @@ func TestSendClientSpanTraceparent(t *testing.T) {
 	})
 	ctx := context.Background()
 	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: &fakeLeader{gen: 1}, CommandTimeout: time.Second})
+	d.rankingFence = func(context.Context, leader.DB, int64, int64) error { return nil }
 	inst := &claimed{id: uuid.NewString(), validUntil: time.Now().Add(5 * time.Minute)}
 	cmd := command{id: uuid.NewString(), assetID: "solar-1", reductionKW: "12.500"}
 	for range 2 {
