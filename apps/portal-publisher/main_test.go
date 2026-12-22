@@ -31,7 +31,7 @@ func isolate(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
 		"SITE_ID", "INSTANCE_ID", "S3_BUCKET", "S3_PREFIX", "PORTAL_PREFIX", "PORTAL_INTERVAL_SECONDS",
-		"LEADER_ELECTION", "LEADER_ELECTION_LEASE", "POD_NAMESPACE",
+		"LEADER_ELECTION", "LEADER_ELECTION_LEASE", "POD_NAMESPACE", "PORTAL_LIVE_INTERVAL_SECONDS",
 	} {
 		for _, key := range []string{name, name + "_FILE"} {
 			t.Setenv(key, "")
@@ -204,7 +204,7 @@ func TestOnlyLeaderPublishes(t *testing.T) {
 		election := k8slease.Config{Mode: k8slease.ModeKubernetes, Namespace: "jammy",
 			LeaseName: "jammy-platform-portal-publisher", Identity: id}
 		publisher := publish.New(oneRow{}, recordingStore{writes: writes, id: id}, "bucket", "", "portal", counter)
-		elector, err := newElector(client, election, timing, publisher, 60, 0)
+		elector, err := newElector(client, election, timing, publisher, 60, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,5 +291,70 @@ func TestInvalidAWSProfileDoesNotRejectGarageConfiguration(t *testing.T) {
 	}
 	if _, _, err := cfg.aws.clients(t.Context()); err == nil {
 		t.Fatal("invalid AWS configuration was accepted by the AWS client")
+	}
+}
+
+func TestLiveIntervalIsOffByDefaultAndNeedsAWS(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, bucket string
+		want                time.Duration
+		err                 string
+	}{
+		{"default", "", "", 0, ""},
+		{"on", "5", "aws", 5 * time.Second, ""},
+		{"without AWS", "5", "", 0, "PORTAL_LIVE_INTERVAL_SECONDS requires PORTAL_AWS_BUCKET"},
+		{"invalid", "-1", "aws", 0, "invalid PORTAL_LIVE_INTERVAL_SECONDS"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			t.Setenv("SITE_ID", "site-a")
+			t.Setenv("S3_BUCKET", "garage")
+			t.Setenv("PORTAL_AWS_BUCKET", tc.bucket)
+			t.Setenv("PORTAL_LIVE_INTERVAL_SECONDS", tc.value)
+			if tc.value == "" {
+				if err := os.Unsetenv("PORTAL_LIVE_INTERVAL_SECONDS"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := load()
+			if (err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err) {
+				t.Fatalf("err=%v want %q", err, tc.err)
+			}
+			if err == nil && cfg.liveInterval != tc.want {
+				t.Fatalf("interval=%s", cfg.liveInterval)
+			}
+		})
+	}
+}
+
+func TestLiveLoopRunsOnlyWhileLeading(t *testing.T) {
+	client := fake.NewClientset()
+	timing := k8slease.Timing{LeaseDuration: time.Second, RenewDeadline: 500 * time.Millisecond, RetryPeriod: 100 * time.Millisecond}
+	counter, err := noop.NewMeterProvider().Meter("test").Int64Counter("jammy_portal_publish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	publisher := publish.New(oneRow{}, recordingStore{writes: &latestWrites{by: map[string]int{}}}, "bucket", "", "portal", counter)
+	started, stopped := make(chan struct{}), make(chan struct{})
+	elector, err := newElector(client, k8slease.Config{Mode: k8slease.ModeKubernetes, Namespace: "jammy",
+		LeaseName: "jammy-platform-portal-publisher", Identity: "one"}, timing, publisher, 60, 0,
+		func(ctx context.Context) {
+			close(started)
+			<-ctx.Done()
+			close(stopped)
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { elector.Run(ctx); close(done) }()
+	<-started
+	cancel()
+	<-done
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("live loop outlived leadership")
 	}
 }

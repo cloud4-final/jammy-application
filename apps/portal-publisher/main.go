@@ -2,11 +2,11 @@ package main
 
 import (
 	"context"
-
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -34,6 +34,7 @@ type settings struct {
 	interval     int64
 	election     k8slease.Config
 	aws          awsPortalSettings
+	liveInterval time.Duration
 }
 
 func load() (settings, error) {
@@ -75,6 +76,16 @@ func load() (settings, error) {
 		return settings{}, errors.New("PORTAL_INTERVAL_SECONDS must be at least 20")
 	}
 	cfg.interval = int64(interval / time.Second)
+	live, err := config.Lookup("PORTAL_LIVE_INTERVAL_SECONDS", "0")
+	if err != nil {
+		return settings{}, err
+	}
+	if cfg.liveInterval, err = config.ParseDuration("PORTAL_LIVE_INTERVAL_SECONDS", live); err != nil || cfg.liveInterval < 0 {
+		return settings{}, errors.New("invalid PORTAL_LIVE_INTERVAL_SECONDS")
+	}
+	if cfg.liveInterval > 0 && cfg.aws.bucket == "" {
+		return settings{}, errors.New("PORTAL_LIVE_INTERVAL_SECONDS requires PORTAL_AWS_BUCKET")
+	}
 	if cfg.election, err = k8slease.LoadConfig(cfg.InstanceID); err != nil {
 		return settings{}, err
 	}
@@ -83,7 +94,7 @@ func load() (settings, error) {
 
 // logStartup writes the startup summary. It lists no credentials.
 func (cfg settings) logStartup() {
-	slog.Info("portal-publisher started", "interval_s", cfg.interval, "bucket", cfg.bucket,
+	slog.Info("portal-publisher started", "interval_s", cfg.interval, "live_interval", cfg.liveInterval, "bucket", cfg.bucket,
 		"prefix", publish.New(nil, nil, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, nil).Prefix(), "leader_election", cfg.election.Mode,
 		"admin_port", cfg.AdminPort)
 }
@@ -131,7 +142,9 @@ func (cfg settings) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	publisher := publish.New(publish.PoolQuerier{Pool: pool}, store, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, counter)
+	querier := publish.PoolQuerier{Pool: pool}
+	publisher := publish.New(querier, store, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, counter)
+	var live func(context.Context)
 	if cfg.aws.bucket != "" {
 		awsCounter, err := meter.Int64Counter("jammy_portal_aws_publish")
 		if err != nil {
@@ -157,6 +170,10 @@ func (cfg settings) run(ctx context.Context) error {
 			checks["s3"] = publish.S3Ready(store, cfg.aws.bucket)
 		} else {
 			publisher.WithAWS(publish.NewLazyAWS(cfg.aws.bucket, cfg.portalPrefix, connect, awsCounter))
+		}
+		if cfg.liveInterval > 0 {
+			publisherLive := publish.NewLive(querier, publish.NewLazyAWS(cfg.aws.bucket, cfg.portalPrefix, connect, nil))
+			live = func(ctx context.Context) { publisherLive.Run(ctx, cfg.liveInterval) }
 		}
 	}
 	publisher.InitCounters(ctx)
@@ -188,7 +205,7 @@ func (cfg settings) run(ctx context.Context) error {
 			return err
 		}
 	}
-	elector, err := newElector(client, cfg.election, k8slease.DefaultTiming, publisher, cfg.interval, drain)
+	elector, err := newElector(client, cfg.election, k8slease.DefaultTiming, publisher, cfg.interval, drain, live)
 	if err != nil {
 		return err
 	}
@@ -199,9 +216,14 @@ func (cfg settings) run(ctx context.Context) error {
 // newElector publishes on interval boundaries only while this replica holds
 // the Lease (always in disabled mode).
 func newElector(client kubernetes.Interface, election k8slease.Config, timing k8slease.Timing,
-	job publish.Job, interval int64, drain time.Duration) (*k8slease.Elector, error) {
+	job publish.Job, interval int64, drain time.Duration, live func(context.Context)) (*k8slease.Elector, error) {
 	return k8slease.New(client, election, timing, k8slease.Callbacks{
 		OnStartedLeading: func(ctx context.Context) {
+			var wg sync.WaitGroup
+			defer wg.Wait()
+			if live != nil {
+				wg.Go(func() { live(ctx) })
+			}
 			publish.Run(ctx, job, interval, drain, time.Now, publish.Sleep)
 		},
 	})

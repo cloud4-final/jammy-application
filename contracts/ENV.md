@@ -232,6 +232,7 @@ evt-relay always requires `DATABASE_URL` and `NATS_URL`. It does not read `PIPEL
 | --- | --- | --- | --- |
 | `PORTAL_INTERVAL_SECONDS` | `60` | No | Publish interval. |
 | `PORTAL_PREFIX` | `portal` | No | Prefix for tenant JSON views. |
+| `PORTAL_LIVE_INTERVAL_SECONDS` | `0` | No | `0` disables. Otherwise the leader writes current values and the last closed minute of all tenants to `<PORTAL_PREFIX>/_live/now.json.gz` in `PORTAL_AWS_BUCKET` at this interval. Requires `PORTAL_AWS_BUCKET`. |
 
 ## portal-web
 
