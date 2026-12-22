@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/cloud4-final/jammy-application/apps/portal-publisher/internal/publish"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
@@ -31,6 +33,7 @@ type settings struct {
 	portalPrefix string
 	interval     int64
 	election     k8slease.Config
+	aws          awsPortalSettings
 }
 
 func load() (settings, error) {
@@ -43,7 +46,10 @@ func load() (settings, error) {
 	if err != nil {
 		return settings{}, err
 	}
-	if cfg.bucket == "" {
+	if err := cfg.aws.load(); err != nil {
+		return settings{}, err
+	}
+	if cfg.bucket == "" && cfg.aws.bucket == "" {
 		return settings{}, errors.New("S3_BUCKET is required")
 	}
 	if cfg.s3Prefix, err = s3x.Prefix(); err != nil {
@@ -112,24 +118,40 @@ func (cfg settings) run(ctx context.Context) error {
 		return err
 	}
 	defer pool.Close()
-	store, err := s3x.New(ctx)
-	if err != nil {
-		return err
+	var store *s3.Client
+	checks := map[string]func(context.Context) bool{"postgres": postgresReady(pool)}
+	if cfg.bucket != "" {
+		store, err = s3x.New(ctx)
+		if err != nil {
+			return err
+		}
+		checks["s3"] = publish.S3Ready(store, cfg.bucket)
 	}
 	counter, err := meter.Int64Counter("jammy_portal_publish")
 	if err != nil {
 		return err
 	}
 	publisher := publish.New(publish.PoolQuerier{Pool: pool}, store, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, counter)
+	if cfg.aws.bucket != "" {
+		awsStore, ddb, err := cfg.aws.clients(ctx)
+		if err != nil {
+			return err
+		}
+		awsCounter, err := meter.Int64Counter("jammy_portal_aws_publish")
+		if err != nil {
+			return err
+		}
+		publisher.WithAWS(publish.NewAWS(awsStore, cfg.aws.bucket, cfg.portalPrefix, cfg.aws.epoch(ddb), awsCounter))
+		if cfg.bucket == "" {
+			checks["s3"] = publish.S3Ready(awsStore, cfg.aws.bucket)
+		}
+	}
 	publisher.InitCounters(ctx)
 	if err := publisher.ObserveLastMinute(meter); err != nil {
 		return err
 	}
 
-	probe := admin.New(cfg.AdminPort, map[string]func(context.Context) bool{
-		"postgres": postgresReady(pool),
-		"s3":       publish.S3Ready(store, cfg.bucket),
-	})
+	probe := admin.New(cfg.AdminPort, checks)
 	if err := probe.Start(); err != nil {
 		return err
 	}

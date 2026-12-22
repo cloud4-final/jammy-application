@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"strings"
+
+	"github.com/cloud4-final/jammy-application/libs/go/awsinput"
 )
 
 // assetSite is the registered location of one asset. Operators supply it in
@@ -52,11 +54,11 @@ func mapPath(points [][2]float64) string {
 	return b.String()
 }
 
-func loadAssetSites(path string) (map[string]assetSite, error) {
+func loadAssetSites(ctx context.Context, path string) (map[string]assetSite, error) {
 	if path == "" {
 		return nil, nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := awsinput.ReadFile(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("read asset sites: %w", err)
 	}

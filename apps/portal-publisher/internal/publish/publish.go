@@ -100,6 +100,7 @@ type Publisher struct {
 	queryTimeout  time.Duration
 	retryMinute   *time.Time
 	LastMinute    *time.Time
+	aws           *AWSTarget
 	lastPublished atomic.Int64 // unix seconds of the last minute written, 0 before the first
 }
 
@@ -116,6 +117,8 @@ func New(db Querier, store Store, bucket, s3Prefix, portalPrefix string, counter
 		counter: counter, uploadTimeout: uploadTimeout, queryTimeout: queryTimeout,
 	}
 }
+
+func (p *Publisher) WithAWS(target *AWSTarget) { p.aws = target }
 
 // InitCounters adds 0 to every result so each series exists before its first event.
 func (p *Publisher) InitCounters(ctx context.Context) {
@@ -172,7 +175,22 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 	tenants, err := p.load(loadCtx, minute, now)
 	cancel()
 	if err == nil && len(tenants) > 0 {
-		err = p.upload(ctx, tenants, minute)
+		if p.bucket != "" {
+			err = p.upload(ctx, tenants, minute)
+		}
+		if p.aws != nil {
+			awsResult, awsErr := p.aws.upload(ctx, tenants, minute)
+			p.aws.counter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("result", awsResult)))
+			if awsErr != nil {
+				slog.WarnContext(ctx, "AWS portal publication failed", "minute", isoformat(minute), "error", awsErr)
+			}
+			if p.bucket == "" {
+				err = awsErr
+				if awsResult == "skipped" {
+					result = "skipped"
+				}
+			}
+		}
 	}
 	switch {
 	case err != nil:
@@ -185,7 +203,7 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 		if len(tenants) == 0 {
 			result = "skipped"
 			slog.InfoContext(ctx, "portal minute skipped", "minute", isoformat(minute), "reason", "no summary rows")
-		} else {
+		} else if result == "ok" {
 			p.lastPublished.Store(minute.Unix())
 			slog.InfoContext(ctx, "portal minute published", "minute", isoformat(minute),
 				"tenants", len(tenants), "objects", 2*len(tenants))
@@ -280,7 +298,7 @@ func (p *Publisher) put(ctx context.Context, objects []object) error {
 	return firstErr
 }
 
-func encode(view TenantView) ([]byte, error) {
+func encode(view any) ([]byte, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
