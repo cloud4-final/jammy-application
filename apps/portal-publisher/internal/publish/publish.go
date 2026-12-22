@@ -191,8 +191,8 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 		case p.bucket == "":
 			var awsResult string
 			awsResult, err = p.queueAWS(ctx, closedMinute{minute, tenants})
-			if awsResult == "skipped" {
-				result = "skipped"
+			if awsResult != "" {
+				result = awsResult
 			}
 		default:
 			_, _ = p.queueAWS(ctx, closedMinute{minute, tenants})
@@ -265,7 +265,7 @@ func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) (result str
 					}
 				}
 				if newest && len(held) == len(pending.tenants) {
-					result, err = sent, sendErr
+					err = sendErr
 				}
 			case sendErr != nil:
 				p.awsPending = append(remaining, p.awsPending[i:]...)
@@ -275,6 +275,9 @@ func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) (result str
 			}
 		}
 		if len(held) > 0 {
+			if newest {
+				result = "error"
+			}
 			remaining = append(remaining, closedMinute{pending.minute, held})
 		}
 	}
