@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -208,6 +209,80 @@ func TestSubmissionRejectsMissingBasisAndOutOfWindowValidity(t *testing.T) {
 			p.now = func() time.Time { return tc.now }
 			p.serveHTTP(w, r)
 			assertStatus(t, w, 422)
+		})
+	}
+}
+
+func TestSubmissionUsesExactContractFieldsAndCapsBasisAt900Seconds(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"shadow validity", strings.Replace(freshDraft, `"valid_until": "2026-11-30T04:10:00Z"`, `"valid_until":"2026-11-30T04:30:00Z","VALID_UNTIL":"2026-11-30T04:10:00Z"`, 1), 422},
+		{"shadow routing", strings.Replace(freshDraft, `"valid_until"`, `"routing_keys":["solar-a"],"ROUTING_KEYS":["solar-b"],"valid_until"`, 1), 202},
+		{"900 seconds", strings.Replace(freshDraft, `"basis_as_of": "2026-11-30T04:00:00Z"`, `"basis_as_of":"2026-11-30T03:45:00Z"`, 1), 202},
+		{"older than 900 seconds", strings.Replace(freshDraft, `"basis_as_of": "2026-11-30T04:00:00Z"`, `"basis_as_of":"2026-11-30T03:44:59Z"`, 1), 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newApp(nil, testSettings(), &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || string(body) != tc.body {
+					t.Fatalf("forwarded body = %q, %v", body, err)
+				}
+				return upstreamReply(202, receipt), nil
+			})}).(*app).post
+			p.now = func() time.Time { return submitNow }
+			p.maxAge = 1800 * time.Second
+			p.basis = func(_ *http.Request, keys []string) (time.Time, error) {
+				if tc.name == "shadow routing" && (len(keys) != 1 || keys[0] != "solar-a") {
+					t.Fatalf("incorrect routing scope: %v", keys)
+				}
+				return submitNow, nil
+			}
+			r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(tc.body))
+			r.Header.Set("Origin", "http://dashboard")
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			p.serveHTTP(w, r)
+			assertStatus(t, w, tc.want)
+		})
+	}
+}
+
+func TestSubmissionTimeBoundsAreIndependent(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, value string
+		want               int
+	}{
+		{"validity at 900 seconds", "valid_until", "2026-11-30T04:15:00Z", 202},
+		{"validity past 900 seconds", "valid_until", "2026-11-30T04:15:01Z", 422},
+		{"basis 300 seconds ahead", "basis_as_of", "2026-11-30T04:05:00Z", 202},
+		{"basis past 300 seconds ahead", "basis_as_of", "2026-11-30T04:05:01Z", 422},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var fields map[string]any
+			if err := json.Unmarshal([]byte(freshDraft), &fields); err != nil {
+				t.Fatal(err)
+			}
+			fields[tc.field] = tc.value
+			body, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := newApp(nil, testSettings(), &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+				return upstreamReply(202, receipt), nil
+			})}).(*app).post
+			p.now = func() time.Time { return submitNow }
+			p.basis = func(*http.Request, []string) (time.Time, error) { return submitNow.Add(300 * time.Second), nil }
+			r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", bytes.NewReader(body))
+			r.Header.Set("Origin", "http://dashboard")
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			p.serveHTTP(w, r)
+			assertStatus(t, w, tc.want)
+			if tc.want == 422 && !strings.Contains(w.Body.String(), "invalid_submission_time") {
+				t.Fatalf("unexpected rejection: %s", w.Body)
+			}
 		})
 	}
 }
