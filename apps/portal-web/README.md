@@ -161,7 +161,7 @@ The "최근 30분 출력" chart calls `GET /history?minutes=30` once a minute.
 `${S3_PREFIX}portal/<tenant>/1m/<YYYYMMDDHHMM>.json` for each whole UTC minute
 before the current one, up to 60 minutes, with at most 6 reads at a time and a
 4 second limit for the request. It returns the authenticated tenant's
-`total_kw` and per-asset `avg_kw` for each minute, oldest first. A missing,
+`total_kw` for each minute, oldest first. A missing,
 unreadable or mislabeled minute is counted in `missing` and left as a gap.
 A missing object for the newest closed minute is retried on the next poll and
 excluded from the gap count while the publisher finishes. Successful validated

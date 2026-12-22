@@ -477,9 +477,8 @@ func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
 }
 
 type historyPoint struct {
-	Minute  string             `json:"minute"`
-	TotalKW float64            `json:"total_kw"`
-	Assets  map[string]float64 `json:"assets"`
+	Minute  string  `json:"minute"`
+	TotalKW float64 `json:"total_kw"`
 }
 
 type historyView struct {
@@ -591,10 +590,7 @@ func (p portal) readHistoryMinute(ctx context.Context, tenant, key string, minut
 		warnReadFailed(tenant, key, err)
 		return nil, err
 	}
-	point := &historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW(), Assets: make(map[string]float64, len(view.Assets))}
-	for _, a := range view.Assets {
-		point.Assets[a.ID] = a.Avg
-	}
+	point := &historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW()}
 	p.historyCache.put(key, p.clock(), point)
 	return point, nil
 }
