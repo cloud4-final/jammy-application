@@ -51,18 +51,24 @@ var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
   const data = document.getElementById("metering-data"), message = document.getElementById("metering-message");
   const note = document.getElementById("live-note"), total = document.getElementById("live-total"), list = document.getElementById("live-list");
   const clock = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
-  let source, watchdog, poller, retry, round = 0, etag = "", asOf = "", seen = 0, layout = "", version = "";
+  let source, watchdog, poller, retry, round = 0, etag = "", asOf = "", seen = 0, layout = "", version = "", failed = false, delayed = [];
   const emit = (name, detail) => document.dispatchEvent(new CustomEvent("jammy:" + name, {detail}));
-  const mark = () => { if (asOf) note.textContent = clock.format(Date.parse(asOf)) + " KST 기준" + (Date.now() - seen > 15000 ? " · 갱신 지연" : ""); };
+  const mark = () => {
+    if (!asOf) { if (failed) note.textContent = "현재값 갱신이 지연되고 있습니다."; return; }
+    const late = failed || Date.now() - seen > 15000;
+    note.textContent = clock.format(Date.parse(asOf)) + " KST 기준" + (late ? " · 갱신 지연" : "");
+    [...list.children].forEach((row, i) => row.cells[2].textContent = late || delayed[i] ? "갱신 지연" : "정상");
+  };
   const cell = text => { const td = document.createElement("td"); td.textContent = text; return td; };
   const handlers = {
     live(v) {
       if (v.as_of !== asOf) { asOf = v.as_of; seen = Date.now() - Date.parse(asOf) > 60000 ? 0 : Date.now(); }
       let sum = 0;
-      list.replaceChildren(...v.assets.map(([id, kw, stale]) => {
+      delayed = v.assets.map(asset => asset[2]);
+      list.replaceChildren(...v.assets.map(([id, kw]) => {
         sum += kw;
         const row = document.createElement("tr");
-        row.append(cell(id), cell(kw.toFixed(2)), cell(stale ? "갱신 지연" : "정상"));
+        row.append(cell(id), cell(kw.toFixed(2)), cell(""));
         return row;
       }));
       total.textContent = sum.toFixed(1) + " kW";
@@ -95,6 +101,7 @@ var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
   }
   function alive() {
     round++;
+    failed = false;
     clearTimeout(watchdog); clearTimeout(poller); clearTimeout(retry);
     poller = undefined;
     watchdog = setTimeout(fallback, 15000);
@@ -114,10 +121,14 @@ var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
         const view = await r.json();
         if (mine !== round) return;
         etag = r.headers.get("ETag") || "";
+        failed = false;
         for (const name in view) handlers[name](view[name]);
+      } else if (mine === round) {
+        failed = false;
+        mark();
       }
     } catch {
-      note.textContent = "현재값 갱신이 지연되고 있습니다.";
+      if (mine === round) { failed = true; mark(); }
     }
     if (mine === round) poller = setTimeout(poll, 5000 + Math.random() * 2000, mine);
   }

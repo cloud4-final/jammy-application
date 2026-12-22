@@ -388,7 +388,10 @@ func TestHistoryReadsTenantMinutesAndSkipsGaps(t *testing.T) {
 	if got.Tenant != "tenant-a" || got.Missing != 4 || len(got.Points) != 1 {
 		t.Fatalf("history=%+v", got)
 	}
-	if p := got.Points[0]; p.Minute != "2026-12-21T05:57:00Z" || p.TotalKW != 6 || p.Assets["ess-c"] != -4 {
+	if strings.Contains(response.Body.String(), `"assets"`) {
+		t.Fatalf("history must not carry per-asset values: %s", response.Body.String())
+	}
+	if p := got.Points[0]; p.Minute != "2026-12-21T05:57:00Z" || p.TotalKW != 6 {
 		t.Fatalf("point=%+v", p)
 	}
 	sort.Strings(keys)

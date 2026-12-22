@@ -210,3 +210,52 @@ func TestDeltaUpdatesTheScreenLikeACompleteView(t *testing.T) {
 		t.Fatalf("fixture does not exercise the map and time: %s", expected)
 	}
 }
+
+func TestLiveStaleStateCoversRowsAndStaysStable(t *testing.T) {
+	var script bytes.Buffer
+	if err := page.ExecuteTemplate(&script, "live", nil); err != nil {
+		t.Fatal(err)
+	}
+	document := `<!doctype html><meta charset="utf-8"><div id="metering-data"></div><p id="metering-message"></p>` +
+		`<p id="live-note"></p><b id="live-total"></b><table><tbody id="live-list"></tbody></table><pre id="out"></pre><script>
+let now = Date.parse("2026-12-22T11:00:00Z"), tick, source;
+Date.now = () => now;
+window.setInterval = fn => { tick = fn; };
+window.setTimeout = () => 0;
+window.EventSource = class { static CLOSED = 2; constructor() { source = this; this.on = {}; } addEventListener(n, f) { this.on[n] = f; } close() {} };
+window.fetch = () => Promise.reject(new Error("relay down"));
+const send = () => source.on.live({data: JSON.stringify({as_of: "2026-12-22T11:00:00Z", assets: [["solar-a", 1, 0], ["solar-b", 2, 1]]})});
+const log = step => document.getElementById("out").textContent += step + "=" +
+  [document.getElementById("live-note").textContent, ...[...document.getElementById("live-list").rows].map(r => r.cells[2].textContent)].join("|") + "\n";
+</script>` + script.String() + `<script>
+send(); log("fresh");
+now += 20000; tick(); log("silent");
+send(); log("resent");
+source.readyState = 2; source.onerror();
+</script><script>log("failed"); tick(); log("ticked");</script><script>
+now = Date.parse("2026-12-22T11:00:00Z"); send(); log("recovered");
+</script>`
+	path := filepath.Join(t.TempDir(), "page.html")
+	if err := os.WriteFile(path, []byte(document), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.CommandContext(t.Context(), chrome(t), "--headless=new", "--disable-gpu", "--no-sandbox",
+		"--user-data-dir="+t.TempDir(), "--dump-dom", "file://"+path).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`(?s)<pre id="out">(.*?)</pre>`).FindSubmatch(out)
+	if found == nil {
+		t.Fatalf("no log in %s", out)
+	}
+	const basis = "20:00:00 KST 기준"
+	want := "fresh=" + basis + "|정상|갱신 지연\n" +
+		"silent=" + basis + " · 갱신 지연|갱신 지연|갱신 지연\n" +
+		"resent=" + basis + " · 갱신 지연|갱신 지연|갱신 지연\n" +
+		"failed=" + basis + " · 갱신 지연|갱신 지연|갱신 지연\n" +
+		"ticked=" + basis + " · 갱신 지연|갱신 지연|갱신 지연\n" +
+		"recovered=" + basis + "|정상|갱신 지연\n"
+	if string(found[1]) != want {
+		t.Fatalf("live state\n got: %s\nwant: %s", found[1], want)
+	}
+}
