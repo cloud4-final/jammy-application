@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -189,12 +190,12 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 		case p.aws == nil:
 		case p.bucket == "":
 			var awsResult string
-			awsResult, err = p.publishAWS(ctx, closedMinute{minute, tenants})
+			awsResult, err = p.queueAWS(ctx, closedMinute{minute, tenants})
 			if awsResult == "skipped" {
 				result = "skipped"
 			}
 		default:
-			p.queueAWS(ctx, closedMinute{minute, tenants})
+			_, _ = p.queueAWS(ctx, closedMinute{minute, tenants})
 		}
 	}
 	switch {
@@ -227,7 +228,7 @@ func (p *Publisher) publishAWS(ctx context.Context, next closedMinute) (string, 
 	return result, err
 }
 
-func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) {
+func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) (result string, err error) {
 	if n := len(p.awsPending); n > 0 && p.awsPending[n-1].minute.Equal(next.minute) {
 		p.awsPending[n-1] = next
 	} else {
@@ -236,12 +237,49 @@ func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) {
 	p.awsPending = p.awsPending[max(len(p.awsPending)-awsBacklog, 0):]
 	ctx, cancel := context.WithTimeout(ctx, awsUploadTimeout)
 	defer cancel()
-	for len(p.awsPending) > 0 && ctx.Err() == nil {
-		if _, err := p.publishAWS(ctx, p.awsPending[0]); err != nil {
-			return
+	blocked := map[string]bool{}
+	remaining := p.awsPending[:0]
+	for i, pending := range p.awsPending {
+		var send, held []TenantView
+		for _, tenant := range pending.tenants {
+			if blocked[tenant.TenantID] {
+				held = append(held, tenant)
+			} else {
+				send = append(send, tenant)
+			}
 		}
-		p.awsPending = p.awsPending[1:]
+		newest := i == len(p.awsPending)-1
+		if ctx.Err() != nil {
+			p.awsPending = append(remaining, p.awsPending[i:]...)
+			return "error", ctx.Err()
+		}
+		if len(send) > 0 {
+			sent, sendErr := p.publishAWS(ctx, closedMinute{pending.minute, send})
+			var partial *tenantErrors
+			switch {
+			case errors.As(sendErr, &partial):
+				for _, tenant := range send {
+					if partial.failed[tenant.TenantID] {
+						blocked[tenant.TenantID] = true
+						held = append(held, tenant)
+					}
+				}
+				if newest && len(held) == len(pending.tenants) {
+					result, err = sent, sendErr
+				}
+			case sendErr != nil:
+				p.awsPending = append(remaining, p.awsPending[i:]...)
+				return sent, sendErr
+			case newest:
+				result = sent
+			}
+		}
+		if len(held) > 0 {
+			remaining = append(remaining, closedMinute{pending.minute, held})
+		}
 	}
+	p.awsPending = remaining
+	return result, err
 }
 
 func loadMinute(ctx context.Context, db Querier, minute, now time.Time) ([]TenantView, error) {
