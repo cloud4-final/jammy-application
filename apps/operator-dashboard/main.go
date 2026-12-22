@@ -92,32 +92,43 @@ func run(ctx context.Context, cfg config.Common, settings settings, poolConfig *
 	if err := logx.Setup(service, cfg); err != nil {
 		return err
 	}
-	pool, err := dbx.OpenConfig(ctx, poolConfig)
-	if err != nil {
-		return err
+	upstream := newUpstreamClient()
+	defer upstream.CloseIdleConnections()
+	var probe *admin.Server
+	var appHandler http.Handler
+	if settings.readURL != "" {
+		load, err := s3Snapshot(ctx, settings.snapshotPrefix)
+		if err != nil {
+			return err
+		}
+		appHandler = newProxyApp(settings, upstream, load)
+	} else {
+		pool, err := dbx.OpenConfig(ctx, poolConfig)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		appHandler = newApp(pool, settings, upstream)
+		probe = adminProbe(cfg.AdminPort, func(ctx context.Context) bool { return pool.Ping(ctx) == nil })
+		if err := probe.Start(); err != nil {
+			return err
+		}
+		defer func() {
+			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+			defer cancel()
+			_ = probe.Shutdown(stop)
+		}()
 	}
-	defer pool.Close()
 
-	probe := adminProbe(cfg.AdminPort, func(ctx context.Context) bool { return pool.Ping(ctx) == nil })
-	if err := probe.Start(); err != nil {
-		return err
-	}
-	defer func() {
-		stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancel()
-		_ = probe.Shutdown(stop)
-	}()
 	listener, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.HTTPPort))
 	if err != nil {
 		return err
 	}
-	upstream := newUpstreamClient()
-	defer upstream.CloseIdleConnections()
 	drain := cfg.ShutdownTimeout / 2
 	if cfg.ShutdownTimeout > 2*time.Second {
 		drain = cfg.ShutdownTimeout - time.Second
 	}
-	handler, err := instrument(meter, newApp(pool, settings, upstream))
+	handler, err := instrument(meter, appHandler)
 	if err != nil {
 		return err
 	}
@@ -182,7 +193,9 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, pro
 		return err
 	case <-ctx.Done():
 	}
-	probe.SetDraining()
+	if probe != nil {
+		probe.SetDraining()
+	}
 	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain)
 	defer cancel()
 	if err := server.Shutdown(stop); err != nil {
@@ -199,15 +212,22 @@ func main() {
 }
 
 func start() error {
-	cfg, err := config.LoadCommon()
-	if err != nil {
-		return err
-	}
 	settings, err := loadSettings()
 	if err != nil {
 		return err
 	}
-	poolConfig, err := dashboardPoolConfig()
+	var cfg config.Common
+	var poolConfig *pgxpool.Config
+	if settings.readURL != "" {
+		cfg, err = config.LoadCommonNoSite()
+		cfg.HTTPPort = 8080
+		cfg.ShutdownTimeout = 5 * time.Second
+	} else {
+		cfg, err = config.LoadCommon()
+		if err == nil {
+			poolConfig, err = dashboardPoolConfig()
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -77,3 +77,19 @@ Open `http://127.0.0.1:8080` and sign in with the dashboard credentials.
 서버는 현재 계량을 다시 확인하고 근거 시각의 허용 범위와
 `now < valid_until <= now + 900s`를 서명 전에 검사한다.
 조회가 실패하거나 필요한 계량이 오래됐으면 제출은 HTTP 422를 반환한다.
+
+### AWS proxy
+
+Set `DASHBOARD_READ_URL` to the private edge HTTP origin and
+`DASHBOARD_SNAPSHOT_PREFIX` to the S3 URI of the snapshot prefix.
+Proxy mode serves readiness at `/healthz` on port 8080 and requires no database.
+Configure `DASHBOARD_USERS_FILE` with a local path or
+`secretsmanager://jammy/dashboard-users`. The user credentials must match the
+upstream dashboard accounts.
+
+The proxy starts in read-only mode. After verifying reads and fallback, set
+`DASHBOARD_PROXY_WRITE_ENABLED=true`, `DASHBOARD_PUBLIC_ORIGIN` to the exact HTTPS
+viewer origin, `INSTRUCTION_API_URL` to the private router origin, and
+`DASHBOARD_HMAC_SECRET=secretsmanager://jammy/dashboard-hmac`.
+Use the same signing secret that the on-premises instruction API accepts.
+Disable the write flag to return the proxy to read-only mode.

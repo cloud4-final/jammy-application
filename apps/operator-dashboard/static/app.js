@@ -258,11 +258,13 @@ function plantPage(row) {
 }
 
 let basisAsOf;
+let readOnly = false;
+let retryBody;
 
 async function read(path, signal, readBasis) {
   const response = await fetch(path, {signal});
   if (!response.ok) throw new Error(`조회에 실패했습니다 (${response.status}).`);
-  if (readBasis) readBasis(response.headers.get("X-Jammy-As-Of"));
+  if (readBasis) readBasis(response.headers);
   return response.json();
 }
 
@@ -275,14 +277,18 @@ async function refresh() {
   actions.hidden = path !== "/";
   try {
     let content;
+    let overviewHeaders;
     if (path === "/") {
-      let overviewBasis;
       const data = await Promise.all(
         ["overview", "instructions", "ranking", "anomalies"].map(name => name === "overview"
-          ? read("/api/overview", controller.signal, value => { overviewBasis = value; })
+          ? read("/api/overview", controller.signal, headers => { overviewHeaders = headers; })
           : request(`/api/${name}`)),
       );
-      if (!controller.signal.aborted) basisAsOf = overviewBasis;
+      if (!controller.signal.aborted) {
+        basisAsOf = overviewHeaders.get("X-Jammy-As-Of");
+        readOnly = overviewHeaders.get("X-Jammy-Read-Only") === "true" || !basisAsOf
+          || Date.now() - Date.parse(basisAsOf) > 900_000;
+      }
       content = overviewPage(data);
     } else if (path.startsWith("/instructions/")) {
       content = instructionPage(await request(`/api${path}`));
@@ -293,7 +299,9 @@ async function refresh() {
     }
     if (!controller.signal.aborted) {
       view.replaceChildren(...content);
-      loadStatus.textContent = "";
+      const snapshotTime = path === "/" && overviewHeaders?.get("X-Jammy-Snapshot-As-Of");
+      loadStatus.textContent = [snapshotTime && `스냅샷 · ${time(snapshotTime)}`,
+        path === "/" && readOnly && "읽기 전용"].filter(Boolean).join(" · ");
     }
   } catch (error) {
     if (!controller.signal.aborted) {
@@ -317,6 +325,7 @@ function changePage() {
 openDraft.addEventListener("click", () => {
   draftId = crypto.randomUUID();
   form.reset();
+  retryBody = undefined;
   document.querySelector("#draft-id").textContent = draftId;
   submitResult.textContent = "";
   form.hidden = false;
@@ -332,7 +341,7 @@ closeDraft.addEventListener("click", () => {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
-  if (!basisAsOf) {
+  if (!basisAsOf || readOnly) {
     submitResult.textContent = "계량 근거를 조회한 뒤 제출할 수 있습니다.";
     return;
   }
@@ -345,12 +354,14 @@ form.addEventListener("submit", async event => {
     return;
   }
   const routing = form.elements.routing.value.split(",").map(value => value.trim()).filter(Boolean);
-  const body = JSON.stringify({
+  const body = retryBody ?? JSON.stringify({
     instruction_id: draftId, target_reduction_kw: target,
     basis_as_of: basisAsOf, valid_from: start.toISOString(), valid_until: end.toISOString(),
     ...(routing.length ? {routing_keys: routing} : {}),
   });
-  if (!window.confirm(`${target} kW 감축 지시를 전송하시겠습니까?`)) return;
+  const draftTarget = JSON.parse(body).target_reduction_kw;
+  if (!window.confirm(`${draftTarget} kW 감축 지시를 전송하시겠습니까?`)) return;
+  retryBody = body;
 
   submitButton.disabled = true;
   closeDraft.disabled = true;
@@ -361,11 +372,18 @@ form.addEventListener("submit", async event => {
     });
     const receipt = await response.json();
     if (response.ok) {
+      if (receipt.result === "forwarded" || receipt.result === "queued") {
+        const result = receipt.result === "forwarded" ? "거점 전달" : "AWS 대기열 보관(최대 900초)";
+        submitResult.textContent = `${result} · ${receipt.command_id}`;
+        void refresh();
+        return;
+      }
       const result = response.status === 200 ? "기존 지시 확인 (200 existing)" : "지시 접수 (202 accepted)";
       submitResult.replaceChildren(`${result} · `, instructionLink(receipt.instruction_id),
         ` · ${label(states, receipt.status)} · ${time(receipt.received_at)}`);
       void refresh();
     } else {
+      if (response.status < 500) retryBody = undefined;
       submitResult.textContent = `${receipt.title ?? "전송 실패"} (${response.status})`;
     }
   } catch {

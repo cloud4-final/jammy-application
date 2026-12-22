@@ -39,6 +39,7 @@ type app struct {
 	pool *pgxpool.Pool
 	cfg  settings
 	post submitProxy
+	read *readProxy
 }
 
 func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handler {
@@ -130,8 +131,15 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := strings.ToValidUTF8(r.URL.Path, "\uFFFD")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if a.read != nil && r.Method == http.MethodGet && p == "/healthz" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
 	if strings.HasPrefix(p, "/api/") {
 		w.Header().Set("Cache-Control", "no-store")
+		if a.read != nil && !a.cfg.proxyWrite {
+			w.Header().Set("X-Jammy-Read-Only", "true")
+		}
 	}
 	if !a.cfg.users.accepts(r.Header.Get("Authorization")) {
 		a.logAuthFailure(r)
@@ -155,6 +163,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if matched == "/api/instructions" && r.Method == http.MethodPost {
+		if a.read != nil && !a.cfg.proxyWrite {
+			problem(w, 403, "read_only", "Dashboard is read-only", "")
+			return
+		}
 		a.post.serveHTTP(w, r)
 		return
 	}
@@ -166,6 +178,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if a.read != nil && strings.HasPrefix(matched, "/api/") {
+		a.read.serveHTTP(w, r)
+		return
+	}
 	ctx, cancel := requestContext(r)
 	defer cancel()
 	switch matched {
@@ -176,7 +192,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/overview":
 		data, err := overview(ctx, a.pool, a.cfg.stateMaxAge)
 		if result, ok := data.(Overview); err == nil && ok && result.BasisAsOf != nil {
-			w.Header().Set("X-Jammy-As-Of", result.BasisAsOf.UTC().Format(time.RFC3339Nano))
+			w.Header().Set(basisHeader, result.BasisAsOf.UTC().Format(time.RFC3339Nano))
 		}
 		queryResponse(w, matched, data, err)
 	case "/api/instructions":

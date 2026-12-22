@@ -29,6 +29,7 @@ type submitProxy struct {
 	client   *http.Client
 	now      func() time.Time
 	maxAge   time.Duration
+	origin   string
 	basis    func(*http.Request, []string) (time.Time, error)
 }
 
@@ -53,10 +54,13 @@ func problem(w http.ResponseWriter, status int, code, title, detail string) {
 	writeJSON(w, status, "application/problem+json", body)
 }
 
-func sameOrigin(r *http.Request) bool {
+func sameOrigin(r *http.Request, publicOrigin string) bool {
 	values := r.Header.Values("Origin")
 	if len(values) != 1 || r.Host == "" {
 		return false
+	}
+	if publicOrigin != "" {
+		return values[0] == publicOrigin
 	}
 	origin, err := url.Parse(values[0])
 	return err == nil && origin.User == nil && origin.Host == r.Host &&
@@ -69,7 +73,7 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 415, "unsupported_media_type", "Content-Type must be application/json", "")
 		return
 	}
-	if !sameOrigin(r) {
+	if !sameOrigin(r, p.origin) {
 		problem(w, 403, "invalid_origin", "A matching Origin is required", "")
 		return
 	}
@@ -106,12 +110,16 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 502, "upstream_unavailable", "Instruction API unavailable", "")
 		return
 	}
+	var outcome struct {
+		Result string `json:"result"`
+	}
+	_ = json.Unmarshal(data, &outcome)
 	level := slog.LevelInfo
 	if status >= 500 {
 		level = slog.LevelWarn
 	}
 	slog.Log(r.Context(), level, "instruction submitted", "user", user, "instruction_id", draft.ID,
-		"upstream_status", status)
+		"upstream_status", status, "router_result", outcome.Result)
 	contentType := "application/json"
 	if status >= 400 {
 		contentType = "application/problem+json"
