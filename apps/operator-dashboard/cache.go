@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -44,12 +46,18 @@ func (c *readCache) load(ctx context.Context, key string, query func(context.Con
 func (c *readCache) fill(ctx context.Context, key string, entry *readEntry, query func(context.Context) (any, error)) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("cached query panicked", "key", key, "panic", r)
+			entry.data, entry.err = nil, fmt.Errorf("query panic: %v", r)
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		entry.expires = time.Now().Add(c.ttl)
+		if entry.err != nil {
+			delete(c.entries, key)
+		}
+		close(entry.done)
+	}()
 	entry.data, entry.err = query(ctx)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry.expires = time.Now().Add(c.ttl)
-	if entry.err != nil {
-		delete(c.entries, key)
-	}
-	close(entry.done)
 }

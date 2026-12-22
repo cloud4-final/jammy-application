@@ -68,3 +68,15 @@ func TestScreenDelayBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestReadCacheReturnsQueryPanicAsError(t *testing.T) {
+	cache := &readCache{ttl: time.Minute}
+	_, err := cache.load(t.Context(), "overview", func(context.Context) (any, error) { panic("boom") })
+	if err == nil {
+		t.Fatal("missing error")
+	}
+	data, err := cache.load(t.Context(), "overview", func(context.Context) (any, error) { return "data", nil })
+	if data != "data" || err != nil {
+		t.Fatalf("load after panic = %v, %v", data, err)
+	}
+}
