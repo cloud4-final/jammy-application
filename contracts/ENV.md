@@ -246,6 +246,8 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | `PORTAL_REPORTS_BUCKET` | — | With `PORTAL_REPORTS_PREFIX` | Bucket for confirmed reports. |
 | `PORTAL_REPORTS_PREFIX` | Empty | No | Empty disables confirmed reports. |
 | `PUBLIC_STATUS_URL` | Empty | No | Status receiver URL proxied at `GET /public/status` (http/https only). Empty disables the route (404) and hides the status card. |
+| `PORTAL_LIVE_KEY` | Empty | No | Key in `S3_BUCKET` of the live object, normally `<PORTAL_PREFIX>/_live/now.json.gz`. Empty disables `GET /events`, `GET /now` and the current output panel. |
+| `PORTAL_PUBLIC_STATUS_KEY` | Empty | No | Key in `S3_BUCKET` of the public status object, for example `public/status.json`. Takes precedence over `PUBLIC_STATUS_URL`. |
 | `PORTAL_ASSET_SITES_FILE` | Empty | No | JSON file mapping asset IDs to `name`, `lat` and `lon` inside South Korea. Empty hides the site map. An unreadable file or a site outside the map also hides it, with a warning. |
 
 ## ssh-login

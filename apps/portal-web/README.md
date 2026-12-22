@@ -84,6 +84,20 @@ A hidden aggregation line retains the minute start and its offset for the
 existing probe.
 A historical `?minute=` view does not automatically switch to the latest meter.
 
+## Live values
+
+With `PORTAL_LIVE_KEY` set, the portal reads the publisher's live object with a
+conditional GET once a second and serves each signed-in tenant its own part.
+
+- `GET /events` is a server-sent event stream with `live`, `metering`, `status`
+  and `ping` events. The server sends `live` at least every 5 seconds, closes a
+  stream after about 15 minutes and accepts at most 3,000 streams.
+- `GET /now` returns the same data as one JSON document with an `ETag`. The page
+  uses it while the stream is unavailable.
+
+The page stops polling `/status`, reads `/history` only when it opens or finds a
+gap, and closes its stream in a hidden tab.
+
 ## Tailnet access
 
 On a tailnet client with SSH access to `jammy-main`, open both forwards.
