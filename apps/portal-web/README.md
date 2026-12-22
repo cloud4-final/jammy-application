@@ -147,8 +147,9 @@ before the current one, up to 60 minutes, with at most 6 reads at a time and a
 unreadable or mislabeled minute is counted in `missing` and left as a gap.
 A missing object for the newest closed minute is retried on the next poll and
 excluded from the gap count while the publisher finishes. Successful validated
-minutes are cached for 75 seconds per tenant and UTC minute (at most 2,048
-entries per process). Errors and missing objects are always retried, and
+minutes are cached for 61 minutes per tenant and UTC minute (at most 61
+entries per configured account, and at least 2,048, per process). Hidden browser
+tabs pause polling. Errors and missing objects are always retried, and
 responses remain private. `minutes` outside 1 to 60 returns HTTP 400.
 
 Set `PORTAL_ASSET_SITES_FILE` to a JSON file that maps asset IDs to a place
