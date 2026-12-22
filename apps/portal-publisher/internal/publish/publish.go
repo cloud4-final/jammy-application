@@ -234,7 +234,7 @@ func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) {
 		p.awsPending = append(p.awsPending, next)
 	}
 	p.awsPending = p.awsPending[max(len(p.awsPending)-awsBacklog, 0):]
-	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	ctx, cancel := context.WithTimeout(ctx, awsUploadTimeout)
 	defer cancel()
 	for len(p.awsPending) > 0 && ctx.Err() == nil {
 		if _, err := p.publishAWS(ctx, p.awsPending[0]); err != nil {

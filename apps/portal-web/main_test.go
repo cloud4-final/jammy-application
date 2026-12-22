@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -453,9 +454,65 @@ func TestHistoryCachesPublishedMinutesAndRetriesPending(t *testing.T) {
 		reads["tenant-b/1m/202612210558.json"] != 1 {
 		t.Fatalf("unexpected upstream reads: %v", reads)
 	}
-	now = now.Add(historyCacheTTL)
-	check("alice", 2)
-	if reads["tenant-a/1m/202612210559.json"] != 3 {
-		t.Fatalf("expired aggregate was reused: %v", reads)
+	cache := &minuteCache{limit: 1, entries: make(map[string]cachedMinute)}
+	cache.put("key", now, &historyPoint{})
+	if cache.get("key", now.Add(historyCacheTTL)) != nil {
+		t.Fatal("expired aggregate was reused")
+	}
+}
+
+func TestHistoryCacheOutlivesPollingForManyTenants(t *testing.T) {
+	now := time.Date(2026, 12, 21, 6, 0, 5, 0, time.UTC)
+	var mu sync.Mutex
+	reads := make(map[string]int)
+	users := make(map[string]account)
+	for i := range 80 {
+		users[fmt.Sprintf("user-%d", i)] = account{Tenant: fmt.Sprintf("tenant-%d", i), Password: "pw"}
+	}
+	h := portal{
+		users: users,
+		now:   func() time.Time { return now },
+		read: func(_ context.Context, _, key string) ([]byte, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			reads[key]++
+			tenant, path, _ := strings.Cut(key, "/1m/")
+			minute, err := time.Parse("200601021504.json", path)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(map[string]string{"tenant_id": tenant, "minute": minute.Format(time.RFC3339)})
+		},
+	}.handler()
+	fetchAll := func() {
+		for user := range users {
+			if r := get(h, "/history?minutes=60", user, "pw"); r.Code != http.StatusOK {
+				t.Fatalf("history status=%d", r.Code)
+			}
+		}
+	}
+	fetchAll()
+	now = now.Add(35 * time.Minute)
+	fetchAll()
+	for key, count := range reads {
+		if count != 1 {
+			t.Fatalf("published minute %s read %d times", key, count)
+		}
+	}
+}
+
+func TestPortalPollingStopsInHiddenTabs(t *testing.T) {
+	var body bytes.Buffer
+	if err := page.Execute(&body, statusView{StatusCard: true, RefreshMetering: true}); err != nil {
+		t.Fatal(err)
+	}
+	html := body.String()
+	if !strings.Contains(html, "document.hidden") || !strings.Contains(html, "visibilitychange") {
+		t.Fatal("polling does not wait for a visible tab")
+	}
+	for _, unguarded := range []string{"setTimeout(load,", "setTimeout(refreshMetering,", "setTimeout(refresh,"} {
+		if strings.Contains(html, unguarded) {
+			t.Fatalf("unguarded polling timer %q", unguarded)
+		}
 	}
 }

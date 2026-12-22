@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -16,6 +17,11 @@ import (
 	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"go.opentelemetry.io/otel/metric"
+)
+
+const (
+	awsUploadTimeout = 20 * time.Second
+	awsTenantTimeout = 4 * time.Second
 )
 
 type AWSStore interface {
@@ -29,10 +35,12 @@ type AWSTarget struct {
 	epoch          func(context.Context) (int64, error)
 	counter        metric.Int64Counter
 	initialize     func(context.Context) (AWSStore, func(context.Context) (int64, error), error)
+	tenantTimeout  time.Duration
 }
 
 func NewAWS(store AWSStore, bucket, prefix string, epoch func(context.Context) (int64, error), counter metric.Int64Counter) *AWSTarget {
-	return &AWSTarget{store: store, bucket: bucket, prefix: strings.Trim(prefix, "/"), epoch: epoch, counter: counter}
+	return &AWSTarget{store: store, bucket: bucket, prefix: strings.Trim(prefix, "/"), epoch: epoch, counter: counter,
+		tenantTimeout: awsTenantTimeout}
 }
 
 func NewLazyAWS(bucket, prefix string, connect func(context.Context) (AWSStore, func(context.Context) (int64, error), error), counter metric.Int64Counter) *AWSTarget {
@@ -47,7 +55,7 @@ type watermark struct {
 }
 
 func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute time.Time) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, awsUploadTimeout)
 	defer cancel()
 	if a.initialize != nil {
 		store, epoch, err := a.initialize(ctx)
@@ -63,29 +71,50 @@ func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute tim
 	if epoch == 0 {
 		return "skipped", nil
 	}
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
 	result := "skipped"
+	slots := make(chan struct{}, uploadWorkers)
 	for _, tenant := range tenants {
-		key := tenant.TenantID
-		if a.prefix != "" {
-			key = a.prefix + "/" + key
-		}
-		mark := watermark{epoch, minute}
-		body, err := encode(struct {
-			TenantView
-			watermark
-		}{tenant, mark})
-		if err != nil {
-			return "error", err
-		}
-		written, err := a.publishTenant(ctx, key, mark, body)
-		if err != nil {
-			return "error", err
-		}
-		if written {
-			result = "ok"
-		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			written, err := a.uploadTenant(ctx, tenant, watermark{epoch, minute})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil && firstErr == nil {
+				firstErr = err
+			}
+			if written {
+				result = "ok"
+			}
+		})
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return "error", firstErr
 	}
 	return result, nil
+}
+
+func (a *AWSTarget) uploadTenant(ctx context.Context, tenant TenantView, mark watermark) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.tenantTimeout)
+	defer cancel()
+	key := tenant.TenantID
+	if a.prefix != "" {
+		key = a.prefix + "/" + key
+	}
+	body, err := encode(struct {
+		TenantView
+		watermark
+	}{tenant, mark})
+	if err != nil {
+		return false, err
+	}
+	return a.publishTenant(ctx, key, mark, body)
 }
 
 func (a *AWSTarget) publishTenant(ctx context.Context, key string, mark watermark, body []byte) (bool, error) {
