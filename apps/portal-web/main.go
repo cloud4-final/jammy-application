@@ -273,7 +273,10 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
     const i = sel < 0 ? pts.length - 1 : sel;
     show(e.key === "Home" ? 0 : e.key === "End" ? pts.length - 1 : Math.max(0, Math.min(pts.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1))));
   });
+  let loading = false;
   async function load() {
+    if (loading) return;
+    loading = true;
     try {
       const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
       if (!r.ok) throw new Error("history " + r.status);
@@ -284,6 +287,7 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
+      loading = false;
       {{if not .Live}}later(load);{{end}}
     }
   }
