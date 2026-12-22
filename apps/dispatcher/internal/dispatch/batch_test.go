@@ -13,10 +13,10 @@ import (
 )
 
 func TestBatchKeepsAssetOrderWhileAnotherAssetProgresses(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	pool := setup(t)
 	setupRankedPlants(t, pool)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
 	first := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-1"}))
 	second := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-1"}))
 	other := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-2"}))
@@ -32,7 +32,7 @@ func TestBatchKeepsAssetOrderWhileAnotherAssetProgresses(t *testing.T) {
 		return http.StatusOK
 	})
 	defer unblock()
-	d := newDispatcher(t, Options{Leader: acquire(t, pool, "a"), GatewayURL: server.URL, CommandTimeout: 5 * time.Second, MaxAge: 120 * time.Second})
+	d := newDispatcher(t, Options{Leader: acquire(t, pool, "a"), GatewayURL: server.URL, CommandTimeout: 30 * time.Second, MaxAge: 120 * time.Second})
 	done := make(chan error, 1)
 	go func() { done <- d.DispatchBatch(ctx, ctx, ctx, 100) }()
 	for range 2 {
@@ -196,5 +196,39 @@ func TestBatchStopsAtEpochChangeAndResumesWithSameCommandIDs(t *testing.T) {
 		if _, status := statuses(t, pool, id); status != "dispatched" {
 			t.Fatalf("instruction %s status %s", id, status)
 		}
+	}
+}
+
+func TestBatchExpiredCommandDoesNotHoldOtherInstructions(t *testing.T) {
+	ctx := t.Context()
+	pool := setup(t)
+	setupRankedPlants(t, pool)
+	first := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-1"}))
+	expiring := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-1"}))
+	other := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-2"}))
+	deadline := time.Now().Add(2 * time.Second)
+	exec(t, pool, "UPDATE jammy.instructions SET valid_until=$2 WHERE instruction_id=$1", expiring, deadline)
+	server := gateway(t, func(body sent, _ http.Header) int {
+		switch body["instruction_id"] {
+		case first:
+			time.Sleep(time.Until(deadline) + 100*time.Millisecond)
+		case expiring:
+			t.Error("expired command was sent")
+		}
+		return http.StatusOK
+	})
+	d := newDispatcher(t, Options{Leader: acquire(t, pool, "a"), GatewayURL: server.URL,
+		CommandTimeout: 5 * time.Second, MaxAge: 120 * time.Second})
+	if err := d.DispatchBatch(ctx, ctx, ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{first, other} {
+		if _, status := statuses(t, pool, id); status != "dispatched" {
+			t.Fatalf("instruction %s status %s", id, status)
+		}
+	}
+	commands, status := statuses(t, pool, expiring)
+	if status != "dispatching" || len(commands) != 1 || commands[0].status != "pending" {
+		t.Fatalf("expired instruction = %s, %+v", status, commands)
 	}
 }

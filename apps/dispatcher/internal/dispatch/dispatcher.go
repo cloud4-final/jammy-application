@@ -307,6 +307,9 @@ func (d *Dispatcher) deliver(ctx, stop, gateway context.Context, groups [][]deli
 				if err != nil {
 					failure.CompareAndSwap(nil, &err)
 				}
+				if err == nil && !ok && !item.inst.validUntil.After(time.Now()) {
+					continue
+				}
 				if err != nil || !ok {
 					halt.Store(true)
 					return
