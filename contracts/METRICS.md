@@ -58,6 +58,7 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Dispatcher | `jammy_dispatcher_control_events_backlog` | — (unpublished outbox rows at the last relay cycle) |
 | Portal publisher | `jammy_portal_publish_total` | `result` (`ok`, `skipped`, `error`); every series starts at 0 |
 | Portal publisher | `jammy_portal_publish_last_minute_seconds` | — (gauge, Unix time of the last published minute, updated only on `ok`; absent before the first publish) |
+| Portal publisher | `jammy_portal_aws_publish_total` | `result` (`ok`, `skipped`, `error`); one per AWS upload attempt |
 | Shared libs | `jammy_nats_connection_events_total` | `kind` (`disconnect`, `reconnect`, `closed`, `error`); every series starts at 0 |
 | Shared libs | `go_*`, `process_*` | — (standard Prometheus Go and process collectors on every service; `process_*` on Linux only) |
 | Plantsim | `jammy_plantsim_commands_total` | `result` (`acked`, `stale_epoch`, `error`) |

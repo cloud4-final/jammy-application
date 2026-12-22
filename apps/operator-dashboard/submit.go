@@ -82,19 +82,14 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "bad_request", "The request could not be processed", "")
 		return
 	}
-	if err := instruction.ValidateDashboard(body); err != nil {
+	draft, err := instruction.ParseDashboard(body)
+	if err != nil {
 		problem(w, 422, "invalid_body", "The body does not match the instruction contract", "")
 		return
 	}
 	user, _, _ := r.BasicAuth()
-	var draft struct {
-		InstructionID string    `json:"instruction_id"`
-		ValidUntil    time.Time `json:"valid_until"`
-		BasisAsOf     time.Time `json:"basis_as_of"`
-		RoutingKeys   []string  `json:"routing_keys"`
-	}
 	now := p.now()
-	if err := json.Unmarshal(body, &draft); err != nil || !draft.ValidUntil.After(now) ||
+	if !draft.ValidUntil.After(now) ||
 		draft.ValidUntil.After(now.Add(900*time.Second)) || !p.freshBasis(draft.BasisAsOf, now) {
 		problem(w, 422, "invalid_submission_time", "The validity or measurement time is outside the allowed window", "")
 		return
@@ -106,7 +101,7 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	status, data, err := p.forward(r.Context(), body)
 	if data == nil {
-		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.InstructionID,
+		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.ID,
 			"error", err)
 		problem(w, 502, "upstream_unavailable", "Instruction API unavailable", "")
 		return
@@ -115,7 +110,7 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if status >= 500 {
 		level = slog.LevelWarn
 	}
-	slog.Log(r.Context(), level, "instruction submitted", "user", user, "instruction_id", draft.InstructionID,
+	slog.Log(r.Context(), level, "instruction submitted", "user", user, "instruction_id", draft.ID,
 		"upstream_status", status)
 	contentType := "application/json"
 	if status >= 400 {
@@ -127,7 +122,7 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p submitProxy) freshBasis(basis, now time.Time) bool {
-	return !basis.IsZero() && !basis.Before(now.Add(-p.maxAge)) && !basis.After(now.Add(300*time.Second))
+	return !basis.IsZero() && !basis.Before(now.Add(-min(p.maxAge, 900*time.Second))) && !basis.After(now.Add(300*time.Second))
 }
 
 func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte, error) {

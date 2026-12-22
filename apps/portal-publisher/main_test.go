@@ -278,3 +278,18 @@ func TestAWSOnlyConfigBuildsAWSReadinessClient(t *testing.T) {
 type readinessHTTPFunc func(*http.Request) (*http.Response, error)
 
 func (f readinessHTTPFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestInvalidAWSProfileDoesNotRejectGarageConfiguration(t *testing.T) {
+	isolate(t)
+	t.Setenv("SITE_ID", "site-a")
+	t.Setenv("S3_BUCKET", "garage")
+	t.Setenv("PORTAL_AWS_BUCKET", "aws")
+	t.Setenv("PORTAL_AWS_PROFILE", "")
+	cfg, err := load()
+	if err != nil || cfg.bucket != "garage" || cfg.aws.bucket != "aws" {
+		t.Fatalf("Garage configuration blocked by AWS setup: %v", err)
+	}
+	if _, _, err := cfg.aws.clients(t.Context()); err == nil {
+		t.Fatal("invalid AWS configuration was accepted by the AWS client")
+	}
+}

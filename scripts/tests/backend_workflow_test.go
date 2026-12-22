@@ -190,7 +190,7 @@ func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
 			runtime := "FROM gcr.io/distroless/static-debian13:nonroot"
-			if name == "dispatcher" { // aws_signing_helper links against glibc.
+			if name == "dispatcher" || name == "portal-publisher" { // aws_signing_helper links against glibc.
 				runtime = "FROM gcr.io/distroless/base-debian13:nonroot"
 			}
 			for _, marker := range []string{"go build -trimpath -o /out/" + name + " ./apps/" + name,
@@ -203,7 +203,7 @@ func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
 }
 
 func TestRolesAnywhereImagesBundleSigningHelper(t *testing.T) {
-	for _, name := range []string{"dispatcher", "archiver-go"} {
+	for _, name := range []string{"dispatcher", "archiver-go", "portal-publisher"} {
 		body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
 		for _, marker := range []string{"FROM gcr.io/distroless/base-debian13:nonroot",
 			"/releases/1.8.7/", "sha256sum --check --strict",

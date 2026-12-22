@@ -46,7 +46,7 @@ func load() (settings, error) {
 	if err != nil {
 		return settings{}, err
 	}
-	if err := cfg.aws.load(); err != nil {
+	if err := cfg.aws.load(); err != nil && cfg.bucket == "" {
 		return settings{}, err
 	}
 	if cfg.bucket == "" && cfg.aws.bucket == "" {
@@ -133,17 +133,30 @@ func (cfg settings) run(ctx context.Context) error {
 	}
 	publisher := publish.New(publish.PoolQuerier{Pool: pool}, store, cfg.bucket, cfg.s3Prefix, cfg.portalPrefix, counter)
 	if cfg.aws.bucket != "" {
-		awsStore, ddb, err := cfg.aws.clients(ctx)
-		if err != nil {
-			return err
-		}
 		awsCounter, err := meter.Int64Counter("jammy_portal_aws_publish")
 		if err != nil {
 			return err
 		}
-		publisher.WithAWS(publish.NewAWS(awsStore, cfg.aws.bucket, cfg.portalPrefix, cfg.aws.epoch(ddb), awsCounter))
+		connect := func(ctx context.Context) (publish.AWSStore, func(context.Context) (int64, error), error) {
+			settings := cfg.aws
+			if err := settings.load(); err != nil {
+				return nil, nil, err
+			}
+			store, ddb, err := settings.clients(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return store, settings.epoch(ddb), nil
+		}
 		if cfg.bucket == "" {
-			checks["s3"] = publish.S3Ready(awsStore, cfg.aws.bucket)
+			store, epoch, err := connect(ctx)
+			if err != nil {
+				return err
+			}
+			publisher.WithAWS(publish.NewAWS(store, cfg.aws.bucket, cfg.portalPrefix, epoch, awsCounter))
+			checks["s3"] = publish.S3Ready(store, cfg.aws.bucket)
+		} else {
+			publisher.WithAWS(publish.NewLazyAWS(cfg.aws.bucket, cfg.portalPrefix, connect, awsCounter))
 		}
 	}
 	publisher.InitCounters(ctx)

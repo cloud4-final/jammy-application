@@ -23,6 +23,7 @@ import (
 const (
 	uploadTimeout  = 5 * time.Second
 	queryTimeout   = 10 * time.Second
+	awsBacklog     = 60
 	acquireTimeout = 2 * time.Second
 	uploadWorkers  = 8
 )
@@ -101,7 +102,13 @@ type Publisher struct {
 	retryMinute   *time.Time
 	LastMinute    *time.Time
 	aws           *AWSTarget
+	awsPending    []closedMinute
 	lastPublished atomic.Int64 // unix seconds of the last minute written, 0 before the first
+}
+
+type closedMinute struct {
+	minute  time.Time
+	tenants []TenantView
 }
 
 // New joins the S3 prefix and the portal prefix, skipping empty parts.
@@ -178,18 +185,16 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 		if p.bucket != "" {
 			err = p.upload(ctx, tenants, minute)
 		}
-		if p.aws != nil {
-			awsResult, awsErr := p.aws.upload(ctx, tenants, minute)
-			p.aws.counter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("result", awsResult)))
-			if awsErr != nil {
-				slog.WarnContext(ctx, "AWS portal publication failed", "minute", isoformat(minute), "error", awsErr)
+		switch {
+		case p.aws == nil:
+		case p.bucket == "":
+			var awsResult string
+			awsResult, err = p.publishAWS(ctx, closedMinute{minute, tenants})
+			if awsResult == "skipped" {
+				result = "skipped"
 			}
-			if p.bucket == "" {
-				err = awsErr
-				if awsResult == "skipped" {
-					result = "skipped"
-				}
-			}
+		default:
+			p.queueAWS(ctx, closedMinute{minute, tenants})
 		}
 	}
 	switch {
@@ -211,6 +216,32 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 	}
 	p.counter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("result", result)))
 	return result
+}
+
+func (p *Publisher) publishAWS(ctx context.Context, next closedMinute) (string, error) {
+	result, err := p.aws.upload(ctx, next.tenants, next.minute)
+	p.aws.counter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("result", result)))
+	if err != nil {
+		slog.WarnContext(ctx, "AWS portal publication failed", "minute", isoformat(next.minute), "error", err)
+	}
+	return result, err
+}
+
+func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) {
+	if n := len(p.awsPending); n > 0 && p.awsPending[n-1].minute.Equal(next.minute) {
+		p.awsPending[n-1] = next
+	} else {
+		p.awsPending = append(p.awsPending, next)
+	}
+	p.awsPending = p.awsPending[max(len(p.awsPending)-awsBacklog, 0):]
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	for len(p.awsPending) > 0 && ctx.Err() == nil {
+		if _, err := p.publishAWS(ctx, p.awsPending[0]); err != nil {
+			return
+		}
+		p.awsPending = p.awsPending[1:]
+	}
 }
 
 func (p *Publisher) load(ctx context.Context, minute, now time.Time) ([]TenantView, error) {

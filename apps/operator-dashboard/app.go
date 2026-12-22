@@ -49,7 +49,7 @@ func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handle
 			ctx, cancel := requestContext(r)
 			defer cancel()
 			var basis *time.Time
-			err := pool.QueryRow(ctx, submitBasisSQL, float64(cfg.stateMaxAge), keys).Scan(&basis)
+			err := pool.QueryRow(ctx, submitBasisSQL, float64(min(cfg.stateMaxAge, 900)), keys).Scan(&basis)
 			if basis == nil {
 				return time.Time{}, err
 			}

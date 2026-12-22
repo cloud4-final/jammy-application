@@ -36,13 +36,14 @@ func (cfg *awsPortalSettings) load() error {
 		}
 		*entry.dest = val
 	}
-	if cfg.bucket != "" && (cfg.profile == "" || cfg.table == "" || (cfg.holder != "A" && cfg.holder != "B")) {
-		return errors.New("AWS portal publishing requires a profile, lease table and holder A or B")
-	}
+
 	return nil
 }
 
 func (cfg awsPortalSettings) clients(ctx context.Context) (*s3.Client, *dynamodb.Client, error) {
+	if cfg.profile == "" || cfg.table == "" || (cfg.holder != "A" && cfg.holder != "B") {
+		return nil, nil, errors.New("AWS portal publishing requires a profile, lease table and holder A or B")
+	}
 	sdk, err := awsconfig.LoadDefaultConfig(ctx,
 		awsconfig.WithRegion(cfg.region), awsconfig.WithSharedConfigProfile(cfg.profile))
 	if err != nil {
