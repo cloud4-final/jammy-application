@@ -258,7 +258,7 @@ function plantPage(row) {
 }
 
 let basisAsOf;
-let retryBody;
+let retry;
 
 async function read(path, signal, readBasis) {
   const response = await fetch(path, {signal});
@@ -318,7 +318,7 @@ function changePage() {
 openDraft.addEventListener("click", () => {
   draftId = crypto.randomUUID();
   form.reset();
-  retryBody = undefined;
+  retry = undefined;
   document.querySelector("#draft-id").textContent = draftId;
   submitResult.textContent = "";
   form.hidden = false;
@@ -347,14 +347,14 @@ form.addEventListener("submit", async event => {
     return;
   }
   const routing = form.elements.routing.value.split(",").map(value => value.trim()).filter(Boolean);
-  const body = retryBody ?? JSON.stringify({
+  const input = JSON.stringify([target, start, end, routing]);
+  const body = retry?.input === input ? retry.body : JSON.stringify({
     instruction_id: draftId, target_reduction_kw: target,
     basis_as_of: basisAsOf, valid_from: start.toISOString(), valid_until: end.toISOString(),
     ...(routing.length ? {routing_keys: routing} : {}),
   });
-  const draftTarget = JSON.parse(body).target_reduction_kw;
-  if (!window.confirm(`${draftTarget} kW 감축 지시를 전송하시겠습니까?`)) return;
-  retryBody = body;
+  if (!window.confirm(`${target} kW 감축 지시를 전송하시겠습니까?`)) return;
+  retry = {input, body};
 
   submitButton.disabled = true;
   closeDraft.disabled = true;
@@ -370,7 +370,7 @@ form.addEventListener("submit", async event => {
         ` · ${label(states, receipt.status)} · ${time(receipt.received_at)}`);
       void refresh();
     } else {
-      if (response.status < 500) retryBody = undefined;
+      if (response.status < 500) retry = undefined;
       submitResult.textContent = `${receipt.title ?? "전송 실패"} (${response.status})`;
     }
   } catch {

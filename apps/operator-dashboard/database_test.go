@@ -217,9 +217,14 @@ func TestSubmissionBasisBypassesReadCache(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), `UPDATE jammy.latest_state SET event_time = now() - interval '1000 seconds' WHERE routing_key = 'solar-a'`); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	at, err := h.post.basis(r, []string{"solar-a", "solar-b"})
-	if err != nil || !at.IsZero() {
-		t.Fatalf("stale target accepted: %v, %v", at, err)
-	}
+	now := time.Now().UTC()
+	body := fmt.Sprintf(`{"instruction_id":"draft","target_reduction_kw":"1.000","basis_as_of":%q,"valid_from":%q,"valid_until":%q,"routing_keys":["solar-a","solar-b"]}`,
+		now.Format(time.RFC3339), now.Format(time.RFC3339), now.Add(10*time.Minute).Format(time.RFC3339))
+	r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "http://dashboard")
+	r.SetBasicAuth("operator", "password")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	assertStatus(t, w, 422)
 }

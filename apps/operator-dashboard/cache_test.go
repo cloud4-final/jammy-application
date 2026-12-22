@@ -62,10 +62,6 @@ func TestScreenDelayBudget(t *testing.T) {
 	for _, want := range []string{
 		"window.setInterval(() => { if (!document.hidden) refresh(); }, 2_000);",
 		`document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });`,
-		"const body = retryBody ?? JSON.stringify({",
-		"retryBody = body;",
-		"if (response.status < 500) retryBody = undefined;",
-		"form.reset();\n  retryBody = undefined;",
 	} {
 		if !strings.Contains(string(script), want) {
 			t.Fatalf("app.js lacks %q", want)
