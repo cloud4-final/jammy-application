@@ -337,8 +337,8 @@ func TestCheckJobsRunInParallel(t *testing.T) {
 	}
 	for _, line := range []string{
 		"    needs: changes\n",
-		"    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.changes.outputs.backend == 'true')\n",
-		"arm: [mvp, split]", `run: make e2e ARM="$ARM"`} {
+		"    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'\n",
+		`arm: ${{ fromJSON(github.event_name == 'pull_request' && '["mvp"]' || '["mvp","split"]') }}`, `run: make e2e ARM="$ARM"`} {
 		contains(t, job(t, "e2e"), line)
 	}
 	images := job(t, "images")
