@@ -219,6 +219,108 @@ func (d *Dispatcher) dispatchOne(ctx, stop, gateway context.Context, seen []stri
 	return id, true, d.finalize(ctx, inst.id, generation, active.Epoch)
 }
 
+type delivery struct {
+	inst *claimed
+	cmd  command
+}
+
+func (d *Dispatcher) DispatchBatch(ctx, stop, gateway context.Context, limit int) error {
+	active := d.ActiveLease(ctx)
+	if !active.Active {
+		return nil
+	}
+	generation := d.leader.Generation()
+	started := time.Now()
+	seen := make([]string, 0, limit)
+	claimedIDs := make([]string, 0, limit)
+	groups := make([][]delivery, 0)
+	positions := make(map[string]int)
+	for range limit {
+		if ctx.Err() != nil || stop.Err() != nil || d.ActiveLease(ctx) != active || d.leader.Generation() != generation {
+			return nil
+		}
+		inst, pending, id, _, err := d.claim(ctx, generation, active.Epoch, seen)
+		if errors.Is(err, errFenceLost) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			break
+		}
+		seen = append(seen, id)
+		if inst == nil {
+			continue
+		}
+		claimedIDs = append(claimedIDs, inst.id)
+		for _, cmd := range pending {
+			position, ok := positions[cmd.assetID]
+			if !ok {
+				position = len(groups)
+				positions[cmd.assetID] = position
+				groups = append(groups, nil)
+			}
+			groups[position] = append(groups[position], delivery{inst, cmd})
+		}
+	}
+	if len(claimedIDs) == 0 {
+		return nil
+	}
+	defer func() { d.duration.Record(ctx, time.Since(started).Seconds()) }()
+	complete, err := d.deliver(ctx, stop, gateway, groups, generation, active.Epoch)
+	if !complete || err != nil {
+		return err
+	}
+	for _, id := range claimedIDs {
+		if ctx.Err() != nil || stop.Err() != nil || d.ActiveLease(ctx) != active || d.leader.Generation() != generation {
+			return nil
+		}
+		if err := d.finalize(ctx, id, generation, active.Epoch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Dispatcher) deliver(ctx, stop, gateway context.Context, groups [][]delivery, generation, epoch int64) (bool, error) {
+	sem := make(chan struct{}, sendConcurrency)
+	var wg sync.WaitGroup
+	var halt atomic.Bool
+	var failure atomic.Pointer[error]
+	for _, group := range groups {
+		if halt.Load() || stop.Err() != nil || ctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		if halt.Load() || stop.Err() != nil || ctx.Err() != nil {
+			<-sem
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			for _, item := range group {
+				if halt.Load() || stop.Err() != nil || ctx.Err() != nil {
+					return
+				}
+				ok, err := d.send(ctx, gateway, item.inst, item.cmd, generation, epoch)
+				if err != nil {
+					failure.CompareAndSwap(nil, &err)
+				}
+				if err != nil || !ok {
+					halt.Store(true)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if err := failure.Load(); err != nil {
+		return false, *err
+	}
+	return !halt.Load() && stop.Err() == nil && ctx.Err() == nil, nil
+}
+
 // rankingTx runs fn in a leader transaction that commits only while the
 // persisted leader generation and site lease still match generation and epoch.
 func (d *Dispatcher) rankingTx(ctx context.Context, generation, epoch int64, fn func(leader.DB) error) error {

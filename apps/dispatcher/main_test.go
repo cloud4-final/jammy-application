@@ -449,6 +449,10 @@ func (d *fakeDispatcher) DispatchNext(context.Context, context.Context, context.
 	}
 	return "instruction", err
 }
+func (d *fakeDispatcher) DispatchBatch(context.Context, context.Context, context.Context, int) error {
+	_, err := d.dispatch()
+	return err
+}
 func (d *fakeDispatcher) PendingStats(context.Context) (int64, float64, error) {
 	return d.pendingCount, d.pendingAge, nil
 }

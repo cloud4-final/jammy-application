@@ -188,3 +188,8 @@ Each cycle skips instructions already considered in that cycle. An instruction
 waiting for active curtailment stays eligible for a later cycle while other
 instructions can proceed. Pending gauges track due, unexpired instructions on
 the active leader. Filter the gauges by the active leader and lease gauges.
+
+`DISPATCH_BATCH_ENABLED` defaults to `false`. When enabled, the dispatcher
+allocates at most 100 instructions within one cycle, then sends in claim order
+per asset with at most eight assets sending concurrently. The next cycle
+reclaims unfinished instructions through their existing command IDs.

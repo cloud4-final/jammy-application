@@ -54,6 +54,7 @@ type settings struct {
 	gatewayURL       string
 	commandTimeout   time.Duration
 	cycleTimeout     time.Duration
+	batchDispatch    bool
 	statementTimeout time.Duration
 	lockTimeout      time.Duration
 	poll             time.Duration
@@ -144,6 +145,13 @@ func load() (settings, error) {
 	}
 	if cfg.tolerance, err = compliance.ParseTolerance(tolerance); err != nil {
 		return settings{}, err
+	}
+	batch, err := config.Lookup("DISPATCH_BATCH_ENABLED", "false")
+	if err != nil {
+		return settings{}, err
+	}
+	if cfg.batchDispatch, err = config.ParseBool(batch); err != nil {
+		return settings{}, errors.New("DISPATCH_BATCH_ENABLED must be true or false")
 	}
 	enabled, err := config.Lookup("CONTROL_EVENTS_ENABLED", "false")
 	if err != nil {
@@ -616,26 +624,28 @@ type cycleLeader interface {
 type cycleDispatcher interface {
 	ActiveLease(ctx context.Context) lease.State
 	DispatchNext(ctx, stop, gateway context.Context, seen []string) (string, error)
+	DispatchBatch(ctx, stop, gateway context.Context, limit int) error
 	PendingStats(context.Context) (int64, float64, error)
 	Expire(ctx context.Context) error
 	RefreshRanking(ctx context.Context) error
 }
 
 type loop struct {
-	leader       cycleLeader
-	dispatcher   cycleDispatcher
-	compliance   func(context.Context, leader.DB) (compliance.Verdicts, error)
-	verdicts     metric.Int64Counter
-	pending      metric.Int64Gauge
-	oldest       metric.Float64Gauge
-	renew        chan struct{}
-	poll         time.Duration
-	cycleTimeout time.Duration
-	isLeader     metric.Int64Gauge
-	leaseActive  metric.Int64Gauge
-	cycleErrors  metric.Int64Counter
-	transitions  metric.Int64Counter
-	reported     int64 // leader generation last logged; 0 when not leader
+	leader        cycleLeader
+	dispatcher    cycleDispatcher
+	compliance    func(context.Context, leader.DB) (compliance.Verdicts, error)
+	verdicts      metric.Int64Counter
+	pending       metric.Int64Gauge
+	oldest        metric.Float64Gauge
+	renew         chan struct{}
+	poll          time.Duration
+	cycleTimeout  time.Duration
+	batchDispatch bool
+	isLeader      metric.Int64Gauge
+	leaseActive   metric.Int64Gauge
+	cycleErrors   metric.Int64Counter
+	transitions   metric.Int64Counter
+	reported      int64 // leader generation last logged; 0 when not leader
 }
 
 // stageError names the cycle step that failed.
@@ -689,7 +699,7 @@ func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter
 		return nil, err
 	}
 	l := &loop{
-		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll, cycleTimeout: cfg.cycleTimeout,
+		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll, cycleTimeout: cfg.cycleTimeout, batchDispatch: cfg.batchDispatch,
 		isLeader: isLeader, leaseActive: leaseActive, cycleErrors: cycleErrors, transitions: transitions,
 		verdicts: verdicts, pending: pending, oldest: oldest,
 		compliance: func(ctx context.Context, tx leader.DB) (compliance.Verdicts, error) {
@@ -742,19 +752,8 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 		if !leaseActive {
 			return nil
 		}
-		seen := make([]string, 0, maxInstructionsPerCycle)
-		for range maxInstructionsPerCycle {
-			if db.Err() != nil || stop.Err() != nil {
-				break
-			}
-			id, err := l.dispatcher.DispatchNext(db, stop, work, seen)
-			if err != nil {
-				return atStage(stageDispatch, err)
-			}
-			if id == "" {
-				break
-			}
-			seen = append(seen, id)
+		if err := l.dispatch(db, stop, work); err != nil {
+			return atStage(stageDispatch, err)
 		}
 		// A long dispatch is not a failure: the rest of the cycle gets a new bound.
 		if db.Err() != nil {
@@ -848,4 +847,26 @@ func main() {
 		os.Exit(1)
 	}
 	lifecycle.Run(cfg.run, cfg.ShutdownTimeout)
+}
+
+func (l *loop) dispatch(db, stop, work context.Context) error {
+	if l.batchDispatch {
+		return l.dispatcher.DispatchBatch(db, stop, work, maxInstructionsPerCycle)
+	}
+
+	seen := make([]string, 0, maxInstructionsPerCycle)
+	for range maxInstructionsPerCycle {
+		if db.Err() != nil || stop.Err() != nil {
+			break
+		}
+		id, err := l.dispatcher.DispatchNext(db, stop, work, seen)
+		if err != nil {
+			return err
+		}
+		if id == "" {
+			break
+		}
+		seen = append(seen, id)
+	}
+	return nil
 }
