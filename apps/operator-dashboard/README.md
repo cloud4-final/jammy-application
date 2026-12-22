@@ -79,8 +79,8 @@ Open `http://127.0.0.1:8080` and sign in with the dashboard credentials.
 조회가 실패하거나 필요한 계량이 오래됐으면 제출은 HTTP 422를 반환한다.
 
 `/api/overview`, `/api/instructions`, `/api/ranking`, `/api/anomalies`의 query 없는
-응답은 인증 뒤 pod마다 5초 동안 cache하며, 동시 요청은 DB query 하나를 공유한다.
-화면은 30초마다 갱신하고 숨은 탭에서는 멈춘다.
+응답은 인증 뒤 pod마다 1초 동안 cache하며, 동시 요청은 DB query 하나를 공유한다.
+화면은 2초마다 갱신하고 숨은 탭에서는 멈춘다.
 
 ### AWS proxy
 

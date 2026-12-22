@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const readCacheTTL = 5 * time.Second
+const readCacheTTL = time.Second
 
 type readCache struct {
 	ttl     time.Duration

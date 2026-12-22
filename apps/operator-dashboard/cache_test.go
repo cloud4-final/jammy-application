@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -47,5 +48,23 @@ func TestReadCacheDoesNotKeepErrors(t *testing.T) {
 	}
 	if queries != 2 {
 		t.Fatalf("queries = %d", queries)
+	}
+}
+
+func TestScreenDelayBudget(t *testing.T) {
+	if readCacheTTL != time.Second {
+		t.Fatalf("read cache TTL = %s", readCacheTTL)
+	}
+	script, err := assets.ReadFile(assetsPath + "app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"window.setInterval(() => { if (!document.hidden) refresh(); }, 2_000);",
+		`document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });`,
+	} {
+		if !strings.Contains(string(script), want) {
+			t.Fatalf("app.js lacks %q", want)
+		}
 	}
 }
