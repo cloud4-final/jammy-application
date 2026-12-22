@@ -615,7 +615,8 @@ type cycleLeader interface {
 
 type cycleDispatcher interface {
 	ActiveLease(ctx context.Context) lease.State
-	DispatchOne(ctx, stop, gateway context.Context) (bool, error)
+	DispatchNext(ctx, stop, gateway context.Context, seen []string) (string, error)
+	PendingStats(context.Context) (int64, float64, error)
 	Expire(ctx context.Context) error
 	RefreshRanking(ctx context.Context) error
 }
@@ -625,6 +626,8 @@ type loop struct {
 	dispatcher   cycleDispatcher
 	compliance   func(context.Context, leader.DB) (compliance.Verdicts, error)
 	verdicts     metric.Int64Counter
+	pending      metric.Int64Gauge
+	oldest       metric.Float64Gauge
 	renew        chan struct{}
 	poll         time.Duration
 	cycleTimeout time.Duration
@@ -677,10 +680,18 @@ func newLoop(ld cycleLeader, d cycleDispatcher, cfg settings, meter metric.Meter
 	for _, result := range []string{"met", "not_met", "no_data"} {
 		verdicts.Add(context.Background(), 0, metric.WithAttributes(attribute.String("result", result)))
 	}
+	pending, err := meter.Int64Gauge("jammy_dispatcher_pending_instructions")
+	if err != nil {
+		return nil, err
+	}
+	oldest, err := meter.Float64Gauge("jammy_dispatcher_oldest_pending_seconds")
+	if err != nil {
+		return nil, err
+	}
 	l := &loop{
 		leader: ld, dispatcher: d, renew: make(chan struct{}, 1), poll: cfg.poll, cycleTimeout: cfg.cycleTimeout,
 		isLeader: isLeader, leaseActive: leaseActive, cycleErrors: cycleErrors, transitions: transitions,
-		verdicts: verdicts,
+		verdicts: verdicts, pending: pending, oldest: oldest,
 		compliance: func(ctx context.Context, tx leader.DB) (compliance.Verdicts, error) {
 			return compliance.Check(ctx, tx, cfg.graceSeconds, cfg.tolerance)
 		},
@@ -731,17 +742,19 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 		if !leaseActive {
 			return nil
 		}
+		seen := make([]string, 0, maxInstructionsPerCycle)
 		for range maxInstructionsPerCycle {
 			if db.Err() != nil || stop.Err() != nil {
 				break
 			}
-			claimed, err := l.dispatcher.DispatchOne(db, stop, work)
+			id, err := l.dispatcher.DispatchNext(db, stop, work, seen)
 			if err != nil {
 				return atStage(stageDispatch, err)
 			}
-			if !claimed {
+			if id == "" {
 				break
 			}
+			seen = append(seen, id)
 		}
 		// A long dispatch is not a failure: the rest of the cycle gets a new bound.
 		if db.Err() != nil {
@@ -755,6 +768,12 @@ func (l *loop) cycle(work, stop context.Context) time.Duration {
 		if err := l.dispatcher.Expire(db); err != nil {
 			return atStage("expire", err)
 		}
+		count, oldest, err := l.dispatcher.PendingStats(db)
+		if err != nil {
+			return atStage("pending", err)
+		}
+		l.pending.Record(work, count)
+		l.oldest.Record(work, oldest)
 		if err := l.dispatcher.RefreshRanking(db); err != nil {
 			return atStage("ranking", err)
 		}

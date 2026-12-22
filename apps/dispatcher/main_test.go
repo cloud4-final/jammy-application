@@ -440,10 +440,15 @@ type fakeDispatcher struct {
 func (d *fakeDispatcher) ActiveLease(context.Context) lease.State {
 	return lease.State{Active: d.active()}
 }
-func (d *fakeDispatcher) DispatchOne(context.Context, context.Context, context.Context) (bool, error) {
-	return d.dispatch()
+func (d *fakeDispatcher) DispatchNext(context.Context, context.Context, context.Context, []string) (string, error) {
+	ok, err := d.dispatch()
+	if !ok {
+		return "", err
+	}
+	return "instruction", err
 }
-func (d *fakeDispatcher) Expire(context.Context) error { d.expired++; return d.expireErr }
+func (d *fakeDispatcher) PendingStats(context.Context) (int64, float64, error) { return 0, 0, nil }
+func (d *fakeDispatcher) Expire(context.Context) error                         { d.expired++; return d.expireErr }
 func (d *fakeDispatcher) RefreshRanking(context.Context) error {
 	d.refreshed++
 	return d.refreshErr

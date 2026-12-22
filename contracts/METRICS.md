@@ -49,10 +49,12 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Dispatcher | `jammy_dispatcher_is_leader` | — |
 | Dispatcher | `jammy_dispatcher_lease_active` | — |
 | Dispatcher | `jammy_dispatcher_commands_total` | `result` (`acked`, `stale_epoch`, `timeout`, `error`), `reason` (`4xx`, `5xx`, `transport`; absent when `result="acked"`) |
-| Dispatcher | `jammy_dispatcher_cycle_errors_total` | `stage` (`acquire`, `dispatch`, `expire`, `ranking`, `compliance`; one per failed cycle) |
+| Dispatcher | `jammy_dispatcher_cycle_errors_total` | `stage` (`acquire`, `dispatch`, `expire`, `pending`, `ranking`, `compliance`; one per failed cycle) |
 | Dispatcher | `jammy_dispatcher_leader_transitions_total` | `kind` (`acquired`, `lost`, `lease_acquired`, `lease_lost`, `lease_fenced`) |
 | Dispatcher | `jammy_dispatcher_compliance_total` | `result` (`met`, `not_met`, `no_data`); every series starts at 0 |
 | Dispatcher | `jammy_dispatcher_dispatch_duration_seconds` | — |
+| Dispatcher | `jammy_dispatcher_pending_instructions` | — (due and unexpired accepted or dispatching instructions on the active leader) |
+| Dispatcher | `jammy_dispatcher_oldest_pending_seconds` | — (age since receipt of the oldest eligible instruction, 0 when empty) |
 | Dispatcher | `jammy_dispatcher_sqs_total` | `result` (`inserted`, `duplicate`, `expired`, `conflict`, `invalid`, `error`); every series starts at 0 when `SQS_QUEUE_URL` is set. `invalid` includes messages whose router signature fails |
 | Dispatcher | `jammy_dispatcher_control_events_total` | `result` (`published` for events, `error` for failed relay cycles); present when control events are enabled |
 | Dispatcher | `jammy_dispatcher_control_events_backlog` | — (unpublished outbox rows at the last relay cycle) |

@@ -65,18 +65,18 @@ type Options struct {
 }
 
 type Dispatcher struct {
-	http    *http.Client
-	url     string
-	leader  Leader
-	lease   *lease.Lease
+	http         *http.Client
+	url          string
+	leader       Leader
+	lease        *lease.Lease
 	timeout      time.Duration
 	maxAge       time.Duration
 	minRemaining time.Duration
 	mode         string
-	ranking *ranking.Allocator
-	events  bool
-	siteID  string
-	clock   func() time.Time
+	ranking      *ranking.Allocator
+	events       bool
+	siteID       string
+	clock        func() time.Time
 	// rankingFence checks the ranking fence; a test hook around checkRankingFence.
 	rankingFence func(ctx context.Context, tx leader.DB, generation, epoch int64) error
 	commands     metric.Int64Counter
@@ -159,18 +159,28 @@ type command struct {
 // is left for the next cycle or leader to finalize. claimed is true when an
 // instruction was claimed.
 func (d *Dispatcher) DispatchOne(ctx, stop, gateway context.Context) (bool, error) {
+	_, didWork, err := d.dispatchOne(ctx, stop, gateway, nil)
+	return didWork, err
+}
+
+func (d *Dispatcher) DispatchNext(ctx, stop, gateway context.Context, seen []string) (string, error) {
+	id, _, err := d.dispatchOne(ctx, stop, gateway, seen)
+	return id, err
+}
+
+func (d *Dispatcher) dispatchOne(ctx, stop, gateway context.Context, seen []string) (string, bool, error) {
 	active := d.ActiveLease(ctx)
 	if !active.Active {
-		return false, nil
+		return "", false, nil
 	}
 	generation := d.leader.Generation()
 	started := time.Now()
-	inst, pending, didWork, err := d.claim(ctx, generation, active.Epoch)
+	inst, pending, id, didWork, err := d.claim(ctx, generation, active.Epoch, seen)
 	if errors.Is(err, errFenceLost) {
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil || inst == nil {
-		return didWork, err
+		return id, didWork, err
 	}
 	defer func() { d.duration.Record(ctx, time.Since(started).Seconds()) }()
 
@@ -201,12 +211,12 @@ func (d *Dispatcher) DispatchOne(ctx, stop, gateway context.Context) (bool, erro
 	}
 	wg.Wait()
 	if err := failure.Load(); err != nil {
-		return true, *err
+		return id, true, *err
 	}
 	if halt.Load() || stop.Err() != nil || ctx.Err() != nil {
-		return true, nil
+		return id, true, nil
 	}
-	return true, d.finalize(ctx, inst.id, generation, active.Epoch)
+	return id, true, d.finalize(ctx, inst.id, generation, active.Epoch)
 }
 
 // rankingTx runs fn in a leader transaction that commits only while the
@@ -289,29 +299,32 @@ func (d *Dispatcher) RefreshRanking(ctx context.Context) error {
 	return err
 }
 
-func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64) (*claimed, []command, bool, error) {
+func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64, seen []string) (*claimed, []command, string, bool, error) {
 	var inst *claimed
 	var pending []command
 	var didWork bool
+	var id string
 	tx := func(fn func(leader.DB) error) error { return d.leader.Tx(ctx, fn) }
 	if d.mode == ModeRanking {
 		tx = func(fn func(leader.DB) error) error { return d.rankingTx(ctx, generation, epoch, fn) }
 	}
 	err := tx(func(tx leader.DB) error {
-		inst, pending, didWork = nil, nil, false
+		inst, pending, id, didWork = nil, nil, "", false
 		var row claimed
 		err := tx.QueryRow(ctx, `
 			SELECT instruction_id, body, (target_reduction_kw * 1000)::bigint, valid_until, status
 			FROM jammy.instructions
 			WHERE status IN ('accepted','dispatching') AND valid_from <= now() AND now() < valid_until
+ AND NOT (instruction_id::text = ANY(coalesce($1::text[], ARRAY[]::text[])))
 			ORDER BY (status = 'dispatching') DESC, received_at, instruction_id
-			LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&row.id, &row.body, &row.targetMilli, &row.validUntil, &row.status)
+			LIMIT 1 FOR UPDATE SKIP LOCKED`, seen).Scan(&row.id, &row.body, &row.targetMilli, &row.validUntil, &row.status)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
+		id = row.id
 		if row.status == "accepted" {
 			hasCommands, activeExcluded, err := d.allocate(ctx, tx, &row, generation, epoch)
 			if err != nil {
@@ -385,7 +398,7 @@ func (d *Dispatcher) claim(ctx context.Context, generation, epoch int64) (*claim
 		didWork = true
 		return nil
 	})
-	return inst, pending, didWork, err
+	return inst, pending, id, didWork, err
 }
 
 // routingKeys returns the stored body's routing keys: nil for all assets.
@@ -563,4 +576,17 @@ func (d *Dispatcher) Expire(ctx context.Context) error {
 		}
 	}
 	return err
+}
+
+func (d *Dispatcher) PendingStats(ctx context.Context) (int64, float64, error) {
+	var count int64
+	var oldest float64
+	err := d.leader.Tx(ctx, func(tx leader.DB) error {
+		return tx.QueryRow(ctx, `
+			SELECT count(*), greatest(0, extract(epoch FROM (now() - min(received_at))))::double precision
+			FROM jammy.instructions
+			WHERE status IN ('accepted','dispatching') AND valid_from <= now() AND now() < valid_until
+		`).Scan(&count, &oldest)
+	})
+	return count, oldest, err
 }
