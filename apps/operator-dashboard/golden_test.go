@@ -194,6 +194,7 @@ func TestDecodedResponseParity(t *testing.T) {
 	writable := testDatabase(t, dsn)
 	pool := testDashboardPool(t, dsn)
 	h := newApp(pool, testSettings(), nil)
+	h.(*app).cache.ttl = 0
 
 	t.Run("empty database", func(t *testing.T) {
 		checkGolden(t, h, emptyGoldenCases())

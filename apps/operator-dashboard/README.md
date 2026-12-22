@@ -78,6 +78,10 @@ Open `http://127.0.0.1:8080` and sign in with the dashboard credentials.
 `now < valid_until <= now + 900s`를 서명 전에 검사한다.
 조회가 실패하거나 필요한 계량이 오래됐으면 제출은 HTTP 422를 반환한다.
 
+`/api/overview`, `/api/instructions`, `/api/ranking`, `/api/anomalies`의 query 없는
+응답은 인증 뒤 pod마다 5초 동안 cache하며, 동시 요청은 DB query 하나를 공유한다.
+화면은 30초마다 갱신하고 숨은 탭에서는 멈춘다.
+
 ### AWS proxy
 
 Set `DASHBOARD_READ_URL` to the private edge HTTP origin and
@@ -93,6 +97,9 @@ viewer origin, `INSTRUCTION_API_URL` to the private router origin, and
 `DASHBOARD_HMAC_SECRET=secretsmanager://jammy/dashboard-hmac`.
 Use the same signing secret that the on-premises instruction API accepts.
 Disable the write flag to return the proxy to read-only mode.
+
+A 5xx response from one edge goes straight to the snapshot fallback. The proxy
+tries the next edge only after a connection failure or a timeout.
 
 A submission with `routing_keys` needs `X-Jammy-Target-As-Of` from the upstream
 dashboard. The upstream sends it for `GET /api/overview?routing_key=...` only when

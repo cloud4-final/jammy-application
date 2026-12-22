@@ -395,5 +395,6 @@ form.addEventListener("submit", async event => {
 });
 
 window.addEventListener("hashchange", changePage);
-window.setInterval(refresh, 10_000);
+window.setInterval(() => { if (!document.hidden) refresh(); }, 30_000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 changePage();

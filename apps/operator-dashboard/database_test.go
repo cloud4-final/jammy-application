@@ -124,6 +124,7 @@ func TestDashboardReconnectsAfterStandbyPromotion(t *testing.T) {
 	}
 	pool := testDashboardPool(t, dsn)
 	h := newApp(pool, testSettings(), nil)
+	h.(*app).cache.ttl = 0
 	probe := adminProbe(0, func(ctx context.Context) bool { return pool.Ping(ctx) == nil })
 	assertStatus(t, get(h, "/api/overview"), 200)
 	assertReadiness(t, probe, 200, "ok")
@@ -185,5 +186,43 @@ func TestOverviewReportsTargetBasisOnlyWhenEveryTargetIsFresh(t *testing.T) {
 		if (w.Header().Get("X-Jammy-Target-As-Of") != "") != verified || w.Header().Get("X-Jammy-As-Of") == "" {
 			t.Fatalf("query %q headers %v", query, w.Header())
 		}
+	}
+}
+
+func TestDefaultQueriesAreCachedBehindAuthentication(t *testing.T) {
+	id := startPostgres(t, postgresImage)
+	pool := testDatabase(t, "postgres://postgres:test@"+published(t, id)+"/postgres?sslmode=disable")
+	h := newApp(pool, testSettings(), nil).(*app)
+	get := func(target string, auth bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		if auth {
+			r.SetBasicAuth("operator", "password")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	plants := func(target string) string {
+		w := get(target, true)
+		assertStatus(t, w, 200)
+		return w.Body.String()
+	}
+	before, detail := plants("/api/overview"), plants("/api/overview?other=1")
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100);
+		INSERT INTO jammy.latest_state VALUES ('solar-a','solar',40,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	if plants("/api/overview") != before {
+		t.Fatal("default query was not cached")
+	}
+	if plants("/api/overview?other=1") == detail {
+		t.Fatal("non-default query was cached")
+	}
+	assertStatus(t, get("/api/overview", false), 401)
+	h.cache.ttl = 0
+	h.cache.entries = nil
+	if plants("/api/overview") == before {
+		t.Fatal("cache did not refresh")
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -149,5 +150,38 @@ func TestProxyIncompleteSnapshotOverviewNeverReachesRouter(t *testing.T) {
 		if status != 422 || calls != 0 {
 			t.Fatalf("overview %s: status %d, router calls %d", overview, status, calls)
 		}
+	}
+}
+
+func TestProxyDoesNotRetry5xxOnAnotherPeer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first func(http.ResponseWriter)
+		calls int64
+	}{
+		{"5xx", func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) }, 1},
+		{"connection failure", func(http.ResponseWriter) { panic(http.ErrAbortHandler) }, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int64
+			edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if calls.Add(1) == 1 {
+					tc.first(w)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer edge.Close()
+			transport := &http.Transport{DisableKeepAlives: true}
+			transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, edge.Listener.Addr().String())
+			}
+			p := &readProxy{origin: "http://localhost", client: &http.Client{Transport: transport},
+				peers: func(context.Context, string) ([]string, error) { return []string{"10.0.0.1", "10.0.0.2"}, nil }}
+			_, err := p.fetch(httptest.NewRequest(http.MethodGet, "/api/overview", nil), "/api/overview")
+			if (err == nil) != (tc.calls == 2) || calls.Load() != tc.calls {
+				t.Fatalf("edge calls = %d, error %v", calls.Load(), err)
+			}
+		})
 	}
 }

@@ -36,14 +36,15 @@ var assetTime = func() time.Time {
 }()
 
 type app struct {
-	pool *pgxpool.Pool
-	cfg  settings
-	post submitProxy
-	read *readProxy
+	cache readCache
+	pool  *pgxpool.Pool
+	cfg   settings
+	post  submitProxy
+	read  *readProxy
 }
 
 func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handler {
-	return &app{pool: pool, cfg: cfg, post: submitProxy{
+	return &app{pool: pool, cfg: cfg, cache: readCache{ttl: readCacheTTL}, post: submitProxy{
 		upstream: cfg.upstream, secret: cfg.secret, client: upstream, now: time.Now,
 		maxAge: time.Duration(cfg.stateMaxAge) * time.Second,
 		basis: func(r *http.Request, keys []string) (time.Time, error) {
@@ -194,7 +195,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/static/":
 		serveAsset(w, r, path.Clean(strings.TrimLeft(strings.TrimPrefix(p, matched), "/")))
 	case "/api/overview":
-		data, err := overview(ctx, a.pool, a.cfg.stateMaxAge)
+		data, err := a.cached(ctx, r, matched, func(ctx context.Context) (any, error) {
+			return overview(ctx, a.pool, a.cfg.stateMaxAge)
+		})
 		if result, ok := data.(Overview); err == nil && ok && result.BasisAsOf != nil {
 			w.Header().Set(basisHeader, result.BasisAsOf.UTC().Format(time.RFC3339Nano))
 		}
@@ -207,7 +210,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		queryResponse(w, matched, data, err)
 	case "/api/instructions":
 		if limit, ok := integerQuery(w, r, "limit", 50, 200); ok {
-			data, err := instructions(ctx, a.pool, limit)
+			data, err := a.cached(ctx, r, matched, func(ctx context.Context) (any, error) {
+				return instructions(ctx, a.pool, limit)
+			})
 			queryResponse(w, matched, data, err)
 		}
 	case "/api/instructions/":
@@ -219,11 +224,15 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data, err := instructionDetail(ctx, a.pool, id)
 		queryResponse(w, matched, data, err)
 	case "/api/ranking":
-		data, err := ranking(ctx, a.pool, a.cfg.stateMaxAge)
+		data, err := a.cached(ctx, r, matched, func(ctx context.Context) (any, error) {
+			return ranking(ctx, a.pool, a.cfg.stateMaxAge)
+		})
 		queryResponse(w, matched, data, err)
 	case "/api/anomalies":
 		if minutes, ok := integerQuery(w, r, "minutes", 60, 1440); ok {
-			data, err := anomalies(ctx, a.pool, minutes)
+			data, err := a.cached(ctx, r, matched, func(ctx context.Context) (any, error) {
+				return anomalies(ctx, a.pool, minutes)
+			})
 			queryResponse(w, matched, data, err)
 		}
 	case "/api/plants/":
@@ -240,6 +249,13 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		data, err := plantDetail(ctx, a.pool, id, instructionID, a.cfg.stateMaxAge, a.cfg.graceSeconds)
 		queryResponse(w, matched, data, err)
 	}
+}
+
+func (a *app) cached(ctx context.Context, r *http.Request, key string, query func(context.Context) (any, error)) (any, error) {
+	if r.URL.RawQuery != "" {
+		return query(ctx)
+	}
+	return a.cache.load(ctx, key, query)
 }
 
 func redirectSlash(w http.ResponseWriter, r *http.Request, newPath string) {

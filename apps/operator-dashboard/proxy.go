@@ -17,6 +17,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
+var errEdgeServer = errors.New("dashboard edge server error")
+
 const snapshotHeader = "X-Jammy-Snapshot-As-Of"
 const basisHeader = "X-Jammy-As-Of"
 const targetBasisHeader = "X-Jammy-Target-As-Of"
@@ -32,6 +34,7 @@ type readProxy struct {
 	origin   string
 	client   *http.Client
 	snapshot func(context.Context) ([]byte, error)
+	peers    func(context.Context, string) ([]string, error)
 }
 
 type proxyResponse struct {
@@ -42,7 +45,7 @@ type proxyResponse struct {
 }
 
 func newProxyApp(cfg settings, client *http.Client, load func(context.Context) ([]byte, error)) http.Handler {
-	p := &readProxy{origin: cfg.readURL, client: client, snapshot: load}
+	p := &readProxy{origin: cfg.readURL, client: client, snapshot: load, peers: net.DefaultResolver.LookupHost}
 	return &app{cfg: cfg, read: p, post: submitProxy{
 		upstream: cfg.upstream, secret: cfg.secret, client: client, now: time.Now,
 		maxAge: time.Duration(cfg.stateMaxAge) * time.Second, origin: cfg.publicOrigin,
@@ -59,7 +62,7 @@ func (p *readProxy) fetch(r *http.Request, path string) (proxyResponse, error) {
 	}
 	addresses := []string{target.Hostname()}
 	if target.Scheme == "http" && net.ParseIP(target.Hostname()) == nil {
-		peers, err := net.DefaultResolver.LookupHost(ctx, target.Hostname())
+		peers, err := p.peers(ctx, target.Hostname())
 		if err != nil || len(peers) == 0 {
 			return proxyResponse{}, errors.New("dashboard edge DNS lookup failed")
 		}
@@ -79,6 +82,9 @@ func (p *readProxy) fetch(r *http.Request, path string) (proxyResponse, error) {
 		if err == nil {
 			return result, nil
 		}
+		if errors.Is(err, errEdgeServer) {
+			break
+		}
 	}
 	return proxyResponse{}, errors.New("dashboard edge unavailable")
 }
@@ -97,7 +103,10 @@ func (p *readProxy) fetchPeer(ctx context.Context, bound time.Duration, host, en
 		return proxyResponse{}, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode >= 500 || res.StatusCode < 200 || (res.StatusCode >= 300 && res.StatusCode < 400) {
+	if res.StatusCode >= 500 {
+		return proxyResponse{}, errEdgeServer
+	}
+	if res.StatusCode < 200 || (res.StatusCode >= 300 && res.StatusCode < 400) {
 		return proxyResponse{}, errors.New("unexpected dashboard edge status")
 	}
 	data, err := boundedBody(res.Body)
