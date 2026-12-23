@@ -1,0 +1,19 @@
+<script>
+(() => {
+  const button = document.getElementById("theme-toggle");
+  const root = document.documentElement, key = "jammy-portal-theme";
+  const systemDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === "light" || saved === "dark") root.dataset.theme = saved;
+  } catch {}
+  const isDark = () => root.dataset.theme === "dark" || (!root.dataset.theme && systemDark());
+  const update = () => button.setAttribute("aria-pressed", String(isDark()));
+  update();
+  button.addEventListener("click", () => {
+    root.dataset.theme = isDark() ? "light" : "dark";
+    try { localStorage.setItem(key, root.dataset.theme); } catch {}
+    update();
+  });
+})();
+</script>

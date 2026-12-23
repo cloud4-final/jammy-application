@@ -150,6 +150,20 @@ returns the non-null `report` value from `/reports/latest`. The object has a
 and labels sample and partial-month data. The original JSON remains available
 for other report formats.
 
+The current Rust image also serves `/welcome`, `/plants`, `/account`,
+`/service-status`, and `/notices`. The last two show the same allow-listed
+snapshot as `/public/status` and show a checking state when it is unavailable.
+They never use a tenant's private metering object. The plant details and map
+only use assets in the signed-in tenant's current aggregate. The map uses the
+registered sites file when it is configured.
+
+`/reports/archive` lists up to 100 published keys under
+`<reports-prefix>/<tenant>/<YYYY-MM>/`. The storage account needs list access
+to that prefix to use the archive. Latest and selected-version reports can
+also be downloaded as `/reports.csv`. The CSV carries the sample/coverage
+label; monthly object reads and export use the same tenant check as the latest
+JSON. When the archive cannot be listed, the latest report is still linked.
+
 ## Dashboard totals and output trend
 
 The signed-in page shows the summed average output, the number of plants and

@@ -1,0 +1,15 @@
+{% extends "sections.html" %}
+{% block title %}서비스 소개 · JAMMY{% endblock %}
+{% block public_links %}<a href="/welcome" aria-current="page">서비스 소개</a><a href="/service-status">서비스 상태</a><a href="/">사업자 포털</a>{% endblock %}
+{% block content %}
+<section class="hero-band"><div class="hero-inner">
+<div><h1>흩어진 태양광과 ESS를 하나의 발전소처럼</h1>
+<p>1분마다 계량을 모으고, 감축 지시가 설비에 도달했는지 확인합니다. 거점 A에 장애가 생기면 점검과 승인 뒤 거점 B가 이어받습니다.</p>
+<div class="actions"><a class="btn primary" href="/">사업자 포털 로그인</a><a class="btn" href="/service-status">서비스 상태</a></div></div>
+{% include "welcome-illustration.html" %}
+</div></section>
+<div class="grid">
+<section class="card hero-card"><h2>사업자 포털</h2><p>내 발전소의 출력과 계량 집계 시각을 확인하고, B1에서 게시한 정산 리포트를 열어봅니다.</p><a class="btn primary" href="/">포털 로그인</a></section>
+<section class="card hero-card"><h2>서비스 상태</h2><p>포털 이용이 가능한지, 계량 데이터가 어느 시각까지 반영됐는지 확인합니다.</p><a class="btn" href="/service-status">현재 상태 열기</a></section>
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% macro logo(label) %}
+<a class="logo" href="/welcome"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{{ label }}</a>
+{% endmacro %}
+{% macro theme() %}
+<button type="button" class="icon-control" id="theme-toggle" aria-label="화면 테마 바꾸기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A8.5 8.5 0 0 1 9 4a8.5 8.5 0 1 0 11 11Z"/></svg></button>
+{% endmacro %}
+{% macro sidebar(page) %}
+<aside class="sidebar">
+{% call logo("JAMMY 사업자 포털") %}{% endcall %}
+<nav aria-label="포털 메뉴">
+<a href="/"{% if page == "home" %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg>대시보드</a>
+<a href="/plants"{% if page == "plants" %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3M8 12a4 4 0 0 1 8 0M4 20h16"/></svg>발전소</a>
+<a href="/reports"{% if page == "reports" %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg>정산 리포트</a>
+<a href="/notices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zm5 3a2 2 0 0 0 4 0"/></svg>공지 · 서비스 상태</a>
+<div class="nav-group">계정</div>
+<a href="/account"{% if page == "account" %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>계정 설정</a>
+<a href="/welcome">서비스 소개</a>
+</nav></aside>
+{% endmacro %}
+{% macro topbar(page, tenant) %}
+<header class="topbar">
+<nav class="crumb" aria-label="현재 위치">사업자 포털 › <b>{{ page }}</b></nav>
+<form class="find-plant" action="/plants" method="get"><input type="search" name="asset" aria-label="발전소 ID" placeholder="발전소 ID 검색" required><button type="submit" class="icon-control" aria-label="발전소 검색"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg></button></form>
+{% call theme() %}{% endcall %}
+<a href="/notices" class="icon-control" aria-label="서비스 공지"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zm5 3a2 2 0 0 0 4 0"/></svg></a>
+{% if !tenant.is_empty() %}<a class="account-chip" href="/account">{{ tenant }} <span>사업자</span></a>{% endif %}
+</header>
+{% endmacro %}

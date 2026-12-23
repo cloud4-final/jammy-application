@@ -28,7 +28,7 @@ x-s3-env: &s3-env
 x-pipeline-env: &pipeline-env
   <<: [*common-env, *db-env]
   PIPELINE_MODE: ${PIPELINE_MODE:-direct-db}
-  NATS_URL: nats://nats:4222
+  NATS_URL: nats://jammy:jammy@nats:4222
 
 x-lease-timing: &lease-timing
   LEASE_TTL_SECONDS: ${LEASE_TTL_SECONDS:-15}

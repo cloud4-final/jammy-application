@@ -1,0 +1,9 @@
+{% extends "workspace.html" %}
+{% block title %}월별 정산 자료 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("reports") %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("월별 정산 자료", "") %}{% endcall %}{% endblock %}
+{% block content %}
+<h1>월별 정산 자료</h1><p><a href="/reports">최신 리포트 열기</a></p>
+<section class="card"><form method="get" action="/reports/archive"><label>정산 월 <input type="month" name="month" value="{{ month }}" required></label> <button type="submit">조회</button></form></section>
+{% if !message.is_empty() %}<p class="card">{{ message }}</p>{% else if versions.is_empty() %}<p class="card">{{ month }}에 게시된 보관본이 없습니다.</p>{% else %}<section class="card"><h2>{{ month }} 게시 버전</h2><ul>{% for version in &versions %}<li><a href="/reports?month={{ month }}&amp;version={{ version }}">{{ version }}</a></li>{% endfor %}</ul>{% if truncated %}<p>최대 100개의 S3 목록 항목을 표시합니다.</p>{% endif %}</section>{% endif %}
+{% endblock %}

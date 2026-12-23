@@ -242,7 +242,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
 <section class="panel" id="reports"><h2>B1 정산 리포트</h2>{{if .Reports}}<p class="muted">가장 최근에 게시한 정산 결과를 확인합니다.</p><a class="btn" href="/reports">최근 정산 리포트 열기</a>{{else}}<p>B1 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
-<script>
+{{template "login"}}<script>
 const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
@@ -296,6 +296,7 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
     loading = true;
     try {
       const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
+      if (signedOut || loginEnded(r)) return;
       if (!r.ok) throw new Error("history " + r.status);
       const h = await r.json();
       pts = h.points.map(p => ({t: Date.parse(p.minute) + 60000, kw: Number(p.total_kw)})).filter(p => Number.isFinite(p.t) && Number.isFinite(p.kw));
@@ -305,7 +306,7 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
       loading = false;
-      {{if not .Live}}later(load);{{end}}
+      {{if not .Live}}if (!signedOut) later(load);{{end}}
     }
   }
   {{if .Live}}document.addEventListener("jammy:metering", e => {
@@ -338,21 +339,25 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
   async function refreshMetering() {
     try {
       const response = await fetch("/status", {cache: "no-store", signal: AbortSignal.timeout(4000)});
+      if (signedOut || loginEnded(response)) return;
       if (response.status === 404 && !data.querySelector("time[datetime]") && data.textContent.trim()) {
         setMeteringState("checking", "계량 반영 상태 확인 중");
         message.textContent = "";
         return;
       }
       if (!response.ok) throw new Error("status " + response.status);
-      data.innerHTML = await response.text();
+      const html = await response.text();
+      if (signedOut) return;
+      data.innerHTML = html;
       message.textContent = "";
     } catch {
+      if (signedOut) return;
       message.textContent = data.querySelector("time[datetime]")
         ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
         : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
       setMeteringState("unavailable", "계량 조회 불가");
     } finally {
-      later(refreshMetering);
+      if (!signedOut) later(refreshMetering);
     }
   }
   message.textContent ? refreshMetering() : later(refreshMetering);

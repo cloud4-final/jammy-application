@@ -1,0 +1,17 @@
+{% extends "workspace.html" %}
+{% block title %}발전소 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("plants") %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("발전소", "") %}{% endcall %}{% endblock %}
+{% block content %}
+{% if let Some(asset) = selected %}<p><a href="/plants">← 발전소 목록</a></p><h1>{{ asset.asset_id }}</h1>{% if let Some(site) = site %}<p>{{ site.name }}</p>{% endif %}
+<section class="card"><h2>최근 계량</h2><dl><dt>1분 구간 시작</dt><dd>{{ view.minute_kst() }}</dd><dt>평균 출력</dt><dd>{{ "{:.2}"|format(asset.avg_kw) }} kW</dd><dt>최소·최대</dt><dd>{{ "{:.2}"|format(asset.min_kw) }} / {{ "{:.2}"|format(asset.max_kw) }} kW</dd><dt>계량 건수</dt><dd>{{ asset.count }}</dd></dl></section>
+{% else %}<h1>발전소</h1><p class="muted">{{ view.tenant_id }} 사업자의 최근 집계를 기준으로 표시합니다.</p>
+{% if !message.is_empty() %}<p class="card">{{ message }}</p>{% endif %}
+{% if !view.assets.is_empty() %}<section class="card scroll"><h2>발전소 목록</h2><table><thead><tr><th scope="col">설비</th><th scope="col" class="num">평균 출력 (kW)</th><th scope="col" class="num">계량 건수</th></tr></thead><tbody>
+{% for asset in &view.assets %}<tr><td><a href="{{ self::asset_url(&asset.asset_id) }}">{{ asset.asset_id }}</a></td><td class="num">{{ "{:.2}"|format(asset.avg_kw) }}</td><td class="num">{{ asset.count }}</td></tr>{% endfor %}</tbody></table></section>
+<section class="card sites-map"><h2>발전소 위치</h2>{% if let Some(map) = map %}
+<svg viewBox="0 0 {{ "{:.0}"|format(map.width) }} {{ "{:.0}"|format(map.height) }}" role="img" aria-label="등록된 발전소 위치">{% for land in &map.land %}<path class="land" d="{{ land }}"/>{% endfor %}
+{% for point in &map.points %}<circle class="point{% if point.charging %} charging{% endif %}" cx="{{ point.x }}" cy="{{ point.y }}" r="{{ point.r }}"><title>{{ point.id }} {{ point.name }}</title></circle>{% endfor %}</svg>
+<ul>{% for point in &map.points %}<li><a href="{{ self::asset_url(&point.id) }}">{{ point.id }}</a> {{ point.name }}</li>{% endfor %}{% for id in &map.unplaced %}<li>{{ id }} · 위치 미등록</li>{% endfor %}</ul>
+{% else %}<p>등록된 좌표가 없습니다. 위치가 등록되면 지도가 표시됩니다.</p>{% endif %}</section>{% endif %}{% endif %}
+{% endblock %}
