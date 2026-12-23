@@ -214,6 +214,12 @@ details .scroll { max-height: 260px; margin-top: 6px; overflow-y: auto; }
   [data-section=instructions] .columns:has(#draft:not([hidden])) { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 14px; align-items: start; }
   [data-section=instructions]:has(#draft:not([hidden])) #open-draft { display: none; }
 }
+@media (min-width: 1360px) and (max-width: 1599px) {
+  [data-section=instructions] .columns:has(#draft:not([hidden])) .flat :is(th, td) { padding-inline: 6px; }
+  [data-section=instructions] .columns:has(#draft:not([hidden])) .flat :is(th, td):first-child { padding-left: 18px; }
+  [data-section=instructions] .columns:has(#draft:not([hidden])) .flat .id { max-width: 170px; }
+  [data-section=instructions] .columns:has(#draft:not([hidden])) .flat td:nth-child(3) { white-space: normal; }
+}
 @media (max-width: 1359px) {
   .columns { display: flex; flex-direction: column; }
   #draft { order: -1; margin-bottom: 12px; }
