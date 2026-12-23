@@ -23,7 +23,14 @@ p{margin:.5rem 0 1rem}
 .card{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:clamp(1rem,3vw,1.3rem);margin:0 0 1rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:14px}
 .grid .card{margin:0}.hero-card .btn{display:flex;width:100%;margin-top:14px}
-.status-grid{margin-top:1rem}
+.status-banner{margin:14px 0;padding:16px 20px;border:1px solid var(--line);border-radius:13px;background:var(--blue-bg);color:var(--ink)}
+.status-banner p{margin:0}
+.status-ok{background:light-dark(#d9f3e4,#163b29);color:light-dark(#164c32,#a1e9ba)}
+.status-warn{background:light-dark(#fff2d7,#3a2a10);color:light-dark(#774b00,#ffcd71)}
+.status-bad{background:light-dark(#fde7e5,#3a1618);color:light-dark(#8b1c13,#ff9ba1)}
+.service-components dl div{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:.85rem 0;border-bottom:1px solid var(--line)}
+.service-components dt,.service-components dd{margin:0;color:var(--ink)}
+.service-components dd{padding:3px 10px;border-radius:999px;background:var(--blue-bg);font-size:.86rem}
 dl{margin:0}dt{color:var(--sub)}dd{margin:0 0 .75rem;font-weight:700;font-variant-numeric:tabular-nums}
 .scroll,.table-wrap{overflow:auto}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
