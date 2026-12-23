@@ -42,7 +42,7 @@ func instrument(meter metric.Meter, next http.Handler) (http.Handler, error) {
 		switch r.URL.Path {
 		case "/events":
 			return
-		case "/", "/healthz", "/status", "/history", "/public/status", "/reports/latest", "/now":
+		case "/", "/healthz", "/status", "/history", "/public/status", "/reports", "/reports/latest", "/now":
 			route = r.URL.Path
 		}
 		duration.Record(r.Context(), time.Since(started).Seconds(), metric.WithAttributes(

@@ -146,8 +146,9 @@ The portal can consume the following proposed envelope from
 
 The portal checks that `tenant_id` matches the authenticated tenant and
 returns the non-null `report` value from `/reports/latest`. The object has a
-1 MiB size limit. The example shows the envelope only. The report fields and
-publication rules still need agreement with the B1 team.
+1 MiB size limit. `/reports` renders the published version 1 report as a table
+and labels sample and partial-month data. The original JSON remains available
+for other report formats.
 
 ## Dashboard totals and output trend
 
@@ -155,6 +156,9 @@ The signed-in page shows the summed average output, the number of plants and
 the meter reading count of the latest minute. The displayed net output
 includes ESS charging as a negative contribution. These come from the same
 `latest.json` object, so the home page reads no extra objects.
+When a public status source and the live stream are both absent, the same
+aggregate shows a signed-in user's meter coverage and flags delays three
+minutes after the end of the latest represented minute.
 
 The "최근 30분 출력" chart calls `GET /history?minutes=30` once a minute.
 `/history` requires the same login and reads

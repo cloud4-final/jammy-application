@@ -1,5 +1,5 @@
 use askama::Template;
-use chrono::{DateTime, FixedOffset, TimeDelta};
+use chrono::{DateTime, FixedOffset, TimeDelta, Utc};
 use jammy_common::timefmt::rfc3339;
 use serde::Deserialize;
 
@@ -59,6 +59,19 @@ impl Metering {
         self.kst()?.checked_add_signed(TimeDelta::minutes(1))
     }
 
+    pub fn metering_state(&self, now: DateTime<Utc>) -> MeteringState {
+        match self.coverage_end() {
+            Some(end) if !self.assets.is_empty() && end <= now => {
+                if now.signed_duration_since(end) > TimeDelta::minutes(3) {
+                    ("delayed", "계량 반영 지연", true)
+                } else {
+                    ("ok", "최근 계량 반영됨", true)
+                }
+            }
+            _ => ("checking", "계량 반영 상태 확인 중", false),
+        }
+    }
+
     pub fn max_kw(&self) -> f64 {
         let outputs = self.assets.iter().map(|asset| asset.avg_kw.abs());
         outputs.fold(0.0, f64::max)
@@ -87,7 +100,10 @@ fn percent(value: f64, largest: f64) -> String {
 pub struct MeteringPage<'a> {
     pub view: &'a Metering,
     pub map: Option<SiteMap>,
+    pub metering_state: Option<MeteringState>,
 }
+
+type MeteringState = (&'static str, &'static str, bool);
 
 #[derive(Template)]
 #[template(path = "portal.html")]
@@ -99,6 +115,7 @@ pub struct HomePage<'a> {
     pub refresh: bool,
     pub live: bool,
     pub unavailable: bool,
+    pub metering_state: Option<MeteringState>,
 }
 
 #[cfg(test)]

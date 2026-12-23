@@ -37,6 +37,7 @@ const service = "portal-web"
 
 const (
 	meteringReadTimeout  = 2 * time.Second
+	meteringFreshMaxAge  = 3 * time.Minute
 	publicSnapshotMaxAge = 3 * time.Minute
 	publicClockSkew      = 30 * time.Second
 
@@ -71,6 +72,7 @@ type statusView struct {
 	StatusCard          bool                 `json:"-"`
 	RefreshMetering     bool                 `json:"-"`
 	MeteringUnavailable bool                 `json:"-"`
+	MeteringState       string               `json:"-"`
 	Sites               map[string]assetSite `json:"-"`
 	Live                bool                 `json:"-"`
 }
@@ -90,6 +92,17 @@ func (v statusView) CoverageEnd() *time.Time {
 	}
 	end := minute.Add(time.Minute).In(portalKST)
 	return &end
+}
+
+func (v statusView) meteringState(now time.Time) string {
+	end := v.CoverageEnd()
+	if end == nil || len(v.Assets) == 0 || end.After(now) {
+		return "checking"
+	}
+	if now.Sub(*end) > meteringFreshMaxAge {
+		return "delayed"
+	}
+	return "ok"
 }
 
 // MaxKW is the largest absolute average among assets, used to scale bars.
@@ -152,15 +165,18 @@ func (p portal) clock() time.Time {
 	return time.Now()
 }
 
-var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent, "add": func(a, b, c float64) float64 { return a + b + c }, "sub": func(a, b, c float64) float64 { return a - b - c }}).Parse(`{{define "metering"}}{{if .Assets}}<div class="kpis"><div><span>순평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
-{{with .CoverageEnd}}<p hidden>집계 시각 <time datetime="{{$.Minute}}">{{$.MinuteKST}}</time></p><div class="muted">이 화면의 계량 <time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "01/02 15:04 KST"}}</time>까지 반영</div>{{end}}
+var page = template.Must(template.New("portal").Funcs(template.FuncMap{"percent": percent, "add": func(a, b, c float64) float64 { return a + b + c }, "sub": func(a, b, c float64) float64 { return a - b - c }}).Parse(`{{define "metering"}}{{with .MeteringState}}<div class="card metering-card" data-state="{{.}}">
+<p class="metering-heading"><span class="badge" aria-hidden="true">●</span><strong>{{if eq . "ok"}}최근 계량 반영됨{{else if eq . "delayed"}}계량 반영 지연{{else if eq . "unavailable"}}계량 조회 불가{{else}}계량 반영 상태 확인 중{{end}}</strong></p>
+{{if or (eq . "ok") (eq . "delayed")}}{{with $.CoverageEnd}}<p class="muted">계량 반영 기준 <time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "01/02 15:04 KST"}}</time></p>{{end}}{{end}}
+</div>{{end}}{{if not .MeteringUnavailable}}{{if .Assets}}<div class="kpis"><div><span>순평균 출력</span><b>{{printf "%.1f" .TotalKW}} kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>{{len .Assets}}곳</b></div><div><span>계량 건수</span><b>{{.TotalCount}}건</b></div></div>{{end}}
+{{with .CoverageEnd}}<p hidden>집계 시각 <time datetime="{{$.Minute}}">{{$.MinuteKST}}</time></p>{{if not $.MeteringState}}<div class="muted">이 화면의 계량 <time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "01/02 15:04 KST"}}</time>까지 반영</div>{{end}}{{end}}
 {{if .Assets}}<div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
 <tbody>{{$max := .MaxKW}}{{range .Assets}}<tr><td>{{.ID}}</td><td class="bar"><div class="meter"><i style="width:{{percent .Avg $max}}%"></i></div></td><td>{{printf "%.2f" .Avg}}</td><td>{{printf "%.2f" .Min}}</td><td>{{printf "%.2f" .Max}}</td><td>{{.Count}}</td></tr>{{end}}</tbody></table></div>
 {{with .SiteMap}}<div class="map"><svg viewBox="0 0 {{printf "%.0f" .Width}} {{printf "%.0f" .Height}}" role="img" aria-label="등록된 발전소 위치와 최근 집계 평균 출력">{{range .Land}}<path class="land" d="{{.}}"/>{{end}}
 {{range .Points}}<g role="img" aria-label="{{.ID}} {{.Name}}" class="{{if .Charging}}charging{{else}}output{{end}}"><circle class="area" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.1f" .R}}"/><circle class="pin" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="2.5"/><text x="{{if .LabelOnLeft}}{{printf "%.1f" (sub .X .R 3)}}{{else}}{{printf "%.1f" (add .X .R 3)}}{{end}}" y="{{printf "%.1f" (add .Y 4 0)}}"{{if .LabelOnLeft}} text-anchor="end"{{end}}>{{.ID}}</text></g>{{end}}</svg>
 <ul>{{range .Points}}<li><b>{{.ID}}</b> {{.Name}}{{if .Charging}} · 충전 방향{{end}}</li>{{end}}{{range .Unplaced}}<li><b>{{.}}</b> 위치 미등록</li>{{end}}</ul>
 <div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 위에 표시된 계량 반영 시각 기준입니다.</div></div>{{end}}
-{{else}}<p>표시할 계량이 없습니다.</p>{{end}}{{end}}<!doctype html>
+{{else}}<p>표시할 계량이 없습니다.</p>{{end}}{{end}}{{end}}<!doctype html>
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JAMMY 사업자 포털</title>
 <style>:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0e1218);--card:light-dark(#fff,#161b23);--ink:light-dark(#141b29,#e8ecf2);--sub:light-dark(#4b5565,#a7b0bd);--line:light-dark(#e1e5eb,#2a313c);--soft:light-dark(#eceff5,#222934);--blue:light-dark(#1f5fd1,#7aa7ff);--on-blue:light-dark(#fff,#0b1a33);--ok:light-dark(#18794e,#5fd39a);--ok-bg:light-dark(#e2f4ea,#173528);--warn:light-dark(#9a5b00,#f2b54a);--warn-bg:light-dark(#fff1d9,#3a2c12);--bad:light-dark(#c4231a,#ff8a80);--bad-bg:light-dark(#fde7e5,#3d1b19);--mute:light-dark(#5b6b8c,#97a6c4)}
@@ -195,6 +211,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 .card[data-state=delayed]{border-left-color:var(--warn)}.card[data-state=delayed] .badge{background:var(--warn-bg);color:var(--warn)}
 .card[data-state=checking]{border-left-style:dashed}.card[data-state=checking] .badge{background:var(--soft);color:var(--mute)}
 .card[data-state=unavailable]{border-left-color:var(--bad)}.card[data-state=unavailable] .badge{background:var(--bad-bg);color:var(--bad)}
+.metering-card{margin:0 0 1rem;padding:.6rem .85rem}.metering-card p{margin:0}.metering-heading{display:flex;align-items:center;gap:.6rem}.metering-heading .badge{width:1.55rem;height:1.55rem;font-size:.7rem}.metering-card .muted{margin-top:.35rem}
 .map{display:grid;grid-template-columns:minmax(12rem,18rem) 1fr;gap:1rem 1.5rem;align-items:start;margin-top:1rem}.map svg{width:100%;height:auto}
 .map .land{fill:var(--soft);stroke:var(--line)}.map text{font-size:11px;fill:var(--ink)}
 .map .output{--c:var(--blue)}.map .charging{--c:var(--ok)}.map .area{fill:color-mix(in srgb,var(--c) 22%,transparent);stroke:var(--c);stroke-width:2}.map .pin{fill:var(--c)}
@@ -219,12 +236,12 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>
 </section>{{end}}
 {{if .Live}}<section class="panel" id="now"><h2>현재 출력</h2><p class="muted" id="live-note" role="status">현재값을 불러오는 중입니다.</p><div class="kpis"><div><span>현재 합계</span><b id="live-total">-</b><small>ESS 충전 시 차감</small></div></div><div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th>현재 kW</th><th>상태</th></tr></thead><tbody id="live-list"></tbody></table></div></section>{{end}}<section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
-<div id="metering-data">{{if not .MeteringUnavailable}}{{template "metering" .}}{{end}}</div>
+<div id="metering-data">{{template "metering" .}}</div>
 {{if .RefreshMetering}}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{{end}}</section>
 <section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
 <div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
-<section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 마감한 최신 리포트입니다. 방금 반영된 계량은 이후 마감본에서 확인할 수 있습니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
+<section class="panel" id="reports"><h2>B1 정산 리포트</h2>{{if .Reports}}<p class="muted">가장 최근에 게시한 정산 결과를 확인합니다.</p><a class="btn" href="/reports">최근 정산 리포트 열기</a>{{else}}<p>B1 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
 <script>
 const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
@@ -311,10 +328,21 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
 (() => {
   const data = document.getElementById("metering-data");
   const message = document.getElementById("metering-message");
+  function setMeteringState(state, title) {
+    const card = data.querySelector(".metering-card");
+    if (card) {
+      card.dataset.state = state;
+      card.querySelector("strong").textContent = title;
+    }
+  }
   async function refreshMetering() {
     try {
       const response = await fetch("/status", {cache: "no-store", signal: AbortSignal.timeout(4000)});
-      if (response.status === 404 && !data.querySelector("time[datetime]") && data.textContent.trim()) return;
+      if (response.status === 404 && !data.querySelector("time[datetime]") && data.textContent.trim()) {
+        setMeteringState("checking", "계량 반영 상태 확인 중");
+        message.textContent = "";
+        return;
+      }
       if (!response.ok) throw new Error("status " + response.status);
       data.innerHTML = await response.text();
       message.textContent = "";
@@ -322,6 +350,7 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
       message.textContent = data.querySelector("time[datetime]")
         ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
         : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
+      setMeteringState("unavailable", "계량 조회 불가");
     } finally {
       later(refreshMetering);
     }
@@ -397,6 +426,7 @@ func (p portal) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /{$}", p.auth(p.home))
 	mux.HandleFunc("GET /status", p.auth(p.status))
+	mux.HandleFunc("GET /reports", p.auth(p.reportPage))
 	mux.HandleFunc("GET /reports/latest", p.auth(p.report))
 	mux.HandleFunc("GET /history", p.auth(p.history))
 	if p.publicStatus != nil {
@@ -459,6 +489,12 @@ func (p portal) home(w http.ResponseWriter, r *http.Request, tenant string) {
 	view.RefreshMetering = minute == ""
 	view.Live = p.live != nil && minute == ""
 	view.MeteringUnavailable = err != nil
+	if view.RefreshMetering && p.publicStatus == nil && !view.Live {
+		view.MeteringState = view.meteringState(p.clock())
+		if view.MeteringUnavailable {
+			view.MeteringState = "unavailable"
+		}
+	}
 	p.render(w, "portal", view)
 }
 
@@ -473,6 +509,9 @@ func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
 		return
 	}
 	view.Sites = p.sites
+	if p.publicStatus == nil && p.live == nil {
+		view.MeteringState = view.meteringState(p.clock())
+	}
 	p.render(w, "metering", view)
 }
 
@@ -736,27 +775,33 @@ func newPublicStatusReader(url string) func(context.Context) ([]byte, error) {
 }
 
 func (p portal) report(w http.ResponseWriter, r *http.Request, tenant string) {
-	if p.reportPrefix == "" {
-		http.Error(w, "B1 확정 리포트 연동 대기 중입니다.", http.StatusNotFound)
+	doc, code, message := p.readReport(r.Context(), tenant)
+	if code != http.StatusOK {
+		http.Error(w, message, code)
 		return
 	}
-	data, err := p.read(r.Context(), p.reportBucket, p.reportPrefix+tenant+"/latest.json")
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(doc)
+}
+
+func (p portal) readReport(ctx context.Context, tenant string) (json.RawMessage, int, string) {
+	if p.reportPrefix == "" {
+		return nil, http.StatusNotFound, "B1 리포트 연동 대기 중입니다."
+	}
+	key := p.reportPrefix + tenant + "/latest.json"
+	data, err := p.read(ctx, p.reportBucket, key)
 	if errors.Is(err, errMissing) {
-		http.Error(w, "게시된 확정 리포트가 없습니다.", http.StatusNotFound)
-		return
+		return nil, http.StatusNotFound, "게시된 정산 리포트가 없습니다."
 	}
 	var doc struct {
 		Tenant string          `json:"tenant_id"`
 		Report json.RawMessage `json:"report"`
 	}
-	key := p.reportPrefix + tenant + "/latest.json"
 	if err != nil || json.Unmarshal(data, &doc) != nil || doc.Tenant != tenant || len(doc.Report) == 0 || string(doc.Report) == "null" {
 		warnReadFailed(tenant, key, err)
-		http.Error(w, "확정 리포트를 조회할 수 없습니다.", http.StatusBadGateway)
-		return
+		return nil, http.StatusBadGateway, "정산 리포트를 조회할 수 없습니다."
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(doc.Report)
+	return doc.Report, http.StatusOK, ""
 }
 
 // warnReadFailed logs why a 502 was returned. Object bodies are never logged.

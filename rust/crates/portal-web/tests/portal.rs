@@ -331,8 +331,17 @@ async fn pages_match_the_go_output() {
     check("home_empty", portal(fake.clone()), "/").await;
     fake.put("portal/tenant-a/latest.json", &view);
     fake.put("portal/tenant-a/1m/202612202300.json", &view);
-    check("metering", portal(fake.clone()), "/status").await;
-    check("metering_map", mapped(), "/status").await;
+    let now = || "2026-12-21T00:00:00Z".parse().unwrap();
+    check(
+        "metering",
+        Portal {
+            now,
+            ..portal(fake.clone())
+        },
+        "/status",
+    )
+    .await;
+    check("metering_map", Portal { now, ..mapped() }, "/status").await;
     check("home_full", full(), "/").await;
     check("home_minute", full(), "/?minute=202612202300").await;
     let live = || Portal {
@@ -343,6 +352,55 @@ async fn pages_match_the_go_output() {
     check("home_minute", live(), "/?minute=202612202300").await;
     fake.down(true);
     check("home_unavailable", full(), "/").await;
+}
+
+#[tokio::test]
+async fn shows_metering_freshness_and_the_published_settlement_sample() {
+    let fake = Arc::new(Fake::default());
+    fake.put(
+        "portal/tenant-a/latest.json",
+        json!({
+            "tenant_id": "tenant-a", "minute": "2026-12-23T03:08:00Z",
+            "assets": [{"asset_id": "plant-a", "count": 1}]
+        }),
+    );
+    let row = json!({
+        "asset_id": "plant-a", "valid_from": "2026-12-23T03:08:00Z", "valid_until": "2026-12-23T03:09:00Z",
+        "requested_reduction_kw": 1, "observed_reduction_kw": 0, "decision": "non_compliant"
+    });
+    let report = json!({
+        "schema_version": 1, "month": "2026-12", "sample_only": true,
+        "coverage": {"complete_month": false}, "settlements": [row]
+    });
+    fake.put(
+        "published/tenant-a/latest.json",
+        json!({"tenant_id": "tenant-a", "report": report}),
+    );
+    let client = Client::new(Portal {
+        now: || "2026-12-23T03:10:00Z".parse().unwrap(),
+        report_prefix: "published/".into(),
+        ..portal(fake)
+    });
+    for path in ["/", "/status"] {
+        let reply = client.get(path).await;
+        assert_eq!(reply.status, 200);
+        assert!(reply.body.contains("최근 계량 반영됨"));
+        assert!(reply.body.contains("12/23 12:09 KST"));
+    }
+    let html = client.get("/reports?tenant=tenant-b").await;
+    assert_eq!(html.status, 200);
+    for text in [
+        "시험용 샘플",
+        "게시 범위는 월 일부",
+        "1.000",
+        "0.000",
+        "미이행",
+    ] {
+        assert!(html.body.contains(text), "missing {text}");
+    }
+    let raw = client.get("/reports/latest").await;
+    assert_eq!(raw.status, 200);
+    assert_eq!(serde_json::from_str::<Value>(&raw.body).unwrap(), report);
 }
 
 #[tokio::test]
@@ -360,7 +418,7 @@ async fn reads_only_the_authenticated_tenant() {
         report_prefix: "published/".into(),
         ..portal(fake.clone())
     });
-    for path in ["/", "/status", "/history", "/reports/latest"] {
+    for path in ["/", "/status", "/history", "/reports", "/reports/latest"] {
         for (user, password) in [
             ("", ""),
             ("alice", "wrong"),

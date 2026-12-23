@@ -27,6 +27,7 @@ use url::form_urlencoded;
 
 use crate::history::{Cache, DEFAULT_MINUTES, History, MAX_MINUTES, Point};
 use crate::live::Hub;
+use crate::report_page::{ReportPage, SettlementReport};
 use crate::sites::{self, Sites};
 use crate::source::{PublicStatus, Source};
 use crate::status::Status;
@@ -37,13 +38,14 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
 const HISTORY_READS: usize = 6;
 const JSON: &str = "application/json";
 const HTML: &str = "text/html; charset=utf-8";
-const ROUTES: [&str; 7] = [
+const ROUTES: [&str; 8] = [
     "/",
     "/healthz",
     "/status",
     "/history",
     "/now",
     "/public/status",
+    "/reports",
     "/reports/latest",
 ];
 
@@ -130,6 +132,7 @@ impl Portal {
             .route("/", get(home))
             .route("/status", get(metering))
             .route("/history", get(history))
+            .route("/reports", get(report_page))
             .route("/reports/latest", get(report));
         if portal.live.is_some() {
             private = private
@@ -281,6 +284,14 @@ async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
         .ok()
         .flatten()
         .unwrap_or_else(|| Metering::empty(tenant));
+    let metering_state =
+        (minute.is_empty() && portal.public_status.is_none() && portal.live.is_none()).then(|| {
+            if unavailable {
+                ("unavailable", "계량 조회 불가", false)
+            } else {
+                view.metering_state((portal.now)())
+            }
+        });
     html(&HomePage {
         map: sites::place(&view, &portal.sites),
         view: &view,
@@ -289,6 +300,7 @@ async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
         refresh: minute.is_empty(),
         live: portal.live.is_some() && minute.is_empty(),
         unavailable,
+        metering_state,
     })
 }
 
@@ -298,6 +310,8 @@ async fn metering(State(portal): Shared, tenant: User) -> Response {
     match portal.metering(tenant, &key).await {
         Ok(Some(view)) => html(&MeteringPage {
             map: sites::place(&view, &portal.sites),
+            metering_state: (portal.public_status.is_none() && portal.live.is_none())
+                .then(|| view.metering_state((portal.now)())),
             view: &view,
         }),
         Ok(None) => text(StatusCode::NOT_FOUND, "표시할 계량이 없습니다."),
@@ -360,16 +374,45 @@ async fn now(State(portal): Shared, tenant: User, parts: Parts) -> Response {
 }
 
 async fn report(State(portal): Shared, tenant: User) -> Response {
-    let tenant = &tenant.0.0;
+    match read_report(&portal, &tenant.0.0).await {
+        Ok(report) => ([(header::CONTENT_TYPE, JSON)], report).into_response(),
+        Err((code, message)) => text(code, message),
+    }
+}
+
+async fn report_page(State(portal): Shared, tenant: User) -> Response {
+    let (code, report, message, has_raw) = match read_report(&portal, &tenant.0.0).await {
+        Ok(raw) => (
+            StatusCode::OK,
+            serde_json::from_str::<SettlementReport>(&raw)
+                .ok()
+                .filter(|r| r.schema_version == 1),
+            "표로 표시할 수 없는 형식입니다. 리포트 원본에서 확인할 수 있습니다.",
+            true,
+        ),
+        Err((code, message)) => (code, None, message, false),
+    };
+    let mut response = html(&ReportPage {
+        report,
+        message,
+        has_raw,
+    });
+    if response.status() == StatusCode::OK {
+        *response.status_mut() = code;
+    }
+    response
+}
+
+async fn read_report(portal: &Portal, tenant: &str) -> Result<String, (StatusCode, &'static str)> {
     if portal.report_prefix.is_empty() {
         let message = "B1 확정 리포트 연동 대기 중입니다.";
-        return text(StatusCode::NOT_FOUND, message);
+        return Err((StatusCode::NOT_FOUND, message));
     }
     let key = format!("{}{tenant}/latest.json", portal.report_prefix);
     let data = match portal.source.read(&portal.report_bucket, &key).await {
         Ok(None) => {
             let message = "게시된 확정 리포트가 없습니다.";
-            return text(StatusCode::NOT_FOUND, message);
+            return Err((StatusCode::NOT_FOUND, message));
         }
         Ok(Some(data)) => Ok(data),
         Err(error) => Err(error),
@@ -377,17 +420,17 @@ async fn report(State(portal): Shared, tenant: User) -> Response {
     let report = data.and_then(|data| {
         serde_json::from_slice::<Report<'_>>(&data)
             .ok()
-            .filter(|document| document.tenant_id == *tenant)
+            .filter(|document| document.tenant_id == tenant)
             .and_then(|document| document.report)
             .map(|report| report.get().to_owned())
             .context("object is not valid JSON or belongs to another tenant")
     });
     match report {
-        Ok(report) => ([(header::CONTENT_TYPE, JSON)], report).into_response(),
+        Ok(report) => Ok(report),
         Err(error) => {
             read_failed(tenant, &key, &error);
             let message = "확정 리포트를 조회할 수 없습니다.";
-            text(StatusCode::BAD_GATEWAY, message)
+            Err((StatusCode::BAD_GATEWAY, message))
         }
     }
 }

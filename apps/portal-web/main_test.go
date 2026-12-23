@@ -62,6 +62,32 @@ func TestPortalReadsOnlyAuthenticatedTenant(t *testing.T) {
 	}
 }
 
+func TestReportPageLabelsPublishedSampleAndPreservesJSON(t *testing.T) {
+	const report = `{"schema_version":1,"month":"2026-12","sample_only":true,"coverage":{"complete_month":false},"settlements":[{"asset_id":"plant-a","valid_from":"2026-12-22T03:00:00Z","valid_until":"2026-12-22T03:02:00Z","requested_reduction_kw":1,"observed_reduction_kw":0,"decision":"non_compliant"}]}`
+	h := portal{
+		users: map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		read: func(_ context.Context, _, key string) ([]byte, error) {
+			if key != "published/tenant-a/latest.json" {
+				t.Fatalf("unexpected report key %q", key)
+			}
+			return fmt.Appendf(nil, `{"tenant_id":"tenant-a","report":%s}`, report), nil
+		},
+		reportPrefix: "published/",
+	}.handler()
+	if rec := get(h, "/reports", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated report page: status=%d", rec.Code)
+	}
+	rec := get(h, "/reports?tenant=tenant-b", "alice", "pw")
+	for _, part := range []string{"시험용 샘플", "게시 범위는 월 일부", "plant-a", "12/22 12:00 KST", "1.000", "0.000", "미이행", `/reports/latest`} {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), part) {
+			t.Fatalf("report page: missing %q or incorrect status %d", part, rec.Code)
+		}
+	}
+	if raw := get(h, "/reports/latest", "alice", "pw"); raw.Code != http.StatusOK || raw.Body.String() != report {
+		t.Fatalf("expected original report JSON, status=%d", raw.Code)
+	}
+}
+
 func TestPortalRejectsMislabeledDataAndHandlesMissingReport(t *testing.T) {
 	for _, tc := range []struct {
 		name, statusTenant, reportPrefix, path string
@@ -203,6 +229,8 @@ func TestPublicStatusAllowListAndCard(t *testing.T) {
 	}
 	if page := get(h, "/", "alice", "pw").Body.String(); !strings.Contains(page, `id="service-status"`) {
 		t.Fatal("status card missing")
+	} else if strings.Contains(page, `class="card metering-card"`) {
+		t.Fatal("tenant-only card shown alongside upstream card")
 	}
 	for _, bad := range []string{`{"service":{"state":"weird"},"data":{"state":"fresh"}}`, `{"service":{"state":"available"},"data":{"state":"fresh"}}`, `nope`} {
 		upstream = bad
@@ -227,6 +255,47 @@ func TestPublicStatusOffWithoutUpstream(t *testing.T) {
 	}
 	if strings.Contains(get(h, "/", "alice", "pw").Body.String(), "service-status") {
 		t.Fatal("card rendered without upstream")
+	}
+}
+
+func TestMeteringCardUsesLatestTenantAggregate(t *testing.T) {
+	now := time.Date(2026, 12, 23, 3, 10, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, minute, state, asOf string
+		readErr                   error
+	}{
+		{"fresh", "2026-12-23T03:08:00Z", "ok", "12/23 12:09 KST", nil},
+		{"delayed", "2026-12-23T03:00:00Z", "delayed", "12/23 12:01 KST", nil},
+		{"future", "2026-12-23T03:12:00Z", "checking", "", nil},
+		{"missing", "", "checking", "", errMissing},
+		{"store unavailable", "", "unavailable", "", fmt.Errorf("storage offline")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := portal{
+				users: map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+				read: func(_ context.Context, _, key string) ([]byte, error) {
+					if key != "portal/tenant-a/latest.json" && key != "portal/tenant-a/1m/202612230300.json" {
+						t.Fatalf("unexpected storage key %q", key)
+					}
+					return fmt.Appendf(nil, `{"tenant_id":"tenant-a","minute":%q,"assets":[{"asset_id":"plant-a","count":1}]}`, tc.minute), tc.readErr
+				},
+				statusPrefix: "portal/",
+				now:          func() time.Time { return now },
+			}.handler()
+			home := get(h, "/?tenant=tenant-b", "alice", "pw")
+			state := fmt.Sprintf(`class="card metering-card" data-state="%s"`, tc.state)
+			if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), state) || !strings.Contains(home.Body.String(), tc.asOf) {
+				t.Fatalf("expected %s and %q on home, status=%d", state, tc.asOf, home.Code)
+			}
+			if tc.readErr == nil {
+				if frag := get(h, "/status", "alice", "pw"); frag.Code != http.StatusOK || !strings.Contains(frag.Body.String(), state) {
+					t.Fatalf("expected %s on refresh, status=%d", state, frag.Code)
+				}
+				if historical := get(h, "/?minute=202612230300", "alice", "pw"); strings.Contains(historical.Body.String(), `class="card metering-card"`) {
+					t.Fatal("historical minute should not show current metering state")
+				}
+			}
+		})
 	}
 }
 
@@ -273,7 +342,7 @@ func TestMeteringFailureKeepsPortalAndReportAvailable(t *testing.T) {
 
 	meteringErr = fmt.Errorf("storage temporarily offline")
 	home = get(h, "/", "alice", "pw")
-	for _, want := range []string{`href="/reports/latest"`, `id="service-status"`, "계량 정보를 조회할 수 없습니다"} {
+	for _, want := range []string{`href="/reports"`, `id="service-status"`, "계량 정보를 조회할 수 없습니다"} {
 		if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), want) {
 			t.Fatalf("degraded portal status=%d missing %q", home.Code, want)
 		}

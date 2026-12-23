@@ -1,0 +1,4 @@
+{% if let Some((state, title, show_coverage)) = metering_state %}<div class="card metering-card" data-state="{{ state }}">
+<p class="metering-heading"><span class="badge" aria-hidden="true">●</span><strong>{{ title }}</strong></p>
+{% if show_coverage %}{% if let Some(end) = view.coverage_end() %}<p class="muted">계량 반영 기준 <time datetime="{{ end.format("%Y-%m-%dT%H:%M:%S%:z") }}">{{ end.format("%m/%d %H:%M KST") }}</time></p>{% endif %}{% endif %}
+</div>{%- endif -%}

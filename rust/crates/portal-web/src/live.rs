@@ -197,6 +197,7 @@ fn summarize(
         assets: serde_json::from_str(assets.get())?,
     };
     let page = MeteringPage {
+        metering_state: None,
         map: sites::place(&view, sites),
         view: &view,
     };

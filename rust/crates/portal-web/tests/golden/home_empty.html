@@ -33,6 +33,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 .card[data-state=delayed]{border-left-color:var(--warn)}.card[data-state=delayed] .badge{background:var(--warn-bg);color:var(--warn)}
 .card[data-state=checking]{border-left-style:dashed}.card[data-state=checking] .badge{background:var(--soft);color:var(--mute)}
 .card[data-state=unavailable]{border-left-color:var(--bad)}.card[data-state=unavailable] .badge{background:var(--bad-bg);color:var(--bad)}
+.metering-card{margin:0 0 1rem;padding:.6rem .85rem}.metering-card p{margin:0}.metering-heading{display:flex;align-items:center;gap:.6rem}.metering-heading .badge{width:1.55rem;height:1.55rem;font-size:.7rem}.metering-card .muted{margin-top:.35rem}
 .map{display:grid;grid-template-columns:minmax(12rem,18rem) 1fr;gap:1rem 1.5rem;align-items:start;margin-top:1rem}.map svg{width:100%;height:auto}
 .map .land{fill:var(--soft);stroke:var(--line)}.map text{font-size:11px;fill:var(--ink)}
 .map .output{--c:var(--blue)}.map .charging{--c:var(--ok)}.map .area{fill:color-mix(in srgb,var(--c) 22%,transparent);stroke:var(--c);stroke-width:2}.map .pin{fill:var(--c)}
@@ -49,14 +50,17 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <div class="shell"><nav class="side" aria-label="포털 메뉴"><a href="#content" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg>대시보드</a><a href="#plants"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3M8 12a4 4 0 0 1 8 0M4 20h16"/></svg>발전소</a><a href="#trend-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M5 15l4-5 4 3 6-7"/></svg>출력 추이</a><a href="#reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg>정산 리포트</a></nav>
 <main id="content" tabindex="-1"><h2 class="page">tenant-a 발전소</h2><p class="muted">로그인한 사업자의 발전소만 보입니다.</p>
 <section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status"></p>
-<div id="metering-data">
+<div id="metering-data"><div class="card metering-card" data-state="checking">
+<p class="metering-heading"><span class="badge" aria-hidden="true">●</span><strong>계량 반영 상태 확인 중</strong></p>
+
+</div>
 
 <p>표시할 계량이 없습니다.</p></div>
 <noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript></section>
 <section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
 <div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
-<section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2><p>B1 확정 리포트 연동 대기 중입니다.</p></section></main></div>
+<section class="panel" id="reports"><h2>B1 정산 리포트</h2><p>B1 리포트 연동 대기 중입니다.</p></section></main></div>
 <script>
 const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
@@ -135,10 +139,21 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
 (() => {
   const data = document.getElementById("metering-data");
   const message = document.getElementById("metering-message");
+  function setMeteringState(state, title) {
+    const card = data.querySelector(".metering-card");
+    if (card) {
+      card.dataset.state = state;
+      card.querySelector("strong").textContent = title;
+    }
+  }
   async function refreshMetering() {
     try {
       const response = await fetch("/status", {cache: "no-store", signal: AbortSignal.timeout(4000)});
-      if (response.status === 404 && !data.querySelector("time[datetime]") && data.textContent.trim()) return;
+      if (response.status === 404 && !data.querySelector("time[datetime]") && data.textContent.trim()) {
+        setMeteringState("checking", "계량 반영 상태 확인 중");
+        message.textContent = "";
+        return;
+      }
       if (!response.ok) throw new Error("status " + response.status);
       data.innerHTML = await response.text();
       message.textContent = "";
@@ -146,6 +161,7 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
       message.textContent = data.querySelector("time[datetime]")
         ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
         : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
+      setMeteringState("unavailable", "계량 조회 불가");
     } finally {
       later(refreshMetering);
     }
