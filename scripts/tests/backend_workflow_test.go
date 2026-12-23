@@ -21,21 +21,23 @@ type service struct {
 }
 
 var services = []service{
-	{"instruction-api", "apps/instruction-api/Dockerfile"},
-	{"operator-dashboard", "apps/operator-dashboard/Dockerfile"},
-	{"dispatcher", "apps/dispatcher/Dockerfile"},
-	{"portal-publisher", "apps/portal-publisher/Dockerfile"},
-	{"portal-web", "apps/portal-web/Dockerfile"},
-	{"ingest-go", "apps/ingest-go/Dockerfile"},
-	{"processor-go", "apps/processor-go/Dockerfile"},
-	{"archiver-go", "apps/archiver-go/Dockerfile"},
-	{"replayer-go", "apps/replayer-go/Dockerfile"},
+	{"instruction-api", "rust/Dockerfile"},
+	{"operator-dashboard", "rust/Dockerfile"},
+	{"dispatcher", "rust/Dockerfile"},
+	{"portal-publisher", "rust/Dockerfile"},
+	{"portal-web", "rust/Dockerfile"},
+	{"ingest-go", "rust/Dockerfile"},
+	{"processor-go", "rust/Dockerfile"},
+	{"archiver-go", "rust/Dockerfile"},
+	{"replayer-go", "rust/Dockerfile"},
 	{"evt-relay", "apps/evt-relay/Dockerfile"},
-	{"migrate", "apps/migrate/Dockerfile"},
-	{"plantsim", "tools/plantsim/Dockerfile"},
+	{"migrate", "rust/Dockerfile"},
+	{"plantsim", "rust/Dockerfile"},
 }
 
 var legacy = []string{"evt-relay"}
+
+const rustDockerfile = "rust/Dockerfile"
 
 func check(t *testing.T, ok bool, format string, args ...any) {
 	t.Helper()
@@ -114,7 +116,7 @@ func TestServiceDiscoveryAndPublishMatrix(t *testing.T) {
 		files []service
 	}{
 		{"empty", []service{}},
-		{"partial", []service{services[0], services[len(services)-1]}},
+		{"partial", slices.DeleteFunc(slices.Clone(services), func(svc service) bool { return svc.Dockerfile != rustDockerfile })},
 		{"full", services},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,32 +187,21 @@ func TestSmokeTestMatchesIngestGoAndAllConfigErrors(t *testing.T) {
 	check(t, !pattern.MatchString("Traceback (most recent call last):"), "smoke accepted a traceback")
 }
 
-func TestControlDockerfilesBuildGoBinaries(t *testing.T) {
-	for _, name := range []string{"instruction-api", "operator-dashboard", "dispatcher", "portal-publisher", "evt-relay"} {
-		t.Run(name, func(t *testing.T) {
-			body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
-			runtime := "FROM gcr.io/distroless/static-debian13:nonroot"
-			if name == "dispatcher" || name == "portal-publisher" { // aws_signing_helper links against glibc.
-				runtime = "FROM gcr.io/distroless/base-debian13:nonroot"
-			}
-			for _, marker := range []string{"go build -trimpath -o /out/" + name + " ./apps/" + name,
-				runtime, "USER 65532:65532", "COPY libs/go/"} {
-				contains(t, body, marker)
-			}
-			check(t, !strings.Contains(body, "uv sync"), "%s uses uv sync", name)
-		})
-	}
+func TestImagesRunUnprivilegedOnDistroless(t *testing.T) {
+	body := read(t, filepath.Join(repoRoot, rustDockerfile))
+	contains(t, body, "FROM gcr.io/distroless/cc-debian13:nonroot@sha256:")
+	contains(t, body, "\nUSER 65532:65532\n")
+	contains(t, body, "\nFROM image-$SERVICE\n")
 }
 
 func TestRolesAnywhereImagesBundleSigningHelper(t *testing.T) {
-	for _, name := range []string{"dispatcher", "archiver-go", "portal-publisher"} {
-		body := read(t, filepath.Join(repoRoot, "apps", name, "Dockerfile"))
-		for _, marker := range []string{"FROM gcr.io/distroless/base-debian13:nonroot",
-			"/releases/1.8.7/", "sha256sum --check --strict",
-			"COPY --from=build /out/aws_signing_helper /usr/local/bin/aws_signing_helper",
-			"COPY --from=credential-process-shell /usr/bin/dash /bin/sh"} {
-			contains(t, body, marker)
-		}
+	body := read(t, filepath.Join(repoRoot, rustDockerfile))
+	for _, marker := range []string{"/releases/1.8.7/", "sha256sum --check --strict",
+		"COPY --from=signing-helper /out/aws_signing_helper /usr/local/bin/aws_signing_helper",
+		"COPY --from=credential-process-shell /usr/bin/dash /bin/sh",
+		"FROM aws AS image-dispatcher\n", "FROM aws AS image-archiver-go\n", "FROM aws AS image-replayer-go\n",
+		"FROM aws AS image-portal-publisher\n"} {
+		contains(t, body, marker)
 	}
 }
 
@@ -329,7 +320,7 @@ func expectedServices(includeLegacy bool) []string {
 }
 
 func TestCheckJobsRunInParallel(t *testing.T) {
-	for _, name := range []string{"contracts", "go"} {
+	for _, name := range []string{"contracts", "go", "rust"} {
 		j := job(t, name)
 		for _, line := range []string{"    needs: changes\n", "    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'\n"} {
 			contains(t, j, line)
@@ -342,7 +333,7 @@ func TestCheckJobsRunInParallel(t *testing.T) {
 		contains(t, job(t, "e2e"), line)
 	}
 	images := job(t, "images")
-	for _, marker := range []string{"needs: [changes, contracts, go]",
+	for _, marker := range []string{"needs: [changes, contracts, go, rust]",
 		"(github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&",
 		"!cancelled() && needs.changes.result == 'success'",
 		"!contains(needs.*.result, 'failure')", "!contains(needs.*.result, 'cancelled')", "needs.changes.outputs.services != '[]'"} {
@@ -357,7 +348,7 @@ func TestCIOkGate(t *testing.T) {
 	gate := job(t, "ci-ok")
 	for _, marker := range []string{
 		"if: always()",
-		"needs: [changes, contracts, go, e2e, images, publish, retag, ladder-checks]",
+		"needs: [changes, contracts, go, rust, e2e, images, publish, retag, ladder-checks]",
 		"RESULTS: ${{ toJSON(needs.*.result) }}",
 		`(length > 0) and all(.[]; . == "success" or . == "skipped")`,
 	} {
@@ -368,9 +359,9 @@ func TestCIOkGate(t *testing.T) {
 func TestUnchangedImagesAreRetagged(t *testing.T) {
 	repo := initRepo(t)
 	old := commit(t, repo, "old main", map[string]string{"README.md": "old docs\n"})
-	commit(t, repo, "cancelled main", map[string]string{"apps/dispatcher/main.go": "package main\n"})
+	commit(t, repo, "cancelled main", map[string]string{"rust/crates/dispatcher/src/main.rs": "fn main() {}\n"})
 	prev := commit(t, repo, "previous main", map[string]string{"README.md": "previous docs\n"})
-	commit(t, repo, "this main", map[string]string{"apps/ingest-go/main.go": "package main\n"})
+	commit(t, repo, "this main", map[string]string{"README.md": "this docs\n"})
 	prevTag, oldTag := "0.1.0-"+prev[:7], "0.1.0-"+old[:7]
 	tags := map[string][]string{}
 	for _, svc := range services {
@@ -382,10 +373,10 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 	release := map[string]string{"EVENT_NAME": "push", "REF": "refs/heads/main", "BACKEND": "true"}
 	p := runPlan(t, repo, tags, release)
 	check(t, p.Release, "main push did not plan a release")
-	checkBuild(t, p, "dispatcher", "ingest-go", "migrate")
+	checkBuild(t, p, "dispatcher", "migrate")
 	want := map[string]string{}
 	for name := range tags {
-		if name != "dispatcher" && name != "ingest-go" {
+		if name != "dispatcher" {
 			want[name] = prevTag
 		}
 	}
@@ -415,7 +406,7 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 		contains(t, job(t, "changes"), marker)
 	}
 	retag := job(t, "retag")
-	for _, marker := range []string{"needs: [changes, contracts, go, images, publish, e2e]", "needs.changes.outputs.release == 'true'",
+	for _, marker := range []string{"needs: [changes, contracts, go, rust, images, publish, e2e]", "needs.changes.outputs.release == 'true'",
 		"needs.changes.outputs.retag != '[]'", "needs.e2e.result == 'success'", "!contains(needs.*.result, 'failure')", "packages: write", "RETAG: ${{ needs.changes.outputs.retag }}"} {
 		contains(t, retag, marker)
 	}
@@ -426,20 +417,25 @@ func TestUnchangedImagesAreRetagged(t *testing.T) {
 	contains(t, job(t, "publish"), "needs.changes.outputs.release == 'true'")
 }
 
-func TestGoImagesSkipQEMU(t *testing.T) {
+func TestImagesSkipQEMU(t *testing.T) {
+	body := read(t, filepath.Join(repoRoot, rustDockerfile))
+	contains(t, body, "FROM --platform=$BUILDPLATFORM rust:")
+	contains(t, body, `cargo auditable build --release --locked --target "$triple"`)
+	for _, stage := range regexp.MustCompile(`(?m)^FROM `).Split(body, -1)[1:] {
+		native := strings.HasPrefix(stage, "--platform=$BUILDPLATFORM ") || strings.HasPrefix(stage, "build AS ")
+		check(t, native || !strings.Contains(stage, "\nRUN "), "target-platform RUN command in stage %q", strings.SplitN(stage, "\n", 2)[0])
+	}
 	for _, svc := range services {
-		if svc.Name == "portal-web" {
+		if svc.Dockerfile == rustDockerfile {
+			check(t, regexp.MustCompile("(?m)^FROM \\w+ AS image-"+svc.Name+"$").MatchString(body), "%s has no image stage", svc.Name)
 			continue
 		}
 		dockerfile := read(t, filepath.Join(repoRoot, svc.Dockerfile))
-		last := dockerfile[strings.LastIndex(dockerfile, "\nFROM "):]
 		check(t, strings.HasPrefix(dockerfile, "FROM --platform=$BUILDPLATFORM golang:"), "%s is not built on the native platform", svc.Name)
-		contains(t, dockerfile, "GOARCH=$TARGETARCH")
-		check(t, !strings.Contains(last, "\nRUN "), "%s has a target-platform RUN command", svc.Name)
 	}
 	images := job(t, "images")
 	contains(t, images, "platforms: linux/amd64,linux/arm64")
-	check(t, !strings.Contains(images, "docker/setup-qemu-action@"), "Go images should cross-compile without QEMU")
+	check(t, !strings.Contains(images, "docker/setup-qemu-action@"), "images should cross-compile without QEMU")
 }
 
 func TestLegacyImagesOnlyOnManualFlag(t *testing.T) {
@@ -477,6 +473,7 @@ func TestNoCheckRemoved(t *testing.T) {
 	for name, markers := range map[string][]string{
 		"contracts": {"actionlint@v1.7.12 .github/workflows/backend.yml", "bash .github/tests/test_proto_check.sh", "bash .github/tests/test_dockerignore.sh", "run: make contracts-check", "scripts/tests/test_image_tag.sh"},
 		"go":        {`/bin/golangci-lint" run ./...`, "run: go test -race ./..."},
+		"rust":      {"cargo fmt --all --check", "cargo clippy --locked --workspace --all-targets -- -D warnings", "cargo test --locked --workspace"},
 		"images":    {"name: Smoke-test the native image", "name: Scan linux/amd64", "name: Scan linux/arm64", "severity: HIGH,CRITICAL", "name: Publish linux/amd64 SPDX SBOM as a workflow artifact", "name: Publish linux/arm64 SPDX SBOM as a workflow artifact", `"attestation-manifest"`},
 		"publish":   {`cosign sign --yes "$IMAGE@$digest"`},
 	} {

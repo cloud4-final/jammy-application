@@ -19,3 +19,6 @@ Thumbs.db
 !.env.example
 .review/
 .agent/
+
+# Rust
+rust/target/

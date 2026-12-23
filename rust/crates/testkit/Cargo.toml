@@ -1,0 +1,10 @@
+[package]
+name = "testkit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+deadpool-postgres.workspace = true
+jammy-common.workspace = true
+tokio.workspace = true
