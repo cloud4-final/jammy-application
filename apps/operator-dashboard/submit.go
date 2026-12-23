@@ -95,7 +95,12 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	basis, err := p.basis(r, draft.RoutingKeys)
-	if err != nil || !p.freshBasis(basis, now) || draft.BasisAsOf.After(basis) {
+	now = p.now()
+	if !draft.ValidUntil.After(now) {
+		problem(w, 422, "invalid_submission_time", "The validity or measurement time is outside the allowed window", "")
+		return
+	}
+	if err != nil || !p.freshBasis(draft.BasisAsOf, now) || !p.freshBasis(basis, now) || draft.BasisAsOf.After(basis) {
 		problem(w, 422, "invalid_basis", "The measurement basis could not be verified", "")
 		return
 	}

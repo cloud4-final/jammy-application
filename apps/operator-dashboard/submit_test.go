@@ -286,3 +286,22 @@ func TestSubmissionTimeBoundsAreIndependent(t *testing.T) {
 		})
 	}
 }
+
+func TestSubmissionRechecksValidityAfterBasisLookup(t *testing.T) {
+	p := newApp(nil, testSettings(), &http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		t.Error("expired submission reached instruction API")
+		return upstreamReply(202, receipt), nil
+	})}).(*app).post
+	now := submitNow
+	p.now = func() time.Time { return now }
+	p.basis = func(*http.Request, []string) (time.Time, error) {
+		now = submitNow.Add(10 * time.Minute)
+		return now, nil
+	}
+	r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(freshDraft))
+	r.Header.Set("Origin", "http://dashboard")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	p.serveHTTP(w, r)
+	assertStatus(t, w, 422)
+}
