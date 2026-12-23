@@ -1,20 +1,24 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
+use futures::future::join_all;
 use jammy_common::dbx::Checkout;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::try_join;
 use tokio_postgres::Row;
-use tokio_postgres::types::ToSql;
+use tokio_postgres::types::{Json, Timestamp, ToSql};
 
 use crate::sql;
 use crate::types::{Decimal, Details, Time};
 
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
+const ITEM_TIMEOUT: Duration = Duration::from_millis(1500);
+const AUDIT_PAGE: usize = 50;
+pub const AUDIT_KINDS: [&str; 5] = ["", "instruction", "command", "compliance", "control"];
 
 #[derive(Debug, thiserror::Error)]
 #[error("invalid stored instruction")]
@@ -113,6 +117,12 @@ record!(PlantCommand {
 record!(SeriesPoint {
     minute: Time,
     power_kw: Option<Decimal>,
+});
+
+record!(TrendPoint {
+    minute: Time,
+    plant_count: i64,
+    power_kw: Decimal,
 });
 
 record!(Measurement {
@@ -295,6 +305,143 @@ pub async fn ranking(pool: &Pool, max_age: f64) -> Result<Vec<RankingRow>> {
 
 pub async fn anomalies(pool: &Pool, minutes: i32) -> Result<Vec<Anomaly>> {
     list(pool, sql::ANOMALIES, [&minutes]).await
+}
+
+pub async fn trend(pool: &Pool) -> Result<Vec<TrendPoint>> {
+    list(pool, sql::TREND, []).await
+}
+
+async fn system_item(pool: &Pool, name: &str, sql: &str, max_age: f64) -> Result<Value> {
+    let client = Checkout::new(pool, ITEM_TIMEOUT).await?;
+    let statement = client.prepare_cached(sql).await?;
+    let parameters: &[&(dyn ToSql + Sync)] = if name == "metering" { &[&max_age] } else { &[] };
+    let row = client.query_opt(&statement, parameters).await?;
+    client.keep();
+    match row {
+        Some(row) => Ok(row.try_get::<_, Json<Value>>(0)?.0),
+        None => Ok(serde_json::json!({})),
+    }
+}
+
+#[derive(Serialize)]
+pub struct System {
+    checked_at: DateTime<Utc>,
+    items: BTreeMap<&'static str, Option<Value>>,
+}
+
+async fn system_entry(
+    pool: &Pool,
+    name: &'static str,
+    sql: &str,
+    max_age: f64,
+) -> (&'static str, Option<Value>) {
+    let query = system_item(pool, name, sql, max_age);
+    let result = tokio::time::timeout(ITEM_TIMEOUT, query).await;
+    match result.context("query timed out").flatten() {
+        Ok(value) => (name, Some(value)),
+        Err(error) => {
+            tracing::warn!(name, error = format!("{error:#}"), "system item failed");
+            (name, None)
+        }
+    }
+}
+
+pub async fn system(pool: &Pool, max_age: f64) -> Result<System> {
+    let mut entries = Vec::new();
+    for (name, sql) in sql::SYSTEM {
+        entries.push(system_entry(pool, name, sql, max_age));
+    }
+    let items: BTreeMap<_, _> = join_all(entries).await.into_iter().collect();
+    ensure!(
+        items.values().any(Option::is_some),
+        "every system item failed"
+    );
+    Ok(System {
+        checked_at: Utc::now(),
+        items,
+    })
+}
+
+record!(AuditPlant {
+    asset_id: String,
+    reduction_kw: Decimal,
+    result: String,
+});
+
+record!(AuditRow {
+    instruction_id: Option<String>,
+    kind: String,
+    occurred_at: Time,
+    plant_count: i64,
+    reduction_kw: Option<Decimal>,
+    results: Option<Details>,
+    source: Option<String>,
+} + { plants: Vec<AuditPlant> = Vec::new() });
+
+fn occurred(event: &AuditRow) -> DateTime<Utc> {
+    match event.occurred_at.0 {
+        Timestamp::PosInfinity => DateTime::<Utc>::MAX_UTC,
+        Timestamp::NegInfinity => DateTime::<Utc>::MIN_UTC,
+        Timestamp::Value(time) => time,
+    }
+}
+
+#[derive(Serialize)]
+pub struct Audit {
+    control_available: bool,
+    events: Vec<AuditRow>,
+    instructions_capped: bool,
+    more: bool,
+}
+
+pub async fn audit(pool: &Pool, minutes: i32, page: i32, kind: &str, id: &str) -> Result<Audit> {
+    let skipped = AUDIT_PAGE * usize::try_from(page - 1)?;
+    let wanted = i64::try_from(skipped + AUDIT_PAGE + 1)?;
+    let client = Checkout::new(pool, ACQUIRE_TIMEOUT).await?;
+    let mut found = Vec::new();
+    if kind != "control" {
+        found = rows(&client, sql::AUDIT, [&minutes, &id, &kind, &wanted]).await?;
+    }
+    let capped = match found.first() {
+        Some(row) => row.try_get::<_, i64>("instruction_count")? >= 200,
+        None => false,
+    };
+    let mut control_available = true;
+    if ["", "control"].contains(&kind) {
+        match rows(&client, sql::AUDIT_CONTROL, [&minutes, &id, &wanted]).await {
+            Ok(rows) => found.extend(rows),
+            Err(error) if kind.is_empty() => {
+                tracing::warn!(error = format!("{error:#}"), "control events failed");
+                control_available = false;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let mut events: Vec<AuditRow> = found
+        .iter()
+        .map(AuditRow::try_from)
+        .collect::<Result<_, _>>()?;
+    events.sort_by_key(|event| std::cmp::Reverse(occurred(event)));
+    let more = events.len() > skipped + AUDIT_PAGE;
+    let mut events: Vec<AuditRow> = events.into_iter().skip(skipped).take(AUDIT_PAGE).collect();
+    let kinds: Vec<&str> = events.iter().map(|event| event.kind.as_str()).collect();
+    let ids: Vec<Option<&str>> = events
+        .iter()
+        .map(|event| event.instruction_id.as_deref())
+        .collect();
+    let times: Vec<DateTime<Utc>> = events.iter().map(occurred).collect();
+    let plants = rows(&client, sql::AUDIT_PLANTS, [&kinds, &ids, &times]).await?;
+    client.keep();
+    for row in &plants {
+        let place = usize::try_from(row.try_get::<_, i64>("place")? - 1)?;
+        events[place].plants.push(AuditPlant::try_from(row)?);
+    }
+    Ok(Audit {
+        control_available,
+        events,
+        instructions_capped: capped,
+        more,
+    })
 }
 
 pub async fn instruction_detail(pool: &Pool, id: &str) -> Result<Option<InstructionDetail>> {

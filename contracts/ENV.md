@@ -120,8 +120,10 @@ instruction-api does not connect to NATS.
 | Variable | Default | Required | Use |
 | --- | --- | --- | --- |
 | `DASHBOARD_USERS_FILE` | — | Yes | Path to a JSON object mapping non-empty usernames (without `:`) to non-empty Basic auth passwords. |
+| `DASHBOARD_ASSET_SITES_FILE` | Empty | No | JSON file with the same format as `PORTAL_ASSET_SITES_FILE`, for every plant. Empty hides the location map. An unreadable file or a site outside the map also hides it, with a warning. Rust image only. |
 | `DASHBOARD_HMAC_SECRET` / `DASHBOARD_HMAC_SECRET_FILE` | — | Yes | Signing secret for the fixed key ID `dashboard` when forwarding `POST /v1/instructions` to `instruction-api`. |
 | `INSTRUCTION_API_URL` | — | Yes | Base HTTP(S) origin URL for `instruction-api` (no path, userinfo, or fragment). |
+| `BUSINESS_PORTAL_URL` | Empty | No | HTTP(S) origin of the business portal. Adds links to that portal and its `/welcome` home. Empty hides them. Rust image only. |
 | `ALLOCATION_STATE_MAX_AGE` | `900s` | No | Maximum age for fresh solar `latest_state` readings in current output queries; match the dispatcher setting. |
 | `COMPLIANCE_GRACE_SECONDS` | `120` | No | Compliance grace period in seconds for computing plant detail observation buckets; match the dispatcher setting. |
 

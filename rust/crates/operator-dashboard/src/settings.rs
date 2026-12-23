@@ -7,6 +7,8 @@ use jammy_common::dbx;
 use subtle::ConstantTimeEq;
 use url::Url;
 
+use crate::sites::{self, Sites};
+
 const STATEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Users(pub HashMap<String, String>);
@@ -17,6 +19,8 @@ pub struct Settings {
     pub upstream: String,
     pub state_max_age: Duration,
     pub grace: Duration,
+    pub sites: Sites,
+    pub business_portal: String,
 }
 
 impl Users {
@@ -43,7 +47,7 @@ impl Users {
     }
 }
 
-fn origin(text: &str) -> Result<String> {
+fn origin(name: &str, text: &str) -> Result<String> {
     match Url::parse(text) {
         Ok(url)
             if matches!(url.scheme(), "http" | "https")
@@ -55,7 +59,14 @@ fn origin(text: &str) -> Result<String> {
         {
             Ok(url.origin().ascii_serialization())
         }
-        _ => bail!("INSTRUCTION_API_URL must be an HTTP(S) origin"),
+        _ => bail!("{name} must be an HTTP(S) origin"),
+    }
+}
+
+fn optional_origin(name: &str) -> Result<String> {
+    match std::env::var(name).unwrap_or_default().as_str() {
+        "" => Ok(String::new()),
+        text => origin(name, text),
     }
 }
 
@@ -64,10 +75,22 @@ impl Settings {
         Ok(Self {
             users: Users::load(&required("DASHBOARD_USERS_FILE")?)?,
             secret: required("DASHBOARD_HMAC_SECRET")?.into_bytes(),
-            upstream: origin(&required("INSTRUCTION_API_URL")?)?,
+            upstream: origin("INSTRUCTION_API_URL", &required("INSTRUCTION_API_URL")?)?,
             state_max_age: duration("ALLOCATION_STATE_MAX_AGE", "900s")?,
             grace: duration("COMPLIANCE_GRACE_SECONDS", "120")?,
+            sites: Sites::new(),
+            business_portal: optional_origin("BUSINESS_PORTAL_URL")?,
         })
+    }
+
+    pub fn load_sites(&mut self) {
+        let path = std::env::var("DASHBOARD_ASSET_SITES_FILE").unwrap_or_default();
+        match sites::load(&path) {
+            Ok(sites) => self.sites = sites,
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "asset sites unavailable");
+            }
+        }
     }
 
     pub fn log(&self, common: &Common) {
@@ -75,6 +98,7 @@ impl Settings {
             http_port = common.http_port,
             admin_port = common.admin_port,
             users = self.users.0.len(),
+            sites = self.sites.len(),
             upstream = self.upstream,
             state_max_age_s = self.state_max_age.as_secs(),
             grace_s = self.grace.as_secs(),
@@ -98,7 +122,7 @@ mod tests {
             ("https://api.example/", "https://api.example"),
             ("http://[::1]:80#", "http://[::1]"),
         ] {
-            assert_eq!(origin(text).unwrap(), want);
+            assert_eq!(origin("URL", text).unwrap(), want);
         }
         for text in [
             "ftp://a",
@@ -110,7 +134,7 @@ mod tests {
             "http://a?",
             "http://a#x",
         ] {
-            assert!(origin(text).is_err(), "{text}");
+            assert!(origin("URL", text).is_err(), "{text}");
         }
     }
 

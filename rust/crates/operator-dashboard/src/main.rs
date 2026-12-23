@@ -52,7 +52,7 @@ async fn run(
 
 async fn serve(
     common: &Common,
-    settings: Settings,
+    mut settings: Settings,
     database: dbx::Settings,
     telemetry: &Telemetry,
     stop: CancellationToken,
@@ -67,6 +67,7 @@ async fn serve(
         })
     };
     let probe = admin.start(common.admin_port).await?;
+    settings.load_sites();
     settings.log(common);
     let app = App::new(pool, settings, &telemetry.metrics)?;
     let draining = {
