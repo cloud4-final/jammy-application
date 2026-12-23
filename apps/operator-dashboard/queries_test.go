@@ -266,7 +266,7 @@ func TestCurrentOutputAtFreshnessBoundary(t *testing.T) {
 					t.Fatal(err)
 				}
 				var result Overview
-				if err := tx.QueryRow(ctx, overviewSQL, float64(cfg.stateMaxAge)).Scan(&result.TotalPowerKW, &result.PlantCount); err != nil {
+				if err := tx.QueryRow(ctx, overviewSQL, float64(cfg.stateMaxAge)).Scan(&result.TotalPowerKW, &result.PlantCount, &result.BasisAsOf); err != nil {
 					t.Fatal(err)
 				}
 				if got := formatDecimal(result.TotalPowerKW.Numeric); got != tc.want {

@@ -70,10 +70,10 @@ func collectErrorCases() []errorCase {
 	add("submit 403", submit(never, draft, "application/json", "http://other"))
 	add("submit 413", submit(never, draft+strings.Repeat(" ", 65537-len(draft)), "application/json", "http://dashboard"))
 	add("submit 422", submit(never, "{}", "application/json", "http://dashboard"))
-	add("submit 502", submit(never, draft, "application/json", "http://dashboard"))
+	add("submit 502", submit(never, freshDraft, "application/json", "http://dashboard"))
 	add("submit upstream 409", submit(func(*http.Request) (*http.Response, error) {
 		return upstreamReply(409, `{"type":"https://jammy.dev/problems/conflict","title":"Conflict","status":409}`+"\n"), nil
-	}, draft, "application/json", "http://dashboard"))
+	}, freshDraft, "application/json", "http://dashboard"))
 	return cases
 }
 

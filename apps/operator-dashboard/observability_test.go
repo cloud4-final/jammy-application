@@ -70,7 +70,7 @@ func TestFailedBasicAuthLogsRemoteAddrAndKnownUserOnly(t *testing.T) {
 func TestSubmitAuditLogWithoutSecrets(t *testing.T) {
 	logs := captureLogs(t)
 	w := post(func(*http.Request) (*http.Response, error) { return upstreamReply(202, receipt), nil },
-		draft, "application/json", "http://dashboard", true)
+		freshDraft, "application/json", "http://dashboard", true)
 	assertStatus(t, w, 202)
 	line := logs.String()
 	assertContains(t, line, "level=INFO", `msg="instruction submitted"`, "user=operator", "instruction_id=draft/one", "upstream_status=202")
@@ -84,7 +84,7 @@ func TestSubmitAuditLogWithoutSecrets(t *testing.T) {
 func TestSubmitUpstreamErrorLogsWarn(t *testing.T) {
 	logs := captureLogs(t)
 	w := post(func(*http.Request) (*http.Response, error) { return nil, errors.New("dial tcp: refused") },
-		draft, "application/json", "http://dashboard", true)
+		freshDraft, "application/json", "http://dashboard", true)
 	assertStatus(t, w, 502)
 	assertContains(t, logs.String(), "level=WARN", `msg="instruction submit upstream failed"`, "user=operator",
 		"instruction_id=draft/one", "dial tcp: refused")

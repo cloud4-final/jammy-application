@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -271,5 +272,29 @@ func TestEpochChangeReacquires(t *testing.T) {
 	}
 	if n := counter(t, reader, "jammy_dispatcher_leader_transitions", map[string]string{"kind": "lease_acquired"}); n != 2 {
 		t.Fatalf("lease_acquired %d", n)
+	}
+}
+
+func TestEpochChangeStopsSending(t *testing.T) {
+	ctx := context.Background()
+	clock := newClock(100)
+	table := &leasetest.Table{}
+	table.Put(&leasetest.Item{Holder: "site-a", Epoch: 4, ExpiresAt: farFuture})
+	l := lease.New(table, leaseOptions("site-a", clock))
+	ld := &fakeLeader{gen: 1}
+	server := gateway(t, func(sent, http.Header) int {
+		t.Error("stale epoch reached the gateway")
+		return http.StatusOK
+	})
+	d := newDispatcher(t, Options{GatewayURL: server.URL, Leader: ld, Lease: l, SiteID: "site-a", Clock: clock.Now})
+	if err := d.RenewLease(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if active := d.ActiveLease(ctx); !active.Active || active.Epoch != 4 {
+		t.Fatalf("expected active epoch 4, got %+v", active)
+	}
+	sent, err := d.send(ctx, ctx, &claimed{validUntil: time.Now().Add(time.Minute)}, command{}, 1, 3)
+	if sent || err != nil {
+		t.Fatalf("stale epoch send returned %v, %v", sent, err)
 	}
 }

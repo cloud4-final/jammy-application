@@ -29,6 +29,7 @@ type Instruction struct {
 	TargetMilli int64
 	ValidFrom   time.Time
 	ValidUntil  time.Time
+	BasisAsOf   time.Time
 	RoutingKeys []string // nil when the field is absent
 }
 
@@ -43,11 +44,15 @@ func Parse(body []byte, idFields []string) (Instruction, error) {
 // ValidateDashboard preserves the browser proxy's Python validation. The
 // instruction API still performs its own validation of the forwarded bytes.
 func ValidateDashboard(body []byte) error {
-	if !jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true)) {
-		return errInvalid
-	}
-	_, err := parse(body, []string{"instruction_id"}, true)
+	_, err := ParseDashboard(body)
 	return err
+}
+
+func ParseDashboard(body []byte) (Instruction, error) {
+	if !jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true)) {
+		return Instruction{}, errInvalid
+	}
+	return parse(body, []string{"instruction_id"}, true)
 }
 
 func parse(body []byte, idFields []string, dashboard bool) (Instruction, error) {
@@ -89,6 +94,12 @@ func parse(body []byte, idFields []string, dashboard bool) (Instruction, error) 
 	}
 	if !in.ValidUntil.After(in.ValidFrom) {
 		return Instruction{}, errInvalid
+	}
+	if dashboard {
+		var basis string
+		if stringField(fields["basis_as_of"], &basis) {
+			in.BasisAsOf, _ = time.Parse(time.RFC3339Nano, basis)
+		}
 	}
 	if raw, present := fields["routing_keys"]; present {
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {

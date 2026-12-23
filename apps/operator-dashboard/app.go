@@ -42,7 +42,20 @@ type app struct {
 }
 
 func newApp(pool *pgxpool.Pool, cfg settings, upstream *http.Client) http.Handler {
-	return &app{pool: pool, cfg: cfg, post: submitProxy{cfg.upstream, cfg.secret, upstream, time.Now}}
+	return &app{pool: pool, cfg: cfg, post: submitProxy{
+		upstream: cfg.upstream, secret: cfg.secret, client: upstream, now: time.Now,
+		maxAge: time.Duration(cfg.stateMaxAge) * time.Second,
+		basis: func(r *http.Request, keys []string) (time.Time, error) {
+			ctx, cancel := requestContext(r)
+			defer cancel()
+			var basis *time.Time
+			err := pool.QueryRow(ctx, submitBasisSQL, float64(min(cfg.stateMaxAge, 900)), keys).Scan(&basis)
+			if basis == nil {
+				return time.Time{}, err
+			}
+			return *basis, err
+		},
+	}}
 }
 
 // requestTimeout bounds the queries of one request.
@@ -162,6 +175,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serveAsset(w, r, path.Clean(strings.TrimLeft(strings.TrimPrefix(p, matched), "/")))
 	case "/api/overview":
 		data, err := overview(ctx, a.pool, a.cfg.stateMaxAge)
+		if result, ok := data.(Overview); err == nil && ok && result.BasisAsOf != nil {
+			w.Header().Set("X-Jammy-As-Of", result.BasisAsOf.UTC().Format(time.RFC3339Nano))
+		}
 		queryResponse(w, matched, data, err)
 	case "/api/instructions":
 		if limit, ok := integerQuery(w, r, "limit", 50, 200); ok {

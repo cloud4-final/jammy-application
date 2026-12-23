@@ -6,7 +6,7 @@ const freshState = `s.event_time BETWEEN now() - make_interval(secs => $1) AND n
 
 const overviewSQL = `
 	SELECT coalesce(sum(greatest(s.primary_value, 0)::numeric), 0) AS total_power_kw,
-	       (SELECT count(*) FROM jammy.assets WHERE profile = 'solar') AS plant_count
+	       (SELECT count(*) FROM jammy.assets WHERE profile = 'solar') AS plant_count, max(s.event_time)
 	FROM jammy.latest_state s
 	JOIN jammy.assets a ON a.asset_id = s.routing_key AND a.profile = 'solar'
 	WHERE s.profile = 'solar' AND ` + freshState
@@ -119,3 +119,15 @@ const measurementSQL = `
 	LEFT JOIN jammy.summary_1m b
 	    ON b.profile = 'solar' AND b.routing_key = $4 AND b.minute = observed_at
 	    AND observed_at + interval '1 minute' <= least($5::timestamptz, now())`
+
+const submitBasisSQL = `
+	SELECT CASE
+		WHEN cardinality($2::text[]) > 0
+		 AND count(DISTINCT s.routing_key) FILTER (WHERE s.routing_key = ANY($2))
+		     <> (SELECT count(DISTINCT key) FROM unnest($2::text[]) keys(key))
+		THEN NULL
+		ELSE max(s.event_time)
+	END
+	FROM jammy.latest_state s
+	JOIN jammy.assets a ON a.asset_id = s.routing_key AND a.profile = 'solar'
+	WHERE s.profile = 'solar' AND ` + freshState
