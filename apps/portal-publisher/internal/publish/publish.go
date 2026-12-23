@@ -180,7 +180,7 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 
 	result := "ok"
 	loadCtx, cancel := context.WithTimeout(ctx, p.queryTimeout)
-	tenants, err := p.load(loadCtx, minute, now)
+	tenants, err := loadMinute(loadCtx, p.db, minute, now)
 	cancel()
 	if err == nil && len(tenants) > 0 {
 		if p.bucket != "" {
@@ -285,8 +285,8 @@ func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) (result str
 	return result, err
 }
 
-func (p *Publisher) load(ctx context.Context, minute, now time.Time) ([]TenantView, error) {
-	rows, err := p.db.Query(ctx, loadSQL, minute)
+func loadMinute(ctx context.Context, db Querier, minute, now time.Time) ([]TenantView, error) {
+	rows, err := db.Query(ctx, loadSQL, minute)
 	if err != nil {
 		return nil, err
 	}

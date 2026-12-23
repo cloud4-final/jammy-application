@@ -62,12 +62,8 @@ type tenantErrors struct {
 func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute time.Time) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, awsUploadTimeout)
 	defer cancel()
-	if a.initialize != nil {
-		store, epoch, err := a.initialize(ctx)
-		if err != nil {
-			return "error", err
-		}
-		a.store, a.epoch, a.initialize = store, epoch, nil
+	if err := a.connect(ctx); err != nil {
+		return "error", err
 	}
 	epoch, err := a.epoch(ctx)
 	if err != nil {
@@ -107,6 +103,18 @@ func (a *AWSTarget) upload(ctx context.Context, tenants []TenantView, minute tim
 		return "error", &tenantErrors{firstErr, failed}
 	}
 	return result, nil
+}
+
+func (a *AWSTarget) connect(ctx context.Context) error {
+	if a.initialize == nil {
+		return nil
+	}
+	store, epoch, err := a.initialize(ctx)
+	if err != nil {
+		return err
+	}
+	a.store, a.epoch, a.initialize = store, epoch, nil
+	return nil
 }
 
 func (a *AWSTarget) uploadTenant(ctx context.Context, tenant TenantView, mark watermark) (bool, error) {
