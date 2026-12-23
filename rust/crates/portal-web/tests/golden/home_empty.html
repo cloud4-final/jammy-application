@@ -557,7 +557,7 @@ const updateOverview = () => {
   const charging = plants.filter(plant => plant.kw < 0).length;
   const showTotal = () => {
     id("total").replaceChildren(...plants.length ? [amount.format(parseFloat(data.querySelector(".kpis b").textContent)), make("small", "kW")] : ["—"]);
-    const end = [...data.querySelectorAll("time[datetime]")].at(-1)?.dateTime;
+    const end = data.querySelector('time[datetime$="+09:00"]')?.dateTime;
     if (!end) return;
     id("total-at").textContent = end.slice(5, 7) + "/" + end.slice(8, 10) + " " + end.slice(11, 16);
     if (Date.now() - Date.parse(end) > 240000) id("total-at").append(" ", make("span", "자료 지연", "late"));
