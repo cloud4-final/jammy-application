@@ -241,7 +241,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
 <div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
-<section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 마감한 최신 리포트입니다. 방금 반영된 계량은 이후 마감본에서 확인할 수 있습니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
+<section class="panel" id="reports"><h2>B1 정산 리포트</h2>{{if .Reports}}<p class="muted">가장 최근에 게시한 정산 결과를 확인합니다.</p><a class="btn" href="/reports">최근 정산 리포트 열기</a>{{else}}<p>B1 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
 <script>
 const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
@@ -426,6 +426,7 @@ func (p portal) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /{$}", p.auth(p.home))
 	mux.HandleFunc("GET /status", p.auth(p.status))
+	mux.HandleFunc("GET /reports", p.auth(p.reportPage))
 	mux.HandleFunc("GET /reports/latest", p.auth(p.report))
 	mux.HandleFunc("GET /history", p.auth(p.history))
 	if p.publicStatus != nil {
@@ -774,27 +775,33 @@ func newPublicStatusReader(url string) func(context.Context) ([]byte, error) {
 }
 
 func (p portal) report(w http.ResponseWriter, r *http.Request, tenant string) {
-	if p.reportPrefix == "" {
-		http.Error(w, "B1 확정 리포트 연동 대기 중입니다.", http.StatusNotFound)
+	doc, code, message := p.readReport(r.Context(), tenant)
+	if code != http.StatusOK {
+		http.Error(w, message, code)
 		return
 	}
-	data, err := p.read(r.Context(), p.reportBucket, p.reportPrefix+tenant+"/latest.json")
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(doc)
+}
+
+func (p portal) readReport(ctx context.Context, tenant string) (json.RawMessage, int, string) {
+	if p.reportPrefix == "" {
+		return nil, http.StatusNotFound, "B1 리포트 연동 대기 중입니다."
+	}
+	key := p.reportPrefix + tenant + "/latest.json"
+	data, err := p.read(ctx, p.reportBucket, key)
 	if errors.Is(err, errMissing) {
-		http.Error(w, "게시된 확정 리포트가 없습니다.", http.StatusNotFound)
-		return
+		return nil, http.StatusNotFound, "게시된 정산 리포트가 없습니다."
 	}
 	var doc struct {
 		Tenant string          `json:"tenant_id"`
 		Report json.RawMessage `json:"report"`
 	}
-	key := p.reportPrefix + tenant + "/latest.json"
 	if err != nil || json.Unmarshal(data, &doc) != nil || doc.Tenant != tenant || len(doc.Report) == 0 || string(doc.Report) == "null" {
 		warnReadFailed(tenant, key, err)
-		http.Error(w, "확정 리포트를 조회할 수 없습니다.", http.StatusBadGateway)
-		return
+		return nil, http.StatusBadGateway, "정산 리포트를 조회할 수 없습니다."
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(doc.Report)
+	return doc.Report, http.StatusOK, ""
 }
 
 // warnReadFailed logs why a 502 was returned. Object bodies are never logged.

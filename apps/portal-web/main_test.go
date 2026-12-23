@@ -62,6 +62,32 @@ func TestPortalReadsOnlyAuthenticatedTenant(t *testing.T) {
 	}
 }
 
+func TestReportPageLabelsPublishedSampleAndPreservesJSON(t *testing.T) {
+	const report = `{"schema_version":1,"month":"2026-12","sample_only":true,"coverage":{"complete_month":false},"settlements":[{"asset_id":"plant-a","valid_from":"2026-12-22T03:00:00Z","valid_until":"2026-12-22T03:02:00Z","requested_reduction_kw":1,"observed_reduction_kw":0,"decision":"non_compliant"}]}`
+	h := portal{
+		users: map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+		read: func(_ context.Context, _, key string) ([]byte, error) {
+			if key != "published/tenant-a/latest.json" {
+				t.Fatalf("unexpected report key %q", key)
+			}
+			return fmt.Appendf(nil, `{"tenant_id":"tenant-a","report":%s}`, report), nil
+		},
+		reportPrefix: "published/",
+	}.handler()
+	if rec := get(h, "/reports", "", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated report page: status=%d", rec.Code)
+	}
+	rec := get(h, "/reports?tenant=tenant-b", "alice", "pw")
+	for _, part := range []string{"시험용 샘플", "게시 범위는 월 일부", "plant-a", "12/22 12:00 KST", "1.000", "0.000", "미이행", `/reports/latest`} {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), part) {
+			t.Fatalf("report page: missing %q or incorrect status %d", part, rec.Code)
+		}
+	}
+	if raw := get(h, "/reports/latest", "alice", "pw"); raw.Code != http.StatusOK || raw.Body.String() != report {
+		t.Fatalf("expected original report JSON, status=%d", raw.Code)
+	}
+}
+
 func TestPortalRejectsMislabeledDataAndHandlesMissingReport(t *testing.T) {
 	for _, tc := range []struct {
 		name, statusTenant, reportPrefix, path string
@@ -316,7 +342,7 @@ func TestMeteringFailureKeepsPortalAndReportAvailable(t *testing.T) {
 
 	meteringErr = fmt.Errorf("storage temporarily offline")
 	home = get(h, "/", "alice", "pw")
-	for _, want := range []string{`href="/reports/latest"`, `id="service-status"`, "계량 정보를 조회할 수 없습니다"} {
+	for _, want := range []string{`href="/reports"`, `id="service-status"`, "계량 정보를 조회할 수 없습니다"} {
 		if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), want) {
 			t.Fatalf("degraded portal status=%d missing %q", home.Code, want)
 		}
