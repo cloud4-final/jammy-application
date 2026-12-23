@@ -149,8 +149,9 @@ impl<A: LeaseApi> Elector<A> {
         let mut deadline = Instant::now() + self.timing.renew;
         loop {
             sleep_until(deadline.min(Instant::now() + self.timing.retry)).await;
+            let started = Instant::now();
             match timeout_at(deadline, self.hold()).await {
-                Ok(Ok(true)) => deadline = Instant::now() + self.timing.renew,
+                Ok(Ok(true)) => deadline = started + self.timing.renew,
                 Ok(Ok(false)) => return,
                 Ok(Err(error)) => {
                     tracing::warn!(error = format!("{error:#}"), "lease renew failed");

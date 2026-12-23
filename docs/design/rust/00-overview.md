@@ -22,6 +22,14 @@
 - `go_*` metric은 없어진다. 이를 쓰는 dashboard와 alert를 배포 전에 확인한다.
 - `GOMEMLIMIT`과 `ADMIN_PPROF`는 효과가 없다.
 
+## 시간 제한과 connection
+
+- 응답 하나는 정한 시간 안에 끝나야 한다. 받는 쪽이 멈추면 connection을 닫는다. SSE 응답만 예외이며, 쓰기 한 번마다 제한을 둔다.
+- Admin port도 요청 header 5초, 응답 5초, 유휴 60초 제한을 둔다.
+- 제한 시간을 넘겼거나 실패한 DB 작업의 connection은 pool에 돌려주지 않고 닫는다. Rust는 future를 버려도 server의 query가 계속 돈다. 이 connection을 다시 쓰면 다음 작업이 앞 작업을 기다린다.
+- 5초마다 끊긴 connection과 30분이 지난 connection을 정리하고 `DB_POOL_MIN`까지 채운다.
+- `sslmode=verify-ca`는 CA만, `verify-full`은 이름까지 확인한다. `sslrootcert`가 없으면 system CA를 쓴다.
+
 ## 빌드와 배포
 
 - 모든 service image는 `rust/Dockerfile` 하나로 만든다. 입력은 `SERVICE` 하나다: `docker build -f rust/Dockerfile --build-arg SERVICE=ingest-go .`

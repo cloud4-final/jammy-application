@@ -48,6 +48,12 @@ Lease 상태는 짧게 잡는 `std::sync::Mutex`에 둔다. 이 lock을 잡은 �
 
 동시 전송 8개는 별도 task가 아니라 cycle 안의 `buffer_unordered(8)`로 처리한다. 기다리는 일이 대부분이라 thread를 더 쓸 이유가 없다.
 
+## 막힌 명령 건너뛰기
+
+이미 줄이고 있는 발전소만 가리키는 명령은 기다려야 한다. 이런 명령을 만나면 그 cycle에서는 다시 고르지 않고 다음 명령으로 넘어간다. 앞의 명령 하나가 뒤의 명령을 모두 막지 않는다.
+
+Cycle 끝에 기다리는 명령 수와 가장 오래 기다린 시간을 `jammy_dispatcher_pending_instructions`, `jammy_dispatcher_oldest_pending_seconds`로 내보낸다. Leader가 아니면 0이다.
+
 ## 취소 처리
 
 Go에서 context가 취소되면 pgx가 connection을 닫고 leader lock도 사라진다. Rust에서 future를 버리면 connection은 남고 `ROLLBACK`이 뒤에 붙는다. 그래서 제한 시간을 넘긴 단계는 leader 상태를 믿을 수 없다고 보고 leader를 놓는다. 서버에 남은 SQL은 `statement_timeout`이 끝낸다.

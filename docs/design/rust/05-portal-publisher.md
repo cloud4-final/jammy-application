@@ -19,6 +19,22 @@ Go는 작업 goroutine이 `ctx`를 확인해야 멈춘다. Rust는 future를 버
 
 이미 보낸 PUT은 취소할 수 없다. 새 leader는 같은 key에 같은 분을 다시 쓰므로 결과는 유지된다.
 
+## AWS 게시
+
+`PORTAL_AWS_BUCKET`을 주면 Garage와 별도로 AWS S3에도 올린다. AWS의 `latest.json`은 두 거점이 함께 쓰므로 나중에 온 옛 값을 막아야 한다.
+
+- 자격 증명은 `PORTAL_AWS_PROFILE`의 `credential_process`(IAM Roles Anywhere)만 쓴다. Garage용 환경 변수, endpoint, CA는 AWS client에 넘기지 않는다.
+- DynamoDB `db-primary` lease의 `epoch`을 읽는다. 자기 거점이 가진 lease가 아니거나 만료됐으면 올리지 않는다.
+- `latest.json`은 읽은 `ETag`를 조건으로 바꾼다. `epoch`과 `as_of`가 뒤로 가는 쓰기는 하지 않는다. 충돌하면 다시 읽고 최대 4번 시도한다.
+- 새 epoch의 leader가 더 최신인 옛 epoch 값을 만나면 `epoch`만 올린다. 옛 leader의 다음 쓰기는 실패한다.
+- Tenant 8개를 동시에 올린다. Tenant 하나에 4초, 전체에 20초 제한을 둔다. 실패한 tenant는 자기 순서만 막는다.
+- 실패한 분은 최대 60분까지 memory에 두고 순서대로 다시 올린다.
+- Garage가 있으면 AWS 결과는 게시 결과에 영향을 주지 않는다. AWS만 쓰면 AWS 결과가 게시 결과다.
+
+## 실시간 게시
+
+`PORTAL_LIVE_INTERVAL_SECONDS`를 주면 `_live/now.json.gz` 객체 하나에 모든 tenant의 현재값과 최근 1분 집계를 올린다. 분 게시와 같은 leader 수명 안에서 동시에 돌며, 한 번에 4초 제한을 둔다. 한 번 실패해도 다음 주기에 새 값으로 다시 올린다.
+
 ## Kubernetes client
 
 `kube` crate를 쓰지 않는다. 필요한 호출은 Lease 하나의 `GET`, `POST`, `PUT`뿐이다. Token file은 요청할 때마다 읽어 갱신된 token을 쓴다. `resourceVersion`이 맞지 않으면 API server가 409로 거절하므로 두 replica가 동시에 가져갈 수 없다.

@@ -287,6 +287,7 @@ impl Settings {
 
 async fn maintain(pool: WeakPool, min: usize) {
     let mut ticks = tokio::time::interval(HEALTH_CHECK);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticks.tick().await;
         let Some(pool) = pool.upgrade() else { return };
@@ -295,14 +296,12 @@ async fn maintain(pool: WeakPool, min: usize) {
         }
         pool.retain(|client, metrics| !client.is_closed() && metrics.age() < MAX_LIFETIME);
         let missing = min.saturating_sub(pool.status().size);
-        let opened = (0..missing).map(|_| Checkout::new(&pool, HEALTH_CHECK));
-        for client in futures::future::join_all(opened)
-            .await
-            .into_iter()
-            .flatten()
-        {
-            client.keep();
-        }
+        let opened = (0..missing).map(|_| async {
+            if let Ok(client) = Checkout::new(&pool, HEALTH_CHECK).await {
+                client.keep();
+            }
+        });
+        futures::future::join_all(opened).await;
     }
 }
 

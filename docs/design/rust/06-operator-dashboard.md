@@ -22,6 +22,18 @@ Rust는 같은 connection에 query를 연달아 보낸다(pipelining). Transacti
 
 왕복 횟수는 statement가 cache된 뒤의 값이며 `BEGIN`과 `COMMIT`은 뺐다. 명령을 고른 발전소 상세는 측정 구간이 명령의 시각에 달려 있어 두 번으로 나눈다.
 
+## 명령 제출 확인
+
+서명하기 전에 server 시계로 다음을 확인한다. 어긋나면 422로 거절하고 upstream에 보내지 않는다.
+
+- `valid_until`이 지금보다 뒤이고 900초 안이다. DB 조회 뒤에 한 번 더 확인한다.
+- 화면이 보낸 `basis_as_of`가 `STATE_MAX_AGE_SECONDS`(최대 900초)보다 오래되지 않았고 300초 넘게 앞서지 않는다.
+- 같은 대상의 DB 계량 시각도 같은 조건을 만족하고, 화면의 시각보다 오래되지 않다. 대상 중 하나라도 최신 계량이 없으면 거절한다.
+
+## 조회 cache
+
+개요, 명령 목록, 순위, 이상 목록은 query string이 없을 때만 결과를 1초 동안 함께 쓴다. 같은 화면을 동시에 열어도 DB query는 한 번이다. 먼저 요청한 사용자가 끊어도 query는 끝까지 돌고 뒤의 사용자가 결과를 받는다. 실패는 저장하지 않는다. 명령 제출 확인은 cache를 쓰지 않는다.
+
 ## DB connection
 
 - 접속할 host는 `target_session_attrs`로 고르고, 연결한 뒤에 session을 read-only로 바꾼다. 순서를 바꾸면 primary도 read-only로 보여 접속하지 못한다.

@@ -51,6 +51,7 @@ impl<T: Send + Sync + 'static> Cache<T> {
             let mut entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             let current = entries
                 .get(key)
+                .filter(|entry| !matches!(entry.result.peek(), Some(Err(_))))
                 .filter(|entry| entry.expires.is_none_or(|expires| Instant::now() < expires));
             if let Some(entry) = current {
                 entry.result.clone()

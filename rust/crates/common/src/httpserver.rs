@@ -135,15 +135,10 @@ impl Timed {
         context: &mut Context<'_>,
         written: Poll<std::io::Result<T>>,
     ) -> Poll<std::io::Result<T>> {
-        let streaming = self.progress.phase.load(Ordering::Acquire) == STREAMING;
         if written.is_ready() {
             self.deadline = None;
-            if streaming {
-                self.response = None;
-            }
         }
         let expired = match self.limits.write {
-            Some(_) if streaming && written.is_ready() => false,
             Some(limit) => self.poll_response(context, limit).is_ready(),
             None => written.is_pending() && self.poll_deadline(context).is_ready(),
         };
@@ -179,12 +174,14 @@ impl Read for Timed {
         buffer: ReadBufCursor<'_>,
     ) -> Poll<std::io::Result<()>> {
         if let Poll::Ready(result) = Pin::new(&mut self.stream).poll_read(context, buffer) {
-            let _ = self.progress.phase.compare_exchange(
-                IDLE,
-                HEADER,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+            for waiting in [IDLE, STREAMING] {
+                let _ = self.progress.phase.compare_exchange(
+                    waiting,
+                    HEADER,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+            }
             if self.poll_deadline(context).is_pending() {
                 return Poll::Ready(result);
             }
@@ -211,7 +208,11 @@ impl Write for Timed {
         mut self: Pin<&mut Self>,
         context: &mut Context<'_>,
     ) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(context)
+        ready!(Pin::new(&mut self.stream).poll_flush(context))?;
+        if self.progress.phase.load(Ordering::Acquire) == STREAMING {
+            self.response = None;
+        }
+        Poll::Ready(Ok(()))
     }
 
     fn poll_shutdown(
@@ -351,6 +352,14 @@ mod tests {
             .route("/early", axum::routing::post(early))
             .route("/slow", slow)
             .route("/large", get(|| async { vec![0; LARGE] }))
+            .route(
+                "/chunk",
+                get(|| async { (axum::Extension(Streaming), vec![0; LARGE]) }),
+            )
+            .route(
+                "/short",
+                get(|| async { (axum::Extension(Streaming), "short") }),
+            )
             .route("/plain", get(|| async { endless() }))
             .route(
                 "/stream",
@@ -400,6 +409,12 @@ mod tests {
         late.write_all(b"GET / HT").await.unwrap();
         let elapsed = closed_after(&mut late).await;
         assert!(near(elapsed, LIMITS.header), "{elapsed:?}");
+
+        let (mut streamed, _stop, _served) = start().await;
+        assert!(request(&mut streamed, "/short").await.ends_with("short"));
+        streamed.write_all(b"GET / HT").await.unwrap();
+        let elapsed = closed_after(&mut streamed).await;
+        assert!(near(elapsed, LIMITS.header), "{elapsed:?}");
     }
 
     async fn received(path: &str, pause: Duration, limit: Duration) -> (usize, Duration) {
@@ -421,14 +436,16 @@ mod tests {
     #[tokio::test]
     async fn bounds_the_whole_response_but_not_streams() {
         let (none, limit) = (Duration::ZERO, Duration::from_secs(4));
-        let (fast, dripping, plain, streamed) = tokio::join!(
+        let (fast, dripping, chunk, plain, streamed) = tokio::join!(
             received("/large", none, Duration::from_millis(1400)),
             received("/large", Duration::from_millis(20), Duration::from_secs(20)),
+            received("/chunk", Duration::from_millis(20), Duration::from_secs(20)),
             received("/plain", none, limit),
             received("/stream", none, limit),
         );
         assert!(fast.0 >= LARGE, "{fast:?}");
         assert!(dripping.0 < LARGE, "{dripping:?}");
+        assert!(chunk.0 < LARGE, "{chunk:?}");
         assert!(near(plain.1, Duration::from_millis(1500)), "{plain:?}");
         assert!(streamed.1 >= limit, "{streamed:?}");
     }
