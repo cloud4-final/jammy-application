@@ -14,6 +14,7 @@ pub struct Instruction {
     pub target_milli: i64,
     pub valid_from: DateTime<Utc>,
     pub valid_until: DateTime<Utc>,
+    pub basis_as_of: Option<DateTime<Utc>>,
     pub routing_keys: Option<Vec<String>>,
 }
 
@@ -21,10 +22,8 @@ pub fn parse<S: AsRef<str>>(body: &[u8], id_fields: &[S]) -> Result<Instruction,
     parse_body(body, id_fields, false).ok_or(InvalidBody)
 }
 
-pub fn validate_dashboard(body: &[u8]) -> Result<(), InvalidBody> {
-    parse_body(body, &["instruction_id"], true)
-        .map(drop)
-        .ok_or(InvalidBody)
+pub fn parse_dashboard(body: &[u8]) -> Result<Instruction, InvalidBody> {
+    parse_body(body, &["instruction_id"], true).ok_or(InvalidBody)
 }
 
 pub fn format_kw(milli: i64) -> String {
@@ -60,12 +59,16 @@ fn parse_body<S: AsRef<str>>(body: &[u8], id_fields: &[S], dashboard: bool) -> O
     if valid_until <= valid_from || id.contains('\0') || (nul_key && !dashboard) {
         return None;
     }
+    let basis_as_of = text("basis_as_of")
+        .filter(|_| dashboard)
+        .and_then(|value| parse_basis(&value));
     Some(Instruction {
         id,
         target_kw,
         target_milli,
         valid_from,
         valid_until,
+        basis_as_of,
         routing_keys,
     })
 }
@@ -83,6 +86,16 @@ fn parse_kw(value: &str) -> Option<i64> {
         return None;
     }
     Some(whole.parse::<i64>().ok()? * 1000 + fraction.parse::<i64>().ok()?)
+}
+
+fn parse_basis(value: &str) -> Option<DateTime<Utc>> {
+    let bytes = value.as_bytes();
+    let strict = bytes.get(10) == Some(&b'T') && !value.ends_with('z');
+    if !strict || bytes.get(17..19)? == b"60" {
+        return None;
+    }
+    let parsed = DateTime::parse_from_rfc3339(value).ok()?;
+    Some(parsed.to_utc())
 }
 
 fn parse_time(value: &str, dashboard: bool) -> Option<DateTime<Utc>> {
@@ -223,7 +236,22 @@ mod tests {
 
     #[test]
     fn dashboard_follows_pydantic() {
-        validate_dashboard(&body(json!({"routing_keys": ["bad\0key"]}))).unwrap();
+        let parsed = parse_dashboard(&body(json!({"routing_keys": ["bad\0key"]}))).unwrap();
+        assert_eq!(parsed.basis_as_of, None);
+        for (value, want) in [
+            (
+                json!("2026-11-23T10:00:00.1234567+09:00"),
+                Some("2026-11-23T01:00:00.123456700+00:00"),
+            ),
+            (json!("2026-11-23 01:00:00Z"), None),
+            (json!("2026-11-23T01:00:60Z"), None),
+            (json!(7), None),
+        ] {
+            let body = body(json!({ "basis_as_of": value }));
+            let parsed = parse_dashboard(&body).unwrap().basis_as_of;
+            assert_eq!(parsed.map(|time| time.to_rfc3339()).as_deref(), want);
+            assert_eq!(parse(&body, &ID).unwrap().basis_as_of, None);
+        }
         for changes in [
             json!({"valid_from": "0000-11-23T01:00:00Z"}),
             json!({"valid_from": "2026-11-23T01:00:00+24:00"}),
@@ -231,7 +259,7 @@ mod tests {
             json!({"valid_from": "2026-11-23T02:00:00.0000001Z", "valid_until": "2026-11-23T02:00:00.0000009Z"}),
         ] {
             assert!(
-                validate_dashboard(&body(changes.clone())).is_err(),
+                parse_dashboard(&body(changes.clone())).is_err(),
                 "{changes}"
             );
         }

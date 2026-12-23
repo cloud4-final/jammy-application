@@ -79,6 +79,10 @@ impl Cycle {
         self.observe();
         self.instruments.is_leader.set(leading.into());
         self.instruments.lease_active.set(active.into());
+        if !leading || !active {
+            self.instruments.pending.set(0);
+            self.instruments.oldest.set(0.0);
+        }
         delay
     }
 
@@ -110,13 +114,15 @@ impl Cycle {
         if !*active {
             return Ok(());
         }
-        for _ in 0..MAX_INSTRUCTIONS {
+        let mut seen = Vec::new();
+        while seen.len() < MAX_INSTRUCTIONS {
             if Instant::now() >= deadline || stop.is_cancelled() {
                 break;
             }
-            let claimed = dispatcher.dispatch_one(deadline, stop).await;
-            if !claimed.map_err(at("dispatch"))? {
-                break;
+            let claimed = dispatcher.dispatch_next(deadline, stop, &seen).await;
+            match claimed.map_err(at("dispatch"))? {
+                Some(id) => seen.push(id),
+                None => break,
             }
         }
         if Instant::now() >= deadline {
@@ -130,6 +136,12 @@ impl Cycle {
             .await
             .map_err(elapsed("expire"))?
             .map_err(at("expire"))?;
+        let (count, oldest) = timeout_at(deadline, dispatcher.backlog())
+            .await
+            .map_err(elapsed("pending"))?
+            .map_err(at("pending"))?;
+        self.instruments.pending.set(count);
+        self.instruments.oldest.set(oldest);
         timeout_at(deadline, dispatcher.refresh_ranking())
             .await
             .map_err(elapsed("ranking"))?

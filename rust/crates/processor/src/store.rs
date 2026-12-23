@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use deadpool_postgres::{Object, Pool, Transaction};
+use jammy_common::dbx::Checkout;
 use jammy_common::leasefence::{Fence, FenceError};
 
 use crate::fold::{Event, fold, over_capacity};
@@ -117,21 +118,18 @@ impl Store {
         }
     }
 
-    pub async fn acquire(&self) -> Result<Object> {
-        tokio::time::timeout(ACQUIRE_TIMEOUT, self.pool.get())
-            .await
-            .map_err(|_| anyhow!("database connection acquire timed out"))?
-            .map_err(Into::into)
+    pub async fn acquire(&self) -> Result<Checkout> {
+        Checkout::new(&self.pool, ACQUIRE_TIMEOUT).await
     }
 
     pub fn settle<T>(
         &self,
-        client: Object,
+        client: Checkout,
         result: Result<Result<T>, tokio::time::error::Elapsed>,
     ) -> Result<T> {
         let result = result.unwrap_or_else(|_| Err(anyhow!("database transaction timed out")));
-        if result.as_ref().is_err_and(|error| !is_fenced(error)) {
-            drop(Object::take(client));
+        if result.as_ref().err().is_none_or(is_fenced) {
+            client.keep();
         }
         result
     }
@@ -178,7 +176,9 @@ impl Store {
 
     pub async fn refresh_assets(&self) -> Result<()> {
         let query = "SELECT asset_id, capacity_kw::double precision FROM jammy.assets WHERE profile = 'solar'";
-        let rows = self.pool.get().await?.query(query, &[]).await?;
+        let client = self.acquire().await?;
+        let rows = client.query(query, &[]).await?;
+        client.keep();
         let capacities = rows.iter().map(|row| (row.get(0), row.get(1))).collect();
         *self
             .capacities

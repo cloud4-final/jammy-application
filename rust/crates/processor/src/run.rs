@@ -157,10 +157,11 @@ impl Worker {
 
     async fn primary(&self) -> Result<bool> {
         let query = async {
-            let client = self.store.pool.get().await?;
+            let client = self.store.acquire().await?;
             let row = client
                 .query_one("SELECT NOT pg_is_in_recovery()", &[])
                 .await?;
+            client.keep();
             Ok(row.get(0))
         };
         match timeout(DATABASE_CHECK, query).await {
@@ -307,8 +308,12 @@ impl Worker {
             return true;
         };
         let check = async {
-            let client = self.store.pool.get().await?;
-            Ok::<_, anyhow::Error>(fence.check(&client).await?)
+            let client = self.store.acquire().await?;
+            let checked = fence.check(&*client).await.map_err(anyhow::Error::from);
+            if checked.as_ref().err().is_none_or(is_fenced) {
+                client.keep();
+            }
+            checked
         };
         let error = match timeout(DATABASE_CHECK, check).await {
             Ok(Ok(())) => return true,

@@ -26,6 +26,7 @@ use subtle::ConstantTimeEq;
 use url::form_urlencoded;
 
 use crate::history::{Cache, DEFAULT_MINUTES, History, MAX_MINUTES, Point};
+use crate::live::Hub;
 use crate::sites::{self, Sites};
 use crate::source::{PublicStatus, Source};
 use crate::status::Status;
@@ -36,11 +37,12 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
 const HISTORY_READS: usize = 6;
 const JSON: &str = "application/json";
 const HTML: &str = "text/html; charset=utf-8";
-const ROUTES: [&str; 6] = [
+const ROUTES: [&str; 7] = [
     "/",
     "/healthz",
     "/status",
     "/history",
+    "/now",
     "/public/status",
     "/reports/latest",
 ];
@@ -59,7 +61,8 @@ pub struct Portal {
     pub status_prefix: String,
     pub report_bucket: String,
     pub report_prefix: String,
-    pub public_status: Option<Box<dyn PublicStatus>>,
+    pub public_status: Option<Arc<dyn PublicStatus>>,
+    pub live: Option<Arc<Hub>>,
     pub sites: Sites,
     pub now: fn() -> DateTime<Utc>,
     pub history: Cache,
@@ -75,7 +78,7 @@ struct Report<'a> {
 
 type Shared = State<Arc<Portal>>;
 
-fn text(status: StatusCode, message: &str) -> Response {
+pub(crate) fn text(status: StatusCode, message: &str) -> Response {
     (status, format!("{message}\n")).into_response()
 }
 
@@ -123,12 +126,17 @@ impl Portal {
     pub fn router(self, metrics: &Metrics) -> Result<Router> {
         let status = self.public_status.is_some();
         let portal = Arc::new(self);
-        let private = Router::new()
+        let mut private = Router::new()
             .route("/", get(home))
             .route("/status", get(metering))
             .route("/history", get(history))
-            .route("/reports/latest", get(report))
-            .route_layer(from_fn_with_state(portal.clone(), authenticate));
+            .route("/reports/latest", get(report));
+        if portal.live.is_some() {
+            private = private
+                .route("/events", get(events))
+                .route("/now", get(now));
+        }
+        let private = private.route_layer(from_fn_with_state(portal.clone(), authenticate));
         let mut router = private.route("/healthz", get(StatusCode::OK));
         if status {
             router = router.route("/public/status", get(public_status));
@@ -196,11 +204,6 @@ impl Portal {
         let point = Arc::new(Point {
             minute: minute.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
             total_kw: view.total_kw(),
-            assets: view
-                .assets
-                .into_iter()
-                .map(|asset| (asset.asset_id, asset.avg_kw))
-                .collect(),
         });
         self.history.put(key, (self.now)(), &point);
         Ok(Some(point))
@@ -208,9 +211,12 @@ impl Portal {
 }
 
 async fn measure(State(duration): State<HistogramVec>, request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    if path == "/events" {
+        return next.run(request).await;
+    }
     let started = Instant::now();
     let method = request.method().clone();
-    let path = request.uri().path();
     let route = ROUTES.into_iter().find(|route| *route == path);
     let response = next.run(request).await;
     duration
@@ -281,6 +287,7 @@ async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
         reports: !portal.report_prefix.is_empty(),
         status_card: portal.public_status.is_some(),
         refresh: minute.is_empty(),
+        live: portal.live.is_some() && minute.is_empty(),
         unavailable,
     })
 }
@@ -330,6 +337,26 @@ async fn history(State(portal): Shared, tenant: User, parts: Parts) -> Response 
         missing: total - points.len(),
         points: points.iter().map(Arc::as_ref).collect(),
     })
+}
+
+async fn events(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let Some(live) = &portal.live else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let last = parts.headers.get("last-event-id");
+    let layout = last
+        .and_then(|id| id.to_str().ok())
+        .filter(|id| !id.is_empty())
+        .map_or_else(|| parameter(&parts, "layout"), str::to_owned);
+    live.events(&tenant.0.0, layout)
+}
+
+async fn now(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let Some(live) = &portal.live else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (layout, have) = (parameter(&parts, "layout"), parameter(&parts, "have"));
+    live.now(&tenant.0.0, &layout, &have, &parts.headers)
 }
 
 async fn report(State(portal): Shared, tenant: User) -> Response {

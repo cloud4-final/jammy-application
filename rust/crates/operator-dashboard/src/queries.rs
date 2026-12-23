@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
 use jammy_common::dbx::Checkout;
 use serde::Serialize;
@@ -124,6 +125,8 @@ record!(Measurement {
 
 #[derive(Serialize)]
 pub struct Overview {
+    #[serde(skip)]
+    pub basis_as_of: Option<DateTime<Utc>>,
     abnormal_count: i64,
     abnormal_counts: BTreeMap<String, i64>,
     instruction_counts: BTreeMap<String, i64>,
@@ -225,7 +228,7 @@ fn counts(rows: &[Row], keys: &[&str]) -> Result<BTreeMap<String, i64>> {
     Ok(counts)
 }
 
-pub async fn overview(pool: &Pool, max_age: f64) -> Result<Option<Overview>> {
+pub async fn overview(pool: &Pool, max_age: f64) -> Result<Overview> {
     let client = begin(pool).await?;
     let (totals, ranking, abnormal, instructions) = try_join!(
         rows(&client, sql::OVERVIEW, [&max_age]),
@@ -234,7 +237,8 @@ pub async fn overview(pool: &Pool, max_age: f64) -> Result<Option<Overview>> {
         rows(&client, sql::INSTRUCTION_COUNTS, []),
     )?;
     commit(client).await?;
-    Ok(Some(Overview {
+    Ok(Overview {
+        basis_as_of: totals[0].try_get("basis_as_of")?,
         abnormal_count: ranking[0].try_get("abnormal_count")?,
         abnormal_counts: counts(
             &abnormal,
@@ -253,32 +257,43 @@ pub async fn overview(pool: &Pool, max_age: f64) -> Result<Option<Overview>> {
         normal_count: ranking[0].try_get("normal_count")?,
         plant_count: totals[0].try_get("plant_count")?,
         total_power_kw: totals[0].try_get("total_power_kw")?,
-    }))
+    })
+}
+
+pub async fn submit_basis(
+    pool: &Pool,
+    max_age: f64,
+    keys: Option<&[String]>,
+) -> Result<Option<DateTime<Utc>>> {
+    let client = Checkout::new(pool, ACQUIRE_TIMEOUT).await?;
+    let rows = rows(&client, sql::SUBMIT_BASIS, [&max_age, &keys]).await?;
+    client.keep();
+    Ok(rows[0].try_get(0)?)
 }
 
 async fn list<T, const N: usize>(
     pool: &Pool,
     sql: &str,
     parameters: Parameters<'_, N>,
-) -> Result<Option<Vec<T>>>
+) -> Result<Vec<T>>
 where
     T: for<'a> TryFrom<&'a Row, Error = tokio_postgres::Error>,
 {
     let client = begin(pool).await?;
     let records = fetch(&client, sql, parameters).await?;
     commit(client).await?;
-    Ok(Some(records))
+    Ok(records)
 }
 
-pub async fn instructions(pool: &Pool, limit: i32) -> Result<Option<Vec<InstructionRow>>> {
+pub async fn instructions(pool: &Pool, limit: i32) -> Result<Vec<InstructionRow>> {
     list(pool, sql::INSTRUCTIONS, [&i64::from(limit)]).await
 }
 
-pub async fn ranking(pool: &Pool, max_age: f64) -> Result<Option<Vec<RankingRow>>> {
+pub async fn ranking(pool: &Pool, max_age: f64) -> Result<Vec<RankingRow>> {
     list(pool, sql::RANKING, [&max_age]).await
 }
 
-pub async fn anomalies(pool: &Pool, minutes: i32) -> Result<Option<Vec<Anomaly>>> {
+pub async fn anomalies(pool: &Pool, minutes: i32) -> Result<Vec<Anomaly>> {
     list(pool, sql::ANOMALIES, [&minutes]).await
 }
 

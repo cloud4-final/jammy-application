@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
+use crate::input;
 use crate::view::Metering;
 
 const WEST: f64 = 125.6;
@@ -97,11 +98,11 @@ fn outline(points: &[(f64, f64)]) -> String {
     points.collect::<String>() + "Z"
 }
 
-pub fn load(path: &str) -> Result<Sites> {
+pub async fn load(path: &str) -> Result<Sites> {
     if path.is_empty() {
         return Ok(Sites::new());
     }
-    let data = std::fs::read(path).context("read asset sites")?;
+    let data = input::read(path).await.context("read asset sites")?;
     let sites: Sites = serde_json::from_slice(&data).context("parse asset sites")?;
     for (id, site) in &sites {
         let inside = (SOUTH..=NORTH).contains(&site.lat) && (WEST..=EAST).contains(&site.lon);
@@ -149,12 +150,12 @@ pub fn place(view: &Metering, sites: &Sites) -> Option<SiteMap> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn loads_only_sites_on_the_map() {
+    #[tokio::test]
+    async fn loads_only_sites_on_the_map() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("sites.json");
         let path = path.to_str().unwrap();
-        assert!(load("").unwrap().is_empty());
+        assert!(load("").await.unwrap().is_empty());
         for (body, valid) in [
             (
                 r#"{"plant-a":{"name":"전남 해남","lat":34.57,"lon":126.6}}"#,
@@ -167,7 +168,7 @@ mod tests {
             (r#"{"plant-a":"#, false),
         ] {
             std::fs::write(path, body).unwrap();
-            assert_eq!(load(path).is_ok(), valid, "{body}");
+            assert_eq!(load(path).await.is_ok(), valid, "{body}");
         }
     }
 }

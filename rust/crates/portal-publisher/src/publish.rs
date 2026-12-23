@@ -1,7 +1,8 @@
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
@@ -13,13 +14,16 @@ use jammy_common::timefmt::isoformat;
 use jammy_s3::{JSON, Objects, Source};
 use prometheus::{IntCounterVec, IntGaugeVec};
 use serde::Serialize;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
+
+use crate::aws::{self, Target, UploadError, Uploaded};
 
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(5);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
-const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
+pub const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 const UPLOADS: usize = 8;
+const BACKLOG: usize = 60;
 const SETTLE: TimeDelta = TimeDelta::seconds(10);
 const MINUTE: TimeDelta = TimeDelta::minutes(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -40,12 +44,23 @@ pub struct Asset {
     pub max_kw: f64,
 }
 
-#[derive(Serialize)]
-struct View<'a> {
-    tenant_id: &'a str,
-    minute: &'a str,
-    assets: Vec<&'a Asset>,
-    generated_at: &'a str,
+#[derive(Clone, Debug, Serialize)]
+pub struct TenantView {
+    pub tenant_id: String,
+    pub minute: String,
+    pub assets: Vec<Asset>,
+    pub generated_at: String,
+}
+
+struct Closed {
+    minute: DateTime<Utc>,
+    tenants: Vec<TenantView>,
+}
+
+struct Secondary {
+    target: Target,
+    results: IntCounterVec,
+    pending: VecDeque<Closed>,
 }
 
 #[async_trait]
@@ -90,7 +105,8 @@ impl Outcome {
 
 pub struct Publisher {
     summaries: Arc<dyn Summaries>,
-    store: Arc<dyn Objects>,
+    store: Option<Arc<dyn Objects>>,
+    aws: Option<Secondary>,
     prefix: String,
     results: IntCounterVec,
     last_minute: IntGaugeVec,
@@ -116,7 +132,7 @@ pub fn next_tick(started: DateTime<Utc>, finished: DateTime<Utc>, interval: Dura
 impl Publisher {
     pub fn new(
         summaries: Arc<dyn Summaries>,
-        store: Arc<dyn Objects>,
+        store: Option<Arc<dyn Objects>>,
         prefix: &str,
         metrics: &Metrics,
     ) -> Result<Self> {
@@ -136,12 +152,26 @@ impl Publisher {
         Ok(Self {
             summaries,
             store,
+            aws: None,
             prefix: prefix.to_owned(),
             results,
             last_minute,
             retry: None,
             last: None,
         })
+    }
+
+    pub fn with_aws(mut self, target: Target, metrics: &Metrics) -> Result<Self> {
+        self.aws = Some(Secondary {
+            target,
+            results: metrics.counter(
+                "jammy_portal_aws_publish_total",
+                "AWS portal uploads by result.",
+                &["result"],
+            )?,
+            pending: VecDeque::new(),
+        });
+        Ok(self)
     }
 
     fn target(&self, now: DateTime<Utc>) -> DateTime<Utc> {
@@ -167,7 +197,7 @@ impl Publisher {
                 );
                 Outcome::Error
             }
-            Ok(0) => {
+            Ok((0, _)) => {
                 tracing::info!(
                     minute = label,
                     reason = "no summary rows",
@@ -175,7 +205,11 @@ impl Publisher {
                 );
                 Outcome::Skipped
             }
-            Ok(tenants) => {
+            Ok((_, outcome @ (Outcome::Skipped | Outcome::Error))) => {
+                self.finish(minute);
+                outcome
+            }
+            Ok((tenants, Outcome::Ok)) => {
                 self.last_minute
                     .with_label_values::<&str>(&[])
                     .set(minute.timestamp());
@@ -189,56 +223,69 @@ impl Publisher {
             }
         };
         if outcome != Outcome::Error {
-            self.retry = None;
-            self.last = Some(minute);
+            self.finish(minute);
         }
         self.results.with_label_values(&[outcome.label()]).inc();
         outcome
     }
 
-    async fn write(&self, minute: DateTime<Utc>, now: DateTime<Utc>) -> Result<usize> {
+    fn finish(&mut self, minute: DateTime<Utc>) {
+        self.retry = None;
+        self.last = Some(minute);
+    }
+
+    async fn write(
+        &mut self,
+        minute: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<(usize, Outcome)> {
         let rows = timeout(QUERY_TIMEOUT, self.summaries.load(minute))
             .await
             .map_err(|_| anyhow!("summary query timed out"))?
             .context("load summaries")?;
-        let (label, generated_at) = (isoformat(minute), isoformat(now));
+        let tenants: Vec<TenantView> = rows
+            .chunk_by(|left, right| left.0 == right.0)
+            .map(|rows| TenantView {
+                tenant_id: rows[0].0.clone(),
+                minute: isoformat(minute),
+                assets: rows.iter().map(|(_, asset)| asset.clone()).collect(),
+                generated_at: isoformat(now),
+            })
+            .collect();
+        let count = tenants.len();
+        if count == 0 {
+            return Ok((0, Outcome::Skipped));
+        }
+        let mut stored = Ok(());
+        if let Some(store) = &self.store {
+            stored = self.upload(&**store, &tenants, minute).await;
+        }
+        let mut outcome = Outcome::Ok;
+        if let Some(aws) = &mut self.aws {
+            let result = aws.publish(Closed { minute, tenants }).await;
+            if self.store.is_none() {
+                outcome = result?;
+            }
+        }
+        stored.map(|()| (count, outcome))
+    }
+
+    async fn upload(
+        &self,
+        store: &dyn Objects,
+        tenants: &[TenantView],
+        minute: DateTime<Utc>,
+    ) -> Result<()> {
         let (mut minutes, mut latest) = (Vec::new(), Vec::new());
-        for tenant in rows.chunk_by(|left, right| left.0 == right.0) {
-            let tenant_id = tenant[0].0.as_str();
-            let view = View {
-                tenant_id,
-                minute: &label,
-                assets: tenant.iter().map(|(_, asset)| asset).collect(),
-                generated_at: &generated_at,
-            };
-            let body = Bytes::from(serde_json::to_vec(&view)?);
-            let base = format!("{}{tenant_id}", self.prefix);
+        for tenant in tenants {
+            let body = Bytes::from(serde_json::to_vec(tenant)?);
+            let base = format!("{}{}", self.prefix, tenant.tenant_id);
             let key = format!("{base}/1m/{}.json", minute.format("%Y%m%d%H%M"));
             minutes.push((key, body.clone()));
             latest.push((format!("{base}/latest.json"), body));
         }
-        let tenants = minutes.len();
-        self.put(minutes).await?;
-        self.put(latest).await?;
-        Ok(tenants)
-    }
-
-    async fn put(&self, objects: Vec<(String, Bytes)>) -> Result<()> {
-        let results: Vec<Result<()>> = stream::iter(objects)
-            .map(|(key, body)| async move {
-                let size = body.len() as u64;
-                timeout(
-                    UPLOAD_TIMEOUT,
-                    self.store.put(&key, Source::Bytes(body), size, JSON),
-                )
-                .await
-                .unwrap_or_else(|_| Err(anyhow!("upload timed out")))
-                .with_context(|| format!("put {key}"))
-            })
-            .buffer_unordered(UPLOADS)
-            .collect()
-            .await;
-        results.into_iter().collect()
+        put(store, minutes).await?;
+        put(store, latest).await
     }
 
     pub async fn run(
@@ -277,5 +324,96 @@ impl Publisher {
                 () = stop.cancelled() => {}
             }
         }
+    }
+}
+
+async fn put(store: &dyn Objects, objects: Vec<(String, Bytes)>) -> Result<()> {
+    let results: Vec<Result<()>> = stream::iter(objects)
+        .map(|(key, body)| async move {
+            let size = body.len() as u64;
+            timeout(
+                UPLOAD_TIMEOUT,
+                store.put(&key, Source::Bytes(body), size, JSON),
+            )
+            .await
+            .unwrap_or_else(|_| Err(anyhow!("upload timed out")))
+            .with_context(|| format!("put {key}"))
+        })
+        .buffer_unordered(UPLOADS)
+        .collect()
+        .await;
+    results.into_iter().collect()
+}
+
+impl Secondary {
+    async fn publish(&mut self, closed: Closed) -> Result<Outcome> {
+        self.pending.retain(|closed| !closed.tenants.is_empty());
+        self.pending
+            .pop_back_if(|newest| newest.minute == closed.minute);
+        self.pending.push_back(closed);
+        while self.pending.len() > BACKLOG {
+            self.pending.pop_front();
+        }
+        let deadline = Instant::now() + aws::UPLOAD_TIMEOUT;
+        let result = self.drain(deadline).await;
+        self.pending.retain(|closed| !closed.tenants.is_empty());
+        result
+    }
+
+    async fn drain(&mut self, deadline: Instant) -> Result<Outcome> {
+        let mut blocked = HashSet::new();
+        let newest = self.pending.len() - 1;
+        let mut outcome = Outcome::Ok;
+        for (index, closed) in self.pending.iter_mut().enumerate() {
+            if Instant::now() >= deadline {
+                bail!("AWS portal publication timed out");
+            }
+            let send: Vec<_> = closed
+                .tenants
+                .iter()
+                .filter(|tenant| !blocked.contains(&tenant.tenant_id))
+                .collect();
+            if !send.is_empty() {
+                let result = self.target.upload(&send, closed.minute, deadline).await;
+                let label = match &result {
+                    Ok(Uploaded::Ok) => Outcome::Ok,
+                    Ok(Uploaded::Skipped) => Outcome::Skipped,
+                    Err(error) => {
+                        tracing::warn!(
+                            minute = isoformat(closed.minute),
+                            error = %error,
+                            "AWS portal publication failed"
+                        );
+                        Outcome::Error
+                    }
+                };
+                self.results.with_label_values(&[label.label()]).inc();
+                match result {
+                    Ok(_) if index == newest => outcome = label,
+                    Ok(_) => {}
+                    Err(UploadError {
+                        error,
+                        failed: Some(failed),
+                    }) => {
+                        blocked.extend(failed);
+                        let all = closed
+                            .tenants
+                            .iter()
+                            .all(|tenant| blocked.contains(&tenant.tenant_id));
+                        if index == newest && all {
+                            return Err(error);
+                        }
+                    }
+                    Err(UploadError { error, .. }) => return Err(error),
+                }
+            }
+            closed
+                .tenants
+                .retain(|tenant| blocked.contains(&tenant.tenant_id));
+            if index == newest && !closed.tenants.is_empty() {
+                outcome = Outcome::Error;
+            }
+        }
+        Ok(outcome)
     }
 }

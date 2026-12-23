@@ -119,7 +119,8 @@ fn fixture(tenants: usize) -> (Arc<Fake>, Publisher, Metrics) {
     let fake = Arc::new(Fake::default());
     *fake.rows.lock().unwrap() = rows(tenants);
     let metrics = Metrics::new("portal-publisher", "one", "test").unwrap();
-    let publisher = Publisher::new(fake.clone(), fake.clone(), "site-a/portal/", &metrics).unwrap();
+    let publisher =
+        Publisher::new(fake.clone(), Some(fake.clone()), "site-a/portal/", &metrics).unwrap();
     (fake, publisher, metrics)
 }
 
@@ -352,6 +353,16 @@ fn rejects_invalid_environment() {
             "PORTAL_INTERVAL_SECONDS",
             "19",
             "PORTAL_INTERVAL_SECONDS must be at least 20",
+        ),
+        (
+            "PORTAL_LIVE_INTERVAL_SECONDS",
+            "-1",
+            "invalid PORTAL_LIVE_INTERVAL_SECONDS",
+        ),
+        (
+            "PORTAL_LIVE_INTERVAL_SECONDS",
+            "5",
+            "PORTAL_LIVE_INTERVAL_SECONDS requires PORTAL_AWS_BUCKET",
         ),
         ("LEADER_ELECTION", "leader", "invalid LEADER_ELECTION"),
         (

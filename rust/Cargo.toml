@@ -16,6 +16,7 @@ async-trait = "0.1"
 aws-config = { version = "1", default-features = false, features = ["rt-tokio", "credentials-process"] }
 aws-sdk-dynamodb = { version = "1", default-features = false, features = ["rt-tokio"] }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "sigv4a", "http-1x"] }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["rt-tokio"] }
 aws-smithy-runtime-api = { version = "1", features = ["client", "http-1x"] }
 aws-smithy-types = { version = "1", features = ["http-body-1-x", "rt-tokio"] }
 axum = "0.8"
@@ -23,6 +24,7 @@ base64 = "0.22"
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 deadpool-postgres = "0.15"
+flate2 = "1"
 futures = "0.3"
 hex = "0.4"
 hmac = "0.12"

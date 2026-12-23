@@ -58,6 +58,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
 <section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2><p>B1 확정 리포트 연동 대기 중입니다.</p></section></main></div>
 <script>
+const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
   const note = document.getElementById("trend-note"), live = document.getElementById("trend-live");
@@ -104,7 +105,10 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     const i = sel < 0 ? pts.length - 1 : sel;
     show(e.key === "Home" ? 0 : e.key === "End" ? pts.length - 1 : Math.max(0, Math.min(pts.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1))));
   });
+  let loading = false;
   async function load() {
+    if (loading) return;
+    loading = true;
     try {
       const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
       if (!r.ok) throw new Error("history " + r.status);
@@ -115,9 +119,11 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
-      setTimeout(load, 60000);
+      loading = false;
+      later(load);
     }
   }
+  
   const links = document.querySelectorAll("nav.side a");
   const mark = () => { const ids = ["reports", "trend-panel", "plants"]; let cur = "content"; for (const id of ids) { const e = document.getElementById(id); if (e && e.getBoundingClientRect().top < 140) { cur = id; break; } } links.forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + cur ? "page" : "false")); };
   addEventListener("scroll", mark, {passive: true});
@@ -141,10 +147,10 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
         ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
         : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
     } finally {
-      setTimeout(refreshMetering, 60000);
+      later(refreshMetering);
     }
   }
-  setTimeout(refreshMetering, message.textContent ? 0 : 60000);
+  message.textContent ? refreshMetering() : later(refreshMetering);
 })();
 </script>
 

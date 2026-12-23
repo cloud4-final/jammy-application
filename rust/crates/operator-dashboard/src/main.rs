@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 const LIMITS: Limits = Limits {
     header: Duration::from_secs(5),
     idle: Duration::from_secs(5),
+    write: Some(Duration::from_secs(10)),
 };
 
 fn load() -> Result<(Common, Settings, dbx::Settings)> {

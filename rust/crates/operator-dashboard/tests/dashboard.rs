@@ -2,13 +2,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::Result;
+use async_trait::async_trait;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::response::IntoResponse;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use chrono::{TimeDelta, Timelike, Utc};
+use chrono::{DateTime, TimeDelta, Timelike, Utc};
 use deadpool_postgres::Pool;
 use http::{HeaderMap, Request, StatusCode};
 use jammy_common::dbx;
@@ -18,6 +20,7 @@ use jammy_common::obs::Metrics;
 use operator_dashboard::app::{App, query_response};
 use operator_dashboard::queries::StoredInstruction;
 use operator_dashboard::settings::{Settings, Users, database};
+use operator_dashboard::submit::{Basis, Stored};
 use serde_json::{Value, json};
 use testkit::{Container, Database, docker, eventually, migrate};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -25,7 +28,6 @@ use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 const SECRET: &[u8] = b"dashboard-test-secret";
-const DRAFT: &str = "{ \"instruction_id\": \"draft/one\", \"target_reduction_kw\": \"12.500\", \"valid_from\": \"2026-11-30T04:00:00Z\", \"valid_until\": \"2026-11-30T04:10:00Z\" }\n";
 const RECEIPT: &str = "{ \"status\": \"fixture\", \"instruction_id\": \"draft/one\" }\n";
 const DOWN: &str = "http://127.0.0.1:1";
 
@@ -63,6 +65,24 @@ struct Client {
     metrics: Metrics,
 }
 
+fn draft() -> String {
+    let now = Utc::now();
+    let text = |time: DateTime<Utc>| time.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let (basis, until) = (text(now), text(now + TimeDelta::minutes(10)));
+    format!(
+        "{{ \"instruction_id\": \"draft/one\", \"target_reduction_kw\": \"12.500\", \"basis_as_of\": \"{basis}\", \"valid_from\": \"{basis}\", \"valid_until\": \"{until}\" }}\n"
+    )
+}
+
+struct Current;
+
+#[async_trait]
+impl Basis for Current {
+    async fn latest(&self, _: Option<&[String]>) -> Result<Option<DateTime<Utc>>> {
+        Ok(Some(Utc::now()))
+    }
+}
+
 fn readonly(url: &str) -> Pool {
     let settings = dbx::Settings::parse(url, 2).unwrap();
     database(settings).open().unwrap()
@@ -70,6 +90,23 @@ fn readonly(url: &str) -> Pool {
 
 impl Client {
     fn new(pool: Pool, upstream: &str, grace: u64) -> Self {
+        Self::build(upstream, grace, |settings, metrics| {
+            App::new(pool, settings, metrics)
+        })
+    }
+
+    fn submitting(upstream: &str) -> Self {
+        let pool = readonly("postgres://a@127.0.0.1:1/a");
+        Self::build(upstream, 120, |settings, metrics| {
+            App::with_basis(pool, settings, metrics, Box::new(Current))
+        })
+    }
+
+    fn build(
+        upstream: &str,
+        grace: u64,
+        app: impl FnOnce(Settings, &Metrics) -> Result<App>,
+    ) -> Self {
         let users = HashMap::from([("operator".to_owned(), "password".to_owned())]);
         let settings = Settings {
             users: Users(users),
@@ -79,12 +116,12 @@ impl Client {
             grace: Duration::from_secs(grace),
         };
         let metrics = Metrics::new("operator-dashboard", "one", "test").unwrap();
-        let router = App::new(pool, settings, &metrics).unwrap().router();
+        let router = app(settings, &metrics).unwrap().router();
         Self { router, metrics }
     }
 
     fn offline() -> Self {
-        Self::new(readonly("postgres://a@127.0.0.1:1/a"), DOWN, 120)
+        Self::submitting(DOWN)
     }
 
     async fn send(&self, request: Request<Body>) -> Reply {
@@ -134,11 +171,7 @@ async fn error_bodies_match_the_go_golden_file() {
         let body = "{\"type\":\"https://jammy.dev/problems/conflict\",\"title\":\"Conflict\",\"status\":409}\n";
         (StatusCode::CONFLICT, body)
     });
-    let conflicting = Client::new(
-        readonly("postgres://a@127.0.0.1:1/a"),
-        &listen(upstream).await,
-        120,
-    );
+    let conflicting = Client::submitting(&listen(upstream).await);
     let json = "application/json";
     let origin = "http://example.com";
     let unavailable = query_response::<()>("/api/overview", Err(anyhow::anyhow!("refused")));
@@ -181,21 +214,21 @@ async fn error_bodies_match_the_go_golden_file() {
         ),
         (
             "submit 415",
-            client.submit(DRAFT, "text/plain", origin).await,
+            client.submit(draft(), "text/plain", origin).await,
         ),
         (
             "submit 403",
-            client.submit(DRAFT, json, "http://other").await,
+            client.submit(draft(), json, "http://other").await,
         ),
         (
             "submit 413",
             client.submit(padded(65537), json, origin).await,
         ),
         ("submit 422", client.submit("{}", json, origin).await),
-        ("submit 502", client.submit(DRAFT, json, origin).await),
+        ("submit 502", client.submit(draft(), json, origin).await),
         (
             "submit upstream 409",
-            conflicting.submit(DRAFT, json, origin).await,
+            conflicting.submit(draft(), json, origin).await,
         ),
     ];
     let golden =
@@ -302,16 +335,17 @@ async fn receive(State(state): State<Upstream>, request: Request<Body>) -> impl 
 async fn submissions_are_signed_and_forwarded_untouched() {
     let state = Upstream::default();
     let upstream = listen(Router::new().fallback(receive).with_state(state.clone())).await;
-    let client = Client::new(readonly("postgres://a@127.0.0.1:1/a"), &upstream, 120);
+    let client = Client::submitting(&upstream);
+    let draft = draft();
     let origin = "http://example.com";
     let padded = padded(65536);
     for (status, body) in [
-        (202, DRAFT),
-        (200, DRAFT),
-        (307, DRAFT),
-        (409, DRAFT),
-        (422, DRAFT),
-        (500, DRAFT),
+        (202, draft.as_str()),
+        (200, &draft),
+        (307, &draft),
+        (409, &draft),
+        (422, &draft),
+        (500, &draft),
         (202, &padded),
     ] {
         *state.lock().unwrap() = (status, RECEIPT.into(), Vec::new());
@@ -353,17 +387,19 @@ async fn submissions_are_signed_and_forwarded_untouched() {
         assert!(!headers.contains_key("authorization"));
     }
     *state.lock().unwrap() = (200, "<html>unexpected</html>".into(), Vec::new());
-    let reply = client.submit(DRAFT, "application/json", origin).await;
+    let reply = client
+        .submit(draft.clone(), "application/json", origin)
+        .await;
     assert_eq!(reply.status, 502);
     state.lock().unwrap().2.clear();
-    let nul = DRAFT.replace("draft/one", "bad\\u0000id");
+    let nul = draft.replace("draft/one", "bad\\u0000id");
     for (body, origin, status) in [
         (nul.as_str(), "http://example.com", 422),
-        (DRAFT, "null", 403),
-        (DRAFT, "", 403),
-        (DRAFT, "http://example.com:444", 403),
-        (DRAFT, "http://u@example.com", 403),
-        (DRAFT, "ftp://example.com", 403),
+        (&draft, "null", 403),
+        (&draft, "", 403),
+        (&draft, "http://example.com:444", 403),
+        (&draft, "http://u@example.com", 403),
+        (&draft, "ftp://example.com", 403),
     ] {
         let reply = client
             .submit(body.to_owned(), "application/json", origin)
@@ -381,6 +417,7 @@ async fn an_unauthorized_request_with_a_stalled_body_is_closed() {
     let limits = Limits {
         header: limit,
         idle: limit,
+        write: Some(limit),
     };
     let stop = CancellationToken::new();
     tokio::spawn(httpserver::serve(
@@ -453,7 +490,22 @@ async fn responses_match_the_go_golden_files() {
     check_golden(&client, &empty).await;
     let long = "long-id-".repeat(25);
     let seed = include_str!("golden.sql").replace("{long}", &format!("round/{long}"));
+    let stale = client.get("/api/overview").await.body;
+    let uncached = client.get("/api/overview?other=1").await;
+    assert_eq!(
+        (&uncached.body, uncached.header("x-jammy-as-of")),
+        (&stale, "")
+    );
     database.execute(&seed).await;
+    assert_eq!(client.get("/api/overview").await.body, stale);
+    let uncached = client.get("/api/overview?other=1").await;
+    assert_ne!(uncached.body, stale);
+    let as_of: DateTime<Utc> = uncached.header("x-jammy-as-of").parse().unwrap();
+    assert!(
+        (Utc::now() - as_of).abs() < TimeDelta::minutes(5),
+        "{as_of}"
+    );
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     let plant = |plant: &str, id: &str| format!("/api/plants/{plant}?instruction_id={id}");
     let long = format!("round%2F{long}");
     let cases = [
@@ -546,6 +598,47 @@ async fn responses_match_the_go_golden_files() {
         .execute("UPDATE jammy.instructions SET body = '{}' WHERE instruction_id = 'targeted'")
         .await;
     assert_eq!(client.get(&plant("plant-a", "targeted")).await.status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_submission_needs_a_fresh_basis_for_every_target() {
+    let database = Database::migrated().await;
+    database
+        .execute(
+            "INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100),
+                ('solar-b','tenant-a','solar',100);
+             INSERT INTO jammy.latest_state VALUES
+                ('solar-a','solar',40,now() - interval '1000 seconds',now()),
+                ('solar-b','solar',40,now(),now())",
+        )
+        .await;
+    let stored = Stored {
+        pool: readonly(&database.url),
+        max_age: Duration::from_secs(1800),
+    };
+    let latest = async |keys: Option<&[&str]>| {
+        let keys = keys.map(|keys| keys.iter().map(|key| (*key).to_owned()).collect::<Vec<_>>());
+        stored.latest(keys.as_deref()).await.unwrap().is_some()
+    };
+    assert!(!latest(Some(&["solar-a", "solar-b"])).await);
+    assert!(latest(Some(&["solar-b", "solar-b"])).await);
+    assert!(latest(Some(&[])).await && latest(None).await);
+    let client = Client::new(readonly(&database.url), DOWN, 120);
+    let origin = "http://example.com";
+    let json = "application/json";
+    let targeted = draft().replace(" }", ", \"routing_keys\": [\"solar-a\"] }");
+    let refused = client.submit(targeted, json, origin).await;
+    assert_eq!(refused.status, 422);
+    assert_eq!(
+        refused.json()["type"],
+        "https://jammy.dev/problems/invalid_basis"
+    );
+    let late = draft().replace("basis_as_of", "BASIS_AS_OF");
+    let refused = client.submit(late, json, origin).await;
+    assert_eq!(
+        refused.json()["type"],
+        "https://jammy.dev/problems/invalid_submission_time"
+    );
 }
 
 async fn routes_are_unchanged(client: &Client) {
@@ -730,13 +823,13 @@ async fn follows_the_promoted_standby() {
 
     let pool = readonly(&url(&format!("{a},{b}")));
     let client = Client::new(pool.clone(), DOWN, 120);
-    assert_eq!(client.get("/api/overview").await.status, 200);
+    assert_eq!(client.get("/api/overview?uncached").await.status, 200);
     standby.exec(&["psql", "-qAtc", "SELECT pg_promote()"]);
     primary.stop();
-    assert_eq!(client.get("/api/overview").await.status, 200);
+    assert_eq!(client.get("/api/overview?uncached").await.status, 200);
     assert!(up(&pool).await);
     standby.stop();
-    assert_eq!(client.get("/api/overview").await.status, 503);
+    assert_eq!(client.get("/api/overview?uncached").await.status, 503);
     assert!(!up(&pool).await);
 }
 
@@ -817,5 +910,7 @@ fn rejects_invalid_environment() {
 }
 
 fn padded(size: usize) -> String {
-    DRAFT.to_owned() + &" ".repeat(size - DRAFT.len())
+    let draft = draft();
+    let spaces = " ".repeat(size - draft.len());
+    draft + &spaces
 }

@@ -1,6 +1,6 @@
 use anyhow::Result;
 use jammy_common::obs::Metrics;
-use prometheus::{HistogramVec, IntCounterVec, IntGauge};
+use prometheus::{Gauge, HistogramVec, IntCounterVec, IntGauge};
 
 #[derive(Clone)]
 pub struct Instruments {
@@ -11,6 +11,8 @@ pub struct Instruments {
     pub verdicts: IntCounterVec,
     pub is_leader: IntGauge,
     pub lease_active: IntGauge,
+    pub pending: IntGauge,
+    pub oldest: Gauge,
 }
 
 impl Instruments {
@@ -52,6 +54,14 @@ impl Instruments {
             lease_active: metrics.gauge(
                 "jammy_dispatcher_lease_active",
                 "1 while this process leads under an active site lease.",
+            )?,
+            pending: metrics.gauge(
+                "jammy_dispatcher_pending_instructions",
+                "Due and unexpired instructions waiting on the active leader.",
+            )?,
+            oldest: metrics.float_gauge(
+                "jammy_dispatcher_oldest_pending_seconds",
+                "Age of the oldest waiting instruction, 0 when none waits.",
             )?,
         })
     }

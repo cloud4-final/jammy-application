@@ -4,12 +4,15 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use deadpool_postgres::{
-    Hook, HookError, Manager, ManagerConfig, Object, Pool, RecyclingMethod, Runtime,
+    Hook, HookError, Manager, ManagerConfig, Object, Pool, RecyclingMethod, Runtime, WeakPool,
 };
+use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime, pem::PemObject};
-use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
+};
 use tokio_postgres::config::SslMode;
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -18,13 +21,66 @@ use crate::config::lookup;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const KEEPALIVE: Duration = Duration::from_secs(5);
 const TCP_USER_TIMEOUT: Duration = Duration::from_secs(10);
+const HEALTH_CHECK: Duration = Duration::from_secs(5);
+const MAX_LIFETIME: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Clone)]
 pub struct Settings {
     config: tokio_postgres::Config,
     tls: MakeRustlsConnect,
+    min: usize,
     max: usize,
     session: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Verify {
+    None,
+    Authority,
+    Full,
+}
+
+#[derive(Debug)]
+struct AnyName(Arc<WebPkiServerVerifier>);
+
+impl ServerCertVerifier for AnyName {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let verified = self
+            .0
+            .verify_server_cert(end_entity, intermediates, name, ocsp, now);
+        match verified {
+            Err(rustls::Error::InvalidCertificate(
+                CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
+            )) => Ok(ServerCertVerified::assertion()),
+            verified => verified,
+        }
+    }
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls12_signature(message, cert, signed)
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signed: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls13_signature(message, cert, signed)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.supported_verify_schemes()
+    }
 }
 
 #[derive(Debug)]
@@ -95,22 +151,38 @@ fn split_tls_options(raw: &str) -> Result<(String, String, Option<String>)> {
     Ok((url, mode, root))
 }
 
-fn tls_config(verify: bool, root: Option<&str>) -> Result<ClientConfig> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let builder = ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()?;
-    if !verify {
-        return Ok(builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Unverified(provider)))
-            .with_no_client_auth());
-    }
+fn roots(path: Option<&str>) -> Result<RootCertStore> {
     let mut roots = RootCertStore::empty();
-    let path = root.ok_or_else(|| anyhow!("sslrootcert is required"))?;
+    let Some(path) = path else {
+        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+        return Ok(roots);
+    };
     for certificate in CertificateDer::pem_file_iter(path)? {
         roots.add(certificate?)?;
     }
-    Ok(builder.with_root_certificates(roots).with_no_client_auth())
+    Ok(roots)
+}
+
+fn tls_config(verify: Verify, root: Option<&str>) -> Result<ClientConfig> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let builder = ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?;
+    let verifier: Arc<dyn ServerCertVerifier> = match verify {
+        Verify::None => Arc::new(Unverified(provider)),
+        Verify::Authority => Arc::new(AnyName(
+            WebPkiServerVerifier::builder_with_provider(Arc::new(roots(root)?), provider)
+                .build()?,
+        )),
+        Verify::Full => {
+            return Ok(builder
+                .with_root_certificates(roots(root)?)
+                .with_no_client_auth());
+        }
+    };
+    Ok(builder
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth())
 }
 
 impl Settings {
@@ -126,7 +198,9 @@ impl Settings {
             Ok(max) if max > 0 && max >= min => max,
             _ => bail!("DB_POOL_MAX must be positive and at least DB_POOL_MIN"),
         };
-        Self::parse(&raw, max as usize)
+        let mut settings = Self::parse(&raw, max as usize)?;
+        settings.min = min as usize;
+        Ok(settings)
     }
 
     pub fn parse(raw: &str, max: usize) -> Result<Self> {
@@ -134,10 +208,11 @@ impl Settings {
         let (url, mode, root) = split_tls_options(raw)?;
         let mut config: tokio_postgres::Config = url.parse().map_err(invalid)?;
         let (ssl, verify) = match mode.as_str() {
-            "disable" => (SslMode::Disable, false),
-            "allow" | "prefer" => (SslMode::Prefer, false),
-            "require" => (SslMode::Require, root.is_some()),
-            "verify-ca" | "verify-full" => (SslMode::Require, true),
+            "disable" => (SslMode::Disable, Verify::None),
+            "allow" | "prefer" => (SslMode::Prefer, Verify::None),
+            "require" if root.is_none() => (SslMode::Require, Verify::None),
+            "require" | "verify-ca" => (SslMode::Require, Verify::Authority),
+            "verify-full" => (SslMode::Require, Verify::Full),
             _ => bail!("invalid DATABASE_URL"),
         };
         config.ssl_mode(ssl);
@@ -155,9 +230,14 @@ impl Settings {
         Ok(Self {
             config,
             tls: MakeRustlsConnect::new(tls),
+            min: 0,
             max,
             session: None,
         })
+    }
+
+    pub fn max(&self) -> usize {
+        self.max
     }
 
     pub fn options(mut self, options: &str) -> Self {
@@ -166,6 +246,9 @@ impl Settings {
     }
 
     pub fn read_only(mut self, statement_timeout: Duration) -> Self {
+        if self.config.get_options().is_some() {
+            self.config.options("");
+        }
         self.session = Some(format!(
             "SET default_transaction_read_only = on; SET statement_timeout = {}",
             statement_timeout.as_millis()
@@ -196,7 +279,30 @@ impl Settings {
                     })
                 }));
         }
-        Ok(builder.build()?)
+        let pool = builder.build()?;
+        tokio::spawn(maintain(pool.weak(), self.min));
+        Ok(pool)
+    }
+}
+
+async fn maintain(pool: WeakPool, min: usize) {
+    let mut ticks = tokio::time::interval(HEALTH_CHECK);
+    loop {
+        ticks.tick().await;
+        let Some(pool) = pool.upgrade() else { return };
+        if pool.is_closed() {
+            return;
+        }
+        pool.retain(|client, metrics| !client.is_closed() && metrics.age() < MAX_LIFETIME);
+        let missing = min.saturating_sub(pool.status().size);
+        let opened = (0..missing).map(|_| Checkout::new(&pool, HEALTH_CHECK));
+        for client in futures::future::join_all(opened)
+            .await
+            .into_iter()
+            .flatten()
+        {
+            client.keep();
+        }
     }
 }
 
@@ -261,7 +367,11 @@ mod tests {
             let settings = Settings::parse(&format!("{base}&sslmode={mode}"), 1).unwrap();
             assert_eq!(settings.config.get_hosts().len(), 2);
         }
-        assert!(Settings::parse(&format!("{base}&sslmode=verify-full"), 1).is_err());
+        for mode in ["verify-ca", "verify-full"] {
+            Settings::parse(&format!("{base}&sslmode={mode}"), 1).unwrap();
+            let missing = format!("{base}&sslmode={mode}&sslrootcert=/missing");
+            assert!(Settings::parse(&missing, 1).is_err());
+        }
         assert!(Settings::parse(&format!("{base}&sslmode=bogus"), 1).is_err());
         assert!(Settings::parse("http://nope", 1).is_err());
     }

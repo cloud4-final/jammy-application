@@ -13,7 +13,15 @@ use axum::routing::get;
 use http::{StatusCode, header};
 use tokio_util::sync::CancellationToken;
 
+use crate::httpserver::{self, Limits};
 use crate::obs::Metrics;
+
+const DRAIN: Duration = Duration::from_secs(5);
+const LIMITS: Limits = Limits {
+    header: Duration::from_secs(5),
+    idle: Duration::from_secs(60),
+    write: Some(Duration::from_secs(5)),
+};
 
 type Live = Arc<dyn Fn() -> bool + Send + Sync>;
 type Check = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = bool> + Send>> + Send + Sync>;
@@ -67,12 +75,10 @@ impl Admin {
         let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
         let stop = CancellationToken::new();
         let router = self.router();
-        let signal = stop.clone().cancelled_owned();
+        let signal = stop.clone();
         let task = tokio::spawn(async move {
-            if let Err(error) = axum::serve(listener, router)
-                .with_graceful_shutdown(signal)
-                .await
-            {
+            let served = httpserver::serve(listener, router, LIMITS, signal, DRAIN);
+            if let Err(error) = served.await {
                 tracing::error!(target: "jammy", error = %error, "admin server stopped");
             }
         });
@@ -194,6 +200,27 @@ mod tests {
             ready(&admin).await,
             (503, "{\"status\":\"fail\",\"checks\":{}}\n".into())
         );
+    }
+
+    #[tokio::test]
+    async fn closes_partial_requests() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .unwrap()
+            .port();
+        let server = admin().start(port).await.unwrap();
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        stream
+            .write_all(b"GET /livez HTTP/1.1\r\nho")
+            .await
+            .unwrap();
+        let mut rest = Vec::new();
+        let read = tokio::time::timeout(Duration::from_secs(7), stream.read_to_end(&mut rest));
+        read.await.expect("connection is closed").ok();
+        server.shutdown(Duration::from_secs(1)).await;
     }
 
     #[tokio::test(start_paused = true)]

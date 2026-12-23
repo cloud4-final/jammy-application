@@ -7,6 +7,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
 use deadpool_postgres::Pool;
 use http::request::Parts;
 use http::{HeaderValue, Method, StatusCode, header};
@@ -14,15 +15,17 @@ use jammy_common::basicauth;
 use jammy_common::httpserver::{decode_path, method_label};
 use jammy_common::obs::Metrics;
 use jammy_common::problem::go_json;
+use jammy_common::timefmt::rfc3339;
 use prometheus::HistogramVec;
 use serde::Serialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::cache::Cache;
 use crate::queries::{self, StoredInstruction};
 use crate::query;
 use crate::settings::Settings;
-use crate::submit::{Proxy, host};
+use crate::submit::{Basis, Proxy, Stored, host};
 
 pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -60,6 +63,7 @@ const ASSETS: [Asset; 3] = [
 ];
 
 struct Inner {
+    cache: Cache<Page>,
     pool: Pool,
     settings: Settings,
     proxy: Proxy,
@@ -98,18 +102,44 @@ fn detail(status: u16, message: &str) -> Response {
     problem(status, code, message, Some(message))
 }
 
+fn failed(route: &str, error: &anyhow::Error) -> Response {
+    if error.is::<StoredInstruction>() {
+        tracing::error!(error = %error, "query failed");
+        return detail(500, "Internal Server Error");
+    }
+    tracing::warn!(route, error = format!("{error:#}"), "query failed");
+    detail(503, "Database unavailable")
+}
+
 pub fn query_response<T: Serialize>(route: &str, result: Result<Option<T>>) -> Response {
     match result {
         Ok(Some(data)) => json_response(200, "application/json", &data),
         Ok(None) => detail(404, "Resource not found"),
-        Err(error) if error.is::<StoredInstruction>() => {
-            tracing::error!(error = %error, "query failed");
-            detail(500, "Internal Server Error")
+        Err(error) => failed(route, &error),
+    }
+}
+
+struct Page {
+    body: String,
+    as_of: Option<DateTime<Utc>>,
+}
+
+impl Page {
+    fn new<T: Serialize>(data: &T, as_of: Option<DateTime<Utc>>) -> Self {
+        Self {
+            body: go_json(data),
+            as_of,
         }
-        Err(error) => {
-            tracing::warn!(route, error = format!("{error:#}"), "query failed");
-            detail(503, "Database unavailable")
+    }
+
+    fn response(&self) -> Response {
+        let media = [(header::CONTENT_TYPE, "application/json")];
+        let mut response = (media, self.body.clone()).into_response();
+        if let Some(as_of) = &self.as_of {
+            let value = HeaderValue::try_from(rfc3339(as_of)).expect("ascii timestamp");
+            response.headers_mut().insert("x-jammy-as-of", value);
         }
+        response
     }
 }
 
@@ -181,8 +211,23 @@ fn asset(parts: &Parts, name: &str) -> Response {
 
 impl App {
     pub fn new(pool: Pool, settings: Settings, metrics: &Metrics) -> Result<Self> {
-        let proxy = Proxy::new(&settings.upstream, settings.secret.clone())?;
+        let basis = Stored {
+            pool: pool.clone(),
+            max_age: settings.state_max_age,
+        };
+        Self::with_basis(pool, settings, metrics, Box::new(basis))
+    }
+
+    pub fn with_basis(
+        pool: Pool,
+        settings: Settings,
+        metrics: &Metrics,
+        basis: Box<dyn Basis>,
+    ) -> Result<Self> {
+        let secret = settings.secret.clone();
+        let proxy = Proxy::new(&settings.upstream, secret, settings.state_max_age, basis)?;
         Ok(Self(Arc::new(Inner {
+            cache: Cache::default(),
             pool,
             settings,
             proxy,
@@ -283,7 +328,26 @@ impl Inner {
         }
     }
 
-    async fn query(&self, parts: &Parts, matched: &str, id: &str) -> Response {
+    async fn page(
+        &self,
+        raw: &str,
+        route: &'static str,
+        query: impl Future<Output = Result<Page>> + Send + 'static,
+    ) -> Response {
+        let result = if raw.is_empty() {
+            self.cache.load(route, QUERY_TIMEOUT, query).await
+        } else {
+            let result = tokio::time::timeout(QUERY_TIMEOUT, query).await;
+            let result = result.context("query timed out").flatten();
+            result.map(Arc::new).map_err(Arc::new)
+        };
+        match result {
+            Ok(page) => page.response(),
+            Err(error) => failed(route, &error),
+        }
+    }
+
+    async fn query(&self, parts: &Parts, matched: &'static str, id: &str) -> Response {
         let pool = &self.pool;
         let max_age = self.settings.state_max_age.as_secs() as f64;
         let grace = self.settings.grace.as_secs() as f64;
@@ -294,14 +358,38 @@ impl Inner {
             return detail(404, "Resource not found");
         }
         match matched {
-            "/api/overview" => answer(matched, queries::overview(pool, max_age)).await,
-            "/api/ranking" => answer(matched, queries::ranking(pool, max_age)).await,
+            "/api/overview" => {
+                let pool = pool.clone();
+                let query = async move {
+                    let data = queries::overview(&pool, max_age).await?;
+                    Ok(Page::new(&data, data.basis_as_of))
+                };
+                self.page(raw, matched, query).await
+            }
+            "/api/ranking" => {
+                let pool = pool.clone();
+                let query =
+                    async move { Ok(Page::new(&queries::ranking(&pool, max_age).await?, None)) };
+                self.page(raw, matched, query).await
+            }
             "/api/instructions" => match query::integer(raw, "limit", 50, 200) {
-                Ok(limit) => answer(matched, queries::instructions(pool, limit)).await,
+                Ok(limit) => {
+                    let pool = pool.clone();
+                    let query = async move {
+                        Ok(Page::new(&queries::instructions(&pool, limit).await?, None))
+                    };
+                    self.page(raw, matched, query).await
+                }
                 Err(response) => *response,
             },
             "/api/anomalies" => match query::integer(raw, "minutes", 60, 1440) {
-                Ok(minutes) => answer(matched, queries::anomalies(pool, minutes)).await,
+                Ok(minutes) => {
+                    let pool = pool.clone();
+                    let query = async move {
+                        Ok(Page::new(&queries::anomalies(&pool, minutes).await?, None))
+                    };
+                    self.page(raw, matched, query).await
+                }
                 Err(response) => *response,
             },
             "/api/instructions/" => answer(matched, queries::instruction_detail(pool, id)).await,

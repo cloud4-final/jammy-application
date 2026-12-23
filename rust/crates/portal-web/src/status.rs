@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use chrono::{DateTime, FixedOffset, TimeDelta, Utc};
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::view::rfc3339;
+use jammy_common::timefmt::rfc3339;
 
 const MAX_AGE: TimeDelta = TimeDelta::minutes(3);
 const CLOCK_SKEW: TimeDelta = TimeDelta::seconds(30);

@@ -12,15 +12,20 @@ use jammy_common::httpserver::{self, Limits};
 use jammy_common::obs::Telemetry;
 use jammy_common::{httpclient, lifecycle};
 use portal_web::history::Cache;
+use portal_web::input;
+use portal_web::live::{Hub, Object};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{self, Sites};
-use portal_web::source::{PublicStatus, Upstream};
+use portal_web::source::{PublicStatus, Stored, Upstream};
 use tokio_util::sync::CancellationToken;
 
 const LIMITS: Limits = Limits {
     header: Duration::from_secs(5),
     idle: Duration::from_secs(30),
+    write: Some(Duration::from_secs(10)),
 };
+
+const STREAMS: usize = 3000;
 
 struct Settings {
     common: Common,
@@ -32,6 +37,8 @@ struct Settings {
     report_bucket: String,
     report_prefix: String,
     public_status: Option<Uri>,
+    status_key: String,
+    live_key: String,
     sites_file: String,
 }
 
@@ -56,8 +63,8 @@ fn is_tenant(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
-fn accounts(path: &str) -> Result<HashMap<String, Account>> {
-    let data = std::fs::read(path).context("read portal accounts")?;
+async fn accounts(path: &str) -> Result<HashMap<String, Account>> {
+    let data = input::read(path).await.context("read portal accounts")?;
     let users: HashMap<String, Account> = match serde_json::from_slice(&data) {
         Ok(users) => users,
         Err(_) => bail!("invalid portal accounts"),
@@ -75,7 +82,7 @@ fn accounts(path: &str) -> Result<HashMap<String, Account>> {
 }
 
 impl Settings {
-    fn load() -> Result<Self> {
+    async fn load() -> Result<Self> {
         let common = Common::load_without_site()?;
         let portal = lookup("PORTAL_PREFIX", "portal")?;
         let status_prefix = jammy_s3::prefix()? + &jammy_s3::normalize_prefix(&portal);
@@ -86,7 +93,7 @@ impl Settings {
         let Ok(shutdown_timeout) = positive_duration("SHUTDOWN_TIMEOUT_SECONDS", "25") else {
             bail!("invalid SHUTDOWN_TIMEOUT_SECONDS");
         };
-        let users = accounts(&needed("PORTAL_USERS_FILE")?)?;
+        let users = accounts(&needed("PORTAL_USERS_FILE")?).await?;
         let status_bucket = needed("S3_BUCKET")?;
         needed("S3_ENDPOINT")?;
         let report_bucket = variable("PORTAL_REPORTS_BUCKET");
@@ -111,6 +118,8 @@ impl Settings {
             report_bucket,
             report_prefix,
             public_status,
+            status_key: variable("PORTAL_PUBLIC_STATUS_KEY"),
+            live_key: variable("PORTAL_LIVE_KEY"),
             sites_file: variable("PORTAL_ASSET_SITES_FILE"),
         })
     }
@@ -118,7 +127,7 @@ impl Settings {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let settings = match Settings::load() {
+    let settings = match Settings::load().await {
         Ok(settings) => settings,
         Err(error) => {
             eprintln!("{error:#}");
@@ -137,17 +146,36 @@ async fn run(settings: Settings, stop: CancellationToken) -> Result<()> {
 }
 
 async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToken) -> Result<()> {
-    let sites = sites::load(&settings.sites_file).unwrap_or_else(|error| {
-        tracing::warn!(error = format!("{error:#}"), "portal site map disabled");
-        Sites::new()
-    });
-    let public_status = match settings.public_status {
+    let sites = sites::load(&settings.sites_file)
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "portal site map disabled");
+            Sites::new()
+        });
+    let source = jammy_s3::connect(None, true).await?;
+    let bucket = settings.status_bucket;
+    let public_status: Option<Arc<dyn PublicStatus>> = match settings.public_status {
+        _ if !settings.status_key.is_empty() => Some(Arc::new(Stored {
+            source: source.clone(),
+            bucket: bucket.clone(),
+            key: settings.status_key,
+        })),
         Some(url) => {
             let client = httpclient::new()?;
-            Some(Box::new(Upstream { client, url }) as Box<dyn PublicStatus>)
+            Some(Arc::new(Upstream { client, url }))
         }
         None => None,
     };
+    let live = (!settings.live_key.is_empty()).then(|| {
+        let object = Object {
+            client: source.clone(),
+            bucket: bucket.clone(),
+            key: settings.live_key,
+        };
+        let (status, sites) = (public_status.clone(), sites.clone());
+        let hub = Hub::new(Box::new(object), status, sites, STREAMS, stop.clone());
+        Arc::new(hub)
+    });
     let admin = Admin::new(telemetry.metrics.clone());
     let probe = admin.start(settings.common.admin_port).await?;
     let address = match settings.address.strip_prefix(':') {
@@ -163,17 +191,23 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
         accounts = settings.users.len(),
         "portal-web starting"
     );
+    if let Some(live) = live.clone() {
+        let stop = stop.clone();
+        tokio::spawn(async move { stop.run_until_cancelled(live.run()).await });
+    }
+    let history = Cache::new(settings.users.len());
     let portal = Portal {
         users: settings.users,
-        source: Arc::new(jammy_s3::connect(None, true).await?),
-        status_bucket: settings.status_bucket,
+        source: Arc::new(source),
+        status_bucket: bucket,
         status_prefix: settings.status_prefix,
         report_bucket: settings.report_bucket,
         report_prefix: settings.report_prefix,
         public_status,
+        live,
         sites,
         now: Utc::now,
-        history: Cache::default(),
+        history,
     };
     let router = portal.router(&telemetry.metrics)?;
     let draining = {

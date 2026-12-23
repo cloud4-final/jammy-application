@@ -100,6 +100,7 @@ impl Settings {
             state_flush = ?self.state_flush,
             gate_max_past = ?self.lookback,
             decode_limit_bytes = self.decode_limit,
+            db_pool_max = self.database.max(),
             write_fence = self.fence.is_some(),
             "processor started"
         );

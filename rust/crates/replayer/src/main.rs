@@ -59,6 +59,7 @@ async fn replay(
     settings.log();
     let admin = Admin::new(telemetry.metrics.clone());
     let probe = admin.start(settings.common.admin_port).await?;
+    telemetry.metrics.nats_events()?;
     let client = natsx::connect().await?;
     let domain = settings.selection.as_ref().map(|plan| &plan.domain);
     let jetstream = match domain.filter(|domain| !domain.is_empty()) {

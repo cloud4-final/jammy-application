@@ -52,6 +52,20 @@ pub trait PublicStatus: Send + Sync {
     async fn fetch(&self) -> Result<Bytes>;
 }
 
+pub struct Stored {
+    pub source: aws_sdk_s3::Client,
+    pub bucket: String,
+    pub key: String,
+}
+
+#[async_trait]
+impl PublicStatus for Stored {
+    async fn fetch(&self) -> Result<Bytes> {
+        let data = self.source.read(&self.bucket, &self.key).await?;
+        Ok(data.context("public status object is missing")?.into())
+    }
+}
+
 pub struct Upstream {
     pub client: HttpClient,
     pub url: Uri,

@@ -15,7 +15,11 @@ use tokio_util::sync::CancellationToken;
 async fn send(dispatcher: &Dispatcher) -> bool {
     let deadline = Instant::now() + Duration::from_secs(30);
     let stop = CancellationToken::new();
-    dispatcher.dispatch_one(deadline, &stop).await.unwrap()
+    dispatcher
+        .dispatch_next(deadline, &stop, &[])
+        .await
+        .unwrap()
+        .is_some()
 }
 
 #[tokio::test]
@@ -200,12 +204,12 @@ async fn stops_new_sends_on_fence_stop_and_deadline() {
     let task = {
         let (dispatcher, stop) = (stopped.dispatcher.clone(), stop.clone());
         let deadline = Instant::now() + Duration::from_secs(30);
-        tokio::spawn(async move { dispatcher.dispatch_one(deadline, &stop).await })
+        tokio::spawn(async move { dispatcher.dispatch_next(deadline, &stop, &[]).await })
     };
     eventually("a full window", async || gateway.count() == 8).await;
     stop.cancel();
     gateway.permits.add_permits(1000);
-    assert!(task.await.unwrap().unwrap());
+    assert!(task.await.unwrap().unwrap().is_some());
     let rows = commands(&database, "i-1").await;
     let acked = rows.iter().filter(|(_, status)| status == "acked").count();
     assert_eq!((gateway.count(), acked), (8, 8));
@@ -225,7 +229,13 @@ async fn stops_new_sends_on_fence_stop_and_deadline() {
     let late = rig(&leader, None, support::options(&gateway.url));
     let deadline = Instant::now() + Duration::from_secs(1);
     let stop = CancellationToken::new();
-    assert!(late.dispatcher.dispatch_one(deadline, &stop).await.unwrap());
+    assert!(
+        late.dispatcher
+            .dispatch_next(deadline, &stop, &[])
+            .await
+            .unwrap()
+            .is_some()
+    );
     let rows = commands(&database, "i-1").await;
     let acked = rows.iter().filter(|(_, status)| status == "acked").count();
     assert_eq!((acked, rows.len()), (gateway.count(), 20));
@@ -298,7 +308,7 @@ async fn ranks_plants_and_records_exclusions() {
         assert!(send(&patient.dispatcher).await);
         assert!(send(&patient.dispatcher).await);
         assert_eq!(gateway.shares("second"), ["solar-3=25.000"]);
-        assert!(!send(&patient.dispatcher).await);
+        assert!(send(&patient.dispatcher).await);
         assert_eq!(status(&database, "waiting").await, "accepted");
         assert!(commands(&database, "waiting").await.is_empty());
         let sql = "SELECT count(*) FROM jammy.allocation_exclusions

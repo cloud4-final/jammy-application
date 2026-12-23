@@ -191,6 +191,7 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
         });
     }
     if let Some(events) = settings.control_events {
+        metrics.nats_events()?;
         let jetstream = jetstream::new(natsx::connect().await?);
         let active = Box::new(move || dispatcher.lease_state().active);
         let relay = Relay::new(pool, jetstream, events, active, metrics)?;

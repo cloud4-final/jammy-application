@@ -35,7 +35,13 @@ async fn traces_every_command() {
     let deadline = Instant::now() + Duration::from_secs(30);
     let stop = CancellationToken::new();
     let rig = rig(&leader, None, options(&gateway.url));
-    assert!(rig.dispatcher.dispatch_one(deadline, &stop).await.unwrap());
+    assert!(
+        rig.dispatcher
+            .dispatch_next(deadline, &stop, &[])
+            .await
+            .unwrap()
+            .is_some()
+    );
 
     let spans = exporter.get_finished_spans().unwrap();
     let spans: Vec<_> = spans

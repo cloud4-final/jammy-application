@@ -166,6 +166,8 @@ impl Settings {
                 max_decoded_bytes = intake.max_decoded,
                 max_inflight = intake.inflight,
                 inflight_bytes = intake.inflight_bytes,
+                gate_max_past = ?intake.gate.max_past,
+                gate_max_future = ?intake.gate.max_future,
                 replay_enabled = intake.replay.is_some(),
                 write_fence = fence.is_some(),
                 "ingest started"

@@ -12,6 +12,7 @@ const USAGE: &str = "usage: ssh-login -dashboard URL -portal URL [-dashboard-add
 const LIMITS: Limits = Limits {
     header: Duration::from_secs(5),
     idle: Duration::from_secs(45),
+    write: Some(Duration::from_secs(20)),
 };
 
 struct Site {

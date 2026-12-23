@@ -1,23 +1,34 @@
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
 use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use async_trait::async_trait;
+use aws_sdk_s3::config::Credentials;
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
+use axum::response::IntoResponse;
+use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use chrono::{DateTime, Utc};
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use futures::StreamExt;
 use http::{HeaderMap, Request, StatusCode};
+use jammy_common::httpserver::{self, Limits};
 use jammy_common::obs::Metrics;
 use portal_web::history::Cache;
+use portal_web::live::{Hub, Object, Objects};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{Site, Sites};
 use portal_web::source::{PublicStatus, Source, Upstream};
 use serde_json::{Value, json};
-use tokio::time::{Instant, sleep};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::time::{Instant, sleep, timeout};
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 #[derive(Default)]
@@ -93,9 +104,106 @@ fn portal(source: Arc<Fake>) -> Portal {
         report_bucket: "reports".into(),
         report_prefix: String::new(),
         public_status: None,
+        live: None,
         sites: Sites::new(),
         now: Utc::now,
-        history: Cache::default(),
+        history: Cache::new(2),
+    }
+}
+
+#[derive(Default)]
+struct Live {
+    object: Mutex<Option<(Bytes, String)>>,
+    down: Mutex<bool>,
+    sent: Mutex<Vec<String>>,
+}
+
+struct Shared(Arc<Live>);
+
+#[async_trait]
+impl Objects for Shared {
+    async fn fetch(&self, etag: &str) -> Result<Option<(Bytes, String)>> {
+        self.0.sent.lock().unwrap().push(etag.to_owned());
+        if *self.0.down.lock().unwrap() {
+            bail!("unavailable");
+        }
+        let object = self.0.object.lock().unwrap().clone();
+        Ok(object.filter(|(_, tag)| tag != etag))
+    }
+}
+
+impl Live {
+    fn put(&self, tag: &str, value: &Value) {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(value.to_string().as_bytes()).unwrap();
+        let body = encoder.finish().unwrap().into();
+        *self.object.lock().unwrap() = Some((body, tag.to_owned()));
+    }
+}
+
+fn hub(live: Arc<Live>) -> Hub {
+    let stop = CancellationToken::new();
+    Hub::new(Box::new(Shared(live)), None, Sites::new(), 1, stop)
+}
+
+fn current(epoch: i64, as_of: &str, kw: f64) -> Value {
+    json!({
+        "epoch": epoch, "as_of": as_of, "minute": "2026-12-22T10:58:00+00:00",
+        "tenants": {"tenant-a": [["solar-a", kw, 1]], "tenant-b": [["solar-b", 999]]},
+        "summaries": {
+            "tenant-a": [{"asset_id": "solar-a", "count": 60, "avg_kw": 12, "min_kw": 11, "max_kw": 13}],
+            "tenant-b": [{"asset_id": "solar-b", "count": 1, "avg_kw": 999, "min_kw": 999, "max_kw": 999}],
+        },
+    })
+}
+
+fn minute(minute: u32, assets: usize, offset: f64) -> Value {
+    let rows: Vec<_> = (0..assets)
+        .map(|index| {
+            let kw = 912.3456789 - index as f64 - offset;
+            let kw = if index % 10 == 0 { -kw } else { kw };
+            json!({
+                "asset_id": format!("solar-kr-{index:03}"), "count": 60,
+                "avg_kw": kw, "min_kw": kw - 11.111111, "max_kw": kw + 11.111111,
+            })
+        })
+        .collect();
+    json!({
+        "epoch": 1, "as_of": format!("2026-12-22T11:{minute:02}:10Z"), "tenants": {},
+        "minute": format!("2026-12-22T11:{:02}:00+00:00", minute - 1),
+        "summaries": {"tenant-a": rows},
+    })
+}
+
+fn followed(live: &Arc<Hub>) -> Client {
+    Client::new(Portal {
+        live: Some(live.clone()),
+        ..portal(Arc::default())
+    })
+}
+
+struct Stream(axum::body::BodyDataStream, String);
+
+impl Stream {
+    async fn next(&mut self) -> Option<String> {
+        loop {
+            if let Some((event, rest)) = self.1.split_once("\n\n") {
+                let event = event.to_owned();
+                self.1 = rest.to_owned();
+                return Some(event);
+            }
+            let chunk = timeout(Duration::from_secs(5), self.0.next()).await;
+            self.1 += std::str::from_utf8(&chunk.unwrap()?.unwrap()).unwrap();
+        }
+    }
+
+    async fn event(&mut self, name: &str) -> (String, Value) {
+        loop {
+            let event = self.next().await.unwrap();
+            if let Some((head, data)) = event.split_once(&format!("event: {name}\ndata: ")) {
+                return (head.to_owned(), serde_json::from_str(data).unwrap());
+            }
+        }
     }
 }
 
@@ -137,6 +245,23 @@ impl Client {
             headers: parts.headers,
             body: String::from_utf8(body.into()).unwrap(),
         }
+    }
+
+    async fn open(&self, path: &str, headers: &[(&str, &str)]) -> (http::response::Parts, Stream) {
+        let token = STANDARD.encode("alice:pw");
+        let mut request = Request::get(path).header("authorization", format!("Basic {token}"));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Body::empty()).unwrap();
+        let (parts, body) = self
+            .router
+            .clone()
+            .oneshot(request)
+            .await
+            .unwrap()
+            .into_parts();
+        (parts, Stream(body.into_data_stream(), String::new()))
     }
 
     async fn get(&self, path: &str) -> Reply {
@@ -200,7 +325,7 @@ async fn pages_match_the_go_output() {
     };
     let full = || Portal {
         report_prefix: "published/".into(),
-        public_status: Some(Box::new(Fixed(""))),
+        public_status: Some(Arc::new(Fixed(""))),
         ..mapped()
     };
     check("home_empty", portal(fake.clone()), "/").await;
@@ -210,6 +335,12 @@ async fn pages_match_the_go_output() {
     check("metering_map", mapped(), "/status").await;
     check("home_full", full(), "/").await;
     check("home_minute", full(), "/?minute=202612202300").await;
+    let live = || Portal {
+        live: Some(Arc::new(hub(Arc::default()))),
+        ..full()
+    };
+    check("home_live", live(), "/").await;
+    check("home_minute", live(), "/?minute=202612202300").await;
     fake.down(true);
     check("home_unavailable", full(), "/").await;
 }
@@ -375,7 +506,7 @@ async fn history_reports_gaps_and_caches_published_minutes() {
         );
     }
     let reply = client.get("/history?minutes=5").await;
-    let want = "{\"tenant_id\":\"tenant-a\",\"points\":[{\"minute\":\"2026-12-21T05:57:00Z\",\"total_kw\":6.0,\"assets\":{\"ess-c\":-4.0,\"plant-a\":10.0}}],\"missing\":4}\n";
+    let want = "{\"tenant_id\":\"tenant-a\",\"points\":[{\"minute\":\"2026-12-21T05:57:00Z\",\"total_kw\":6.0}],\"missing\":4}\n";
     assert_eq!(reply.body, want);
     assert_eq!(fake.reads().len(), 5);
 
@@ -400,9 +531,15 @@ async fn history_reports_gaps_and_caches_published_minutes() {
     set_clock("2026-12-21T05:59:59Z");
     assert_eq!(points(1).await, (1, 0));
     assert!(fake.reads().is_empty());
-    CLOCK.fetch_add(30, SeqCst);
-    assert_eq!(points(2).await, (1, 1));
-    assert_eq!(fake.reads().len(), 2);
+    CLOCK.fetch_add(35 * 60, SeqCst);
+    assert_eq!(points(60).await.0, 2);
+    assert!(!fake.reads().contains_key(pending));
+    CLOCK.fetch_add(26 * 60, SeqCst);
+    points(60).await;
+    assert!(!fake.reads().contains_key(pending));
+    set_clock("2026-12-21T06:01:00Z");
+    assert_eq!(points(5).await, (2, 2));
+    fake.reads();
 
     *fake.delay.lock().unwrap() = Duration::from_millis(100);
     let started = Instant::now();
@@ -426,7 +563,7 @@ async fn proxies_only_a_valid_public_status() {
     let url = format!("http://{}/public/status", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let client = Client::new(Portal {
-        public_status: Some(Box::new(Upstream {
+        public_status: Some(Arc::new(Upstream {
             client: jammy_common::httpclient::new().unwrap(),
             url: url.parse().unwrap(),
         })),
@@ -457,6 +594,253 @@ async fn proxies_only_a_valid_public_status() {
     }
 }
 
+#[tokio::test]
+async fn now_returns_only_the_tenant_and_revalidates() {
+    let source = Arc::new(Live::default());
+    let live = Arc::new(hub(source.clone()));
+    let client = followed(&live);
+    assert_eq!(client.get("/now").await.status, 503);
+    source.put("1", &current(7, "2026-12-22T11:00:00Z", 12.5));
+    live.refresh().await.unwrap();
+    let reply = client.get("/now?tenant=tenant-b").await;
+    for want in [
+        r#""as_of":"2026-12-22T11:00:00Z""#,
+        r#"["solar-a",12.5,1]"#,
+        r#""total_kw":12,"#,
+        r#""html":""#,
+    ] {
+        assert!(reply.body.contains(want), "{want}: {}", reply.body);
+    }
+    assert!(!reply.body.contains("solar-b"));
+    let etag = reply.headers["etag"].to_str().unwrap();
+    let (parts, mut body) = client.open("/now", &[("if-none-match", etag)]).await;
+    assert_eq!(parts.status, 304);
+    assert!(body.0.next().await.is_none());
+    for path in ["/now", "/events"] {
+        assert_eq!(client.call("GET", path, "", "").await.status, 401);
+    }
+    live.refresh().await.unwrap();
+    assert_eq!(*source.sent.lock().unwrap(), ["", "1"]);
+    for (tag, epoch, as_of, kw, want) in [
+        ("2", 7, "2026-12-22T10:59:59Z", 2.0, "[\"solar-a\",12.5,1]"),
+        ("3", 6, "2026-12-22T12:00:00Z", 3.0, "[\"solar-a\",12.5,1]"),
+        ("4", 8, "2026-12-22T10:00:00Z", 4.5, "[\"solar-a\",4.5,1]"),
+    ] {
+        source.put(tag, &current(epoch, as_of, kw));
+        live.refresh().await.unwrap();
+        assert!(client.get("/now").await.body.contains(want), "{tag}");
+    }
+    *source.object.lock().unwrap() = None;
+    live.refresh().await.unwrap();
+    *source.down.lock().unwrap() = true;
+    assert!(live.refresh().await.is_err());
+}
+
+#[tokio::test]
+async fn sends_the_complete_view_once_and_then_only_numbers() {
+    let source = Arc::new(Live::default());
+    let live = Arc::new(hub(source.clone()));
+    let client = followed(&live);
+    source.put("1", &minute(1, 50, 0.0));
+    live.refresh().await.unwrap();
+    let (parts, mut events) = client.open("/events", &[]).await;
+    assert_eq!(parts.headers["content-type"], "text/event-stream");
+    assert_eq!(parts.headers["cache-control"], "private, no-store");
+    assert_eq!(parts.headers["x-accel-buffering"], "no");
+    let (id, first) = events.event("metering").await;
+    let layout = first["layout"].as_str().unwrap().to_owned();
+    assert_eq!(id, format!("id: {layout}\n"));
+    assert!(first["html"].is_string() && first["v"].is_null());
+    let held = format!(
+        "/now?layout={layout}&have={}",
+        first["version"].as_str().unwrap()
+    );
+    let metering = async |path: &str| {
+        let body: Value = serde_json::from_str(&client.get(path).await.body).unwrap();
+        body["metering"].clone()
+    };
+    assert!(metering("/now").await["html"].is_string());
+    assert!(metering(&held).await.is_null());
+
+    source.put("2", &minute(2, 50, 1.0));
+    live.refresh().await.unwrap();
+    let (_, delta) = events.event("metering").await;
+    assert!(delta["html"].is_null() && delta["layout"] == layout.as_str());
+    let values = delta["v"].as_array().unwrap();
+    assert_eq!(values.len(), 200);
+    assert_eq!((&values[0], &values[3]), (&json!(-911.35), &json!(60)));
+    assert!(delta.to_string().len() < 1500);
+    assert_eq!(metering(&held).await, delta);
+    drop(events);
+    let (_, mut resumed) = client.open("/events", &[("last-event-id", &layout)]).await;
+    assert_eq!(resumed.event("metering").await.1, delta);
+
+    source.put("3", &minute(3, 49, 1.0));
+    live.refresh().await.unwrap();
+    let (_, changed) = resumed.event("metering").await;
+    assert!(changed["html"].is_string() && changed["layout"] != layout.as_str());
+}
+
+#[tokio::test(start_paused = true)]
+async fn streams_are_repeated_limited_and_closed() {
+    let source = Arc::new(Live::default());
+    let stop = CancellationToken::new();
+    let status = Arc::new(Fixed(
+        r#"{"service":{"state":"available"},"data":{"state":"checking"},"last_checked_at":null,"alert":"secret"}"#,
+    ));
+    let live = Hub::new(
+        Box::new(Shared(source.clone())),
+        Some(status),
+        Sites::new(),
+        1,
+        stop.clone(),
+    );
+    let live = Arc::new(live);
+    live.refresh_status().await;
+    let client = followed(&live);
+    let (_, mut events) = client.open("/events", &[]).await;
+    assert!(events.next().await.unwrap().starts_with("retry: "));
+    assert!(
+        !events
+            .event("status")
+            .await
+            .1
+            .to_string()
+            .contains("secret")
+    );
+    let (busy, _) = client.open("/events", &[]).await;
+    assert_eq!(
+        (busy.status.as_u16(), busy.headers["retry-after"].as_bytes()),
+        (503, &b"30"[..])
+    );
+    let started = Instant::now();
+    tokio::spawn(async move { while events.next().await.is_some() {} })
+        .await
+        .unwrap();
+    let lifetime = started.elapsed().as_secs();
+    assert!((13 * 60..=15 * 60).contains(&lifetime), "{lifetime}");
+
+    source.put("1", &current(7, "2026-12-22T11:00:00Z", 1.5));
+    live.refresh().await.unwrap();
+    let (_, mut events) = client.open("/events", &[]).await;
+    let first = events.event("live").await;
+    let started = Instant::now();
+    assert_eq!(events.event("live").await, first);
+    assert_eq!(started.elapsed().as_secs(), 5);
+    stop.cancel();
+    while events.next().await.is_some() {}
+    assert!(!client.metrics.render().unwrap().contains("/events"));
+}
+
+#[tokio::test]
+async fn an_open_stream_outlives_the_response_deadline_but_not_shutdown() {
+    let stop = CancellationToken::new();
+    let source = Box::new(Shared(Arc::default()));
+    let mut live = Hub::new(source, None, Sites::new(), 1, stop.clone());
+    live.resend = Duration::from_millis(100);
+    let client = followed(&Arc::new(live));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let limit = Duration::from_millis(300);
+    let limits = Limits {
+        header: limit,
+        idle: limit,
+        write: Some(limit),
+    };
+    let drain = Duration::from_secs(2);
+    let server = tokio::spawn(httpserver::serve(
+        listener,
+        client.router.clone(),
+        limits,
+        stop.clone(),
+        drain,
+    ));
+    let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+    let token = STANDARD.encode("alice:pw");
+    let request =
+        format!("GET /events HTTP/1.1\r\nhost: x\r\nauthorization: Basic {token}\r\n\r\n");
+    socket.write_all(request.as_bytes()).await.unwrap();
+    let mut received = String::new();
+    while received.matches("event: ping").count() < 8 {
+        let mut chunk = [0; 1024];
+        let read = timeout(Duration::from_secs(5), socket.read(&mut chunk)).await;
+        let read = read.unwrap().unwrap();
+        assert!(read > 0, "{received}");
+        received += std::str::from_utf8(&chunk[..read]).unwrap();
+    }
+    stop.cancel();
+    server.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn reads_the_live_object_conditionally() {
+    let router = Router::new()
+        .route(
+            "/bucket/key",
+            get(|headers: HeaderMap| async move {
+                if headers
+                    .get("if-none-match")
+                    .is_some_and(|tag| tag == "\"v1\"")
+                {
+                    return StatusCode::NOT_MODIFIED.into_response();
+                }
+                ([("etag", "\"v1\"")], "body").into_response()
+            }),
+        )
+        .fallback(|| async {
+            (
+                StatusCode::NOT_FOUND,
+                "<Error><Code>NoSuchKey</Code></Error>",
+            )
+        });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let credentials = Credentials::new("a", "b", None, None, "test");
+    let sdk = jammy_s3::sdk("ap-northeast-2", Some(credentials), false).await;
+    let endpoint = jammy_s3::Endpoint {
+        url: Some(url),
+        path_style: true,
+        retry: false,
+    };
+    let client = jammy_s3::build(&sdk.unwrap(), endpoint);
+    let object = |key: &str| Object {
+        client: client.clone(),
+        bucket: "bucket".into(),
+        key: key.into(),
+    };
+    let first = object("key").fetch("").await.unwrap();
+    assert_eq!(
+        first,
+        Some((Bytes::from_static(b"body"), "\"v1\"".to_owned()))
+    );
+    assert_eq!(object("key").fetch("\"v1\"").await.unwrap(), None);
+    assert_eq!(object("missing").fetch("").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn reads_accounts_from_secrets_manager() {
+    let router = Router::new().fallback(|headers: HeaderMap| async move {
+        let authorization = headers["authorization"].to_str().unwrap();
+        assert!(authorization.contains("/ap-northeast-2/secretsmanager/"));
+        assert_eq!(headers["x-amz-target"], "secretsmanager.GetSecretValue");
+        json!({"Name": "portal", "SecretString": "{}"}).to_string()
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_portal-web"))
+        .env_clear()
+        .envs([("INSTANCE_ID", "i"), ("AWS_ENDPOINT_URL", &url)])
+        .envs([("AWS_ACCESS_KEY_ID", "a"), ("AWS_SECRET_ACCESS_KEY", "b")])
+        .env("PORTAL_USERS_FILE", "secretsmanager://portal")
+        .output()
+        .await
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.starts_with("invalid portal accounts"), "{error}");
+}
+
 #[test]
 fn rejects_invalid_environment() {
     let directory = tempfile::tempdir().unwrap();
@@ -483,6 +867,11 @@ fn rejects_invalid_environment() {
         ),
         ("PORTAL_USERS_FILE", "", "PORTAL_USERS_FILE is required"),
         ("PORTAL_USERS_FILE", "/missing", "read portal accounts"),
+        (
+            "PORTAL_USERS_FILE",
+            "secretsmanager://",
+            "read portal accounts: missing Secrets Manager secret name",
+        ),
         ("PORTAL_USERS_FILE", &empty, "invalid portal accounts"),
         ("PORTAL_USERS_FILE", &tenant, "invalid portal accounts"),
         ("S3_BUCKET", "", "S3_BUCKET is required"),

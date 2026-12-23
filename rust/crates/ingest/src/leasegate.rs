@@ -2,6 +2,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use deadpool_postgres::Pool;
+use jammy_common::dbx::Checkout;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
@@ -19,7 +20,7 @@ pub struct Database {
 
 impl RenewalAge for Database {
     async fn read(&self) -> anyhow::Result<Option<Duration>> {
-        let client = self.pool.get().await?;
+        let client = Checkout::new(&self.pool, QUERY_TIMEOUT).await?;
         let row = client
             .query_opt(
                 "SELECT EXTRACT(EPOCH FROM clock_timestamp() - renewed_at)::float8
@@ -27,6 +28,7 @@ impl RenewalAge for Database {
                 &[&self.site_id],
             )
             .await?;
+        client.keep();
         Ok(row.map(|row| Duration::from_secs_f64(row.get::<_, f64>(0).max(0.0))))
     }
 }

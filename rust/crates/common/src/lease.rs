@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use async_trait::async_trait;
 use chrono::Utc;
 use serde_json::{Value, json};
-use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::lookup;
@@ -148,7 +148,7 @@ impl<A: LeaseApi> Elector<A> {
     async fn renew(&mut self) {
         let mut deadline = Instant::now() + self.timing.renew;
         loop {
-            sleep(self.timing.retry).await;
+            sleep_until(deadline.min(Instant::now() + self.timing.retry)).await;
             match timeout_at(deadline, self.hold()).await {
                 Ok(Ok(true)) => deadline = Instant::now() + self.timing.renew,
                 Ok(Ok(false)) => return,
@@ -360,7 +360,7 @@ mod tests {
             while first.leading.load(SeqCst) {
                 sleep(Duration::from_millis(50)).await;
             }
-            assert!(lost.elapsed() <= Duration::from_secs(11));
+            assert!(lost.elapsed() <= Duration::from_millis(10_100));
             until(&second).await;
             assert!(lost.elapsed() <= Duration::from_secs(20));
             link.down.store(false, SeqCst);

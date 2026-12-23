@@ -43,6 +43,13 @@ async fn an_error_releases_leadership_only_when_it_must() {
     for (stage, fail, restore, kept) in [
         ("expire", raise, calm, true),
         (
+            "pending",
+            "ALTER TABLE jammy.instructions ALTER received_at TYPE text",
+            "ALTER TABLE jammy.instructions ALTER received_at TYPE timestamptz
+                USING received_at::timestamptz",
+            true,
+        ),
+        (
             "compliance",
             "ALTER TABLE jammy.compliance RENAME TO hidden",
             "ALTER TABLE jammy.hidden RENAME TO compliance",
@@ -116,15 +123,42 @@ async fn dispatches_a_backlog_in_one_cycle() {
     let mut cycle = cycle(&rig, Duration::from_secs(60));
     cycle.cycle(&stop).await;
     assert_eq!(gateway.count(), 100);
+    assert_eq!(value(&rig, "pending_instructions"), 5.0);
+    assert!(value(&rig, "oldest_pending_seconds") > 0.0);
     stop.cancel();
     cycle.cycle(&stop).await;
     assert_eq!(gateway.count(), 100);
+    assert_eq!(value(&rig, "pending_instructions"), 0.0);
     cycle.cycle(&CancellationToken::new()).await;
     assert_eq!(gateway.count(), 105);
+    assert_eq!(value(&rig, "oldest_pending_seconds"), 0.0);
     let second = support::rig(&candidate(&database.pool, "b"), None, options(&gateway.url));
     let mut standby = support_cycle(&second);
     assert_eq!(standby.cycle(&CancellationToken::new()).await, POLL);
     assert_eq!(value(&second, "is_leader"), 0.0);
+}
+
+#[tokio::test]
+async fn a_blocked_instruction_does_not_stop_the_cycle() {
+    let database = Database::migrated().await;
+    reset(&database).await;
+    ranked_plants(&database).await;
+    let only = |asset: &str| json!({ "routing_keys": [asset] }).to_string();
+    instruct(&database, "first", "25.000", &only("solar-1")).await;
+    instruct(&database, "waiting", "25.000", &only("solar-1")).await;
+    instruct(&database, "ready", "5.000", &only("solar-2")).await;
+    let gateway = Gateway::ok().await;
+    let options = ranked(&gateway.url);
+    let rig = rig(&candidate(&database.pool, "a"), None, options);
+    support_cycle(&rig).cycle(&CancellationToken::new()).await;
+    for (id, want) in [
+        ("first", "partially_dispatched"),
+        ("waiting", "accepted"),
+        ("ready", "dispatched"),
+    ] {
+        assert_eq!(status(&database, id).await, want, "{id}");
+    }
+    assert_eq!(value(&rig, "pending_instructions"), 1.0);
 }
 
 fn support_cycle(rig: &Rig) -> Cycle {

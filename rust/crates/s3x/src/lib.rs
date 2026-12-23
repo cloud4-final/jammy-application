@@ -10,6 +10,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
+use aws_config::environment::EnvironmentVariableRegionProvider;
+use aws_config::meta::region::RegionProviderChain;
+use aws_config::profile::{ProfileFileCredentialsProvider, ProfileFileRegionProvider};
+use aws_config::provider_config::ProviderConfig;
 use aws_config::timeout::TimeoutConfig;
 use aws_config::{BehaviorVersion, Region, SdkConfig};
 use aws_sdk_s3::Client;
@@ -80,6 +84,35 @@ pub async fn sdk(
         loader = loader.credentials_provider(credentials);
     }
     Ok(loader.load().await)
+}
+
+pub async fn ambient(fallback: &str) -> Result<SdkConfig> {
+    let region = RegionProviderChain::first_try(EnvironmentVariableRegionProvider::new())
+        .or_else(ProfileFileRegionProvider::new())
+        .or_else(Region::new(fallback.to_owned()));
+    Ok(aws_config::defaults(BehaviorVersion::latest())
+        .region(region)
+        .http_client(transport()?)
+        .load()
+        .await)
+}
+
+pub async fn profile(name: &str, region: &str) -> Result<SdkConfig> {
+    let region = Region::new(region.to_owned());
+    let transport = http::client(None)?;
+    let provider = ProviderConfig::default()
+        .with_region(Some(region.clone()))
+        .with_http_client(transport.clone());
+    let credentials = ProfileFileCredentialsProvider::builder()
+        .configure(&provider)
+        .profile_name(name)
+        .build();
+    Ok(aws_config::defaults(BehaviorVersion::latest())
+        .region(region)
+        .http_client(transport)
+        .credentials_provider(credentials)
+        .load()
+        .await)
 }
 
 pub async fn single_attempt(timeout: Duration) -> Result<SdkConfig> {

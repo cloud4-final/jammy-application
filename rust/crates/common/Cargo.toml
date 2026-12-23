@@ -13,12 +13,14 @@ base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 deadpool-postgres.workspace = true
+futures.workspace = true
 hex.workspace = true
 hmac.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-rustls.workspace = true
+rustls-native-certs = "0.8"
 hyper-util = { workspace = true, features = ["client-legacy"] }
 opentelemetry.workspace = true
 opentelemetry_sdk.workspace = true

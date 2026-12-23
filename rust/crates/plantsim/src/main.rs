@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 const LIMITS: Limits = Limits {
     header: Duration::from_secs(5),
     idle: Duration::from_secs(120),
+    write: None,
 };
 
 #[tokio::main]

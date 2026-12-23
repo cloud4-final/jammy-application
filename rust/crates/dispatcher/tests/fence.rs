@@ -201,7 +201,13 @@ async fn fences_during_a_stalled_renewal_and_recovers() {
     assert_eq!(leader.generation(), 0);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let stop = CancellationToken::new();
-    assert!(!dispatcher.dispatch_one(deadline, &stop).await.unwrap());
+    assert!(
+        dispatcher
+            .dispatch_next(deadline, &stop, &[])
+            .await
+            .unwrap()
+            .is_none()
+    );
     *table.0.gate.lock().unwrap() = None;
     gate.add_permits(1);
     stalled.await.unwrap().unwrap();

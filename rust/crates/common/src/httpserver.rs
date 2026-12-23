@@ -3,7 +3,7 @@ use std::io::{Error, ErrorKind};
 use std::mem::MaybeUninit;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
@@ -33,11 +33,21 @@ const LINGER: Duration = Duration::from_millis(500);
 const HEADER: u8 = 0;
 const HANDLING: u8 = 1;
 const IDLE: u8 = 2;
+const STREAMING: u8 = 3;
 
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub header: Duration,
     pub idle: Duration,
+    pub write: Option<Duration>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Streaming;
+
+struct Progress {
+    phase: AtomicU8,
+    requests: AtomicU64,
 }
 
 pub enum BodyError {
@@ -87,17 +97,18 @@ pub fn method_label(method: &Method) -> &str {
 struct Timed {
     stream: TokioIo<TcpStream>,
     limits: Limits,
-    phase: Arc<AtomicU8>,
+    progress: Arc<Progress>,
     deadline: Option<(u8, Pin<Box<Sleep>>)>,
+    response: Option<(u64, Pin<Box<Sleep>>)>,
     linger: Option<Pin<Box<Sleep>>>,
 }
 
 impl Timed {
     fn poll_deadline(&mut self, context: &mut Context<'_>) -> Poll<()> {
-        let phase = self.phase.load(Ordering::Acquire);
+        let phase = self.progress.phase.load(Ordering::Acquire);
         let limit = match phase {
             HEADER => self.limits.header,
-            IDLE => self.limits.idle,
+            IDLE | STREAMING => self.limits.idle,
             _ => {
                 self.deadline = None;
                 return Poll::Pending;
@@ -110,21 +121,42 @@ impl Timed {
         deadline.as_mut().poll(context)
     }
 
-    fn progress<T>(
+    fn poll_response(&mut self, context: &mut Context<'_>, limit: Duration) -> Poll<()> {
+        let request = self.progress.requests.load(Ordering::Acquire);
+        let deadline = match &mut self.response {
+            Some((armed, deadline)) if *armed == request => deadline,
+            slot => &mut slot.insert((request, Box::pin(sleep(limit)))).1,
+        };
+        deadline.as_mut().poll(context)
+    }
+
+    fn written<T>(
         &mut self,
         context: &mut Context<'_>,
         written: Poll<std::io::Result<T>>,
     ) -> Poll<std::io::Result<T>> {
+        let streaming = self.progress.phase.load(Ordering::Acquire) == STREAMING;
         if written.is_ready() {
             self.deadline = None;
-            context.waker().wake_by_ref();
-            return written;
+            if streaming {
+                self.response = None;
+            }
         }
-        ready!(self.poll_deadline(context));
-        Poll::Ready(Err(Error::new(
-            ErrorKind::TimedOut,
-            "response write deadline exceeded",
-        )))
+        let expired = match self.limits.write {
+            Some(_) if streaming && written.is_ready() => false,
+            Some(limit) => self.poll_response(context, limit).is_ready(),
+            None => written.is_pending() && self.poll_deadline(context).is_ready(),
+        };
+        if expired {
+            return Poll::Ready(Err(Error::new(
+                ErrorKind::TimedOut,
+                "response write deadline exceeded",
+            )));
+        }
+        if written.is_ready() {
+            context.waker().wake_by_ref();
+        }
+        written
     }
 
     fn poll_discard(&mut self, context: &mut Context<'_>) -> Poll<()> {
@@ -147,9 +179,12 @@ impl Read for Timed {
         buffer: ReadBufCursor<'_>,
     ) -> Poll<std::io::Result<()>> {
         if let Poll::Ready(result) = Pin::new(&mut self.stream).poll_read(context, buffer) {
-            let _ = self
-                .phase
-                .compare_exchange(IDLE, HEADER, Ordering::AcqRel, Ordering::Acquire);
+            let _ = self.progress.phase.compare_exchange(
+                IDLE,
+                HEADER,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
             if self.poll_deadline(context).is_pending() {
                 return Poll::Ready(result);
             }
@@ -169,7 +204,7 @@ impl Write for Timed {
         data: &[u8],
     ) -> Poll<std::io::Result<usize>> {
         let written = Pin::new(&mut self.stream).poll_write(context, data);
-        self.progress(context, written)
+        self.written(context, written)
     }
 
     fn poll_flush(
@@ -204,7 +239,7 @@ impl Write for Timed {
         data: &[std::io::IoSlice<'_>],
     ) -> Poll<std::io::Result<usize>> {
         let written = Pin::new(&mut self.stream).poll_write_vectored(context, data);
-        self.progress(context, written)
+        self.written(context, written)
     }
 }
 
@@ -231,22 +266,31 @@ pub async fn serve(
             },
         };
         let _ = stream.set_nodelay(true);
-        let phase = Arc::new(AtomicU8::new(HEADER));
+        let progress = Arc::new(Progress {
+            phase: AtomicU8::new(HEADER),
+            requests: AtomicU64::new(0),
+        });
         let timed = Timed {
             stream: TokioIo::new(stream),
             limits,
-            phase: phase.clone(),
+            progress: progress.clone(),
             deadline: None,
+            response: None,
             linger: None,
         };
         let service = TowerToHyperService::new(router.clone());
         let service = service_fn(move |mut request: Request<Incoming>| {
             request.extensions_mut().insert(ConnectInfo(peer));
-            phase.store(HANDLING, Ordering::Release);
-            let (phase, response) = (phase.clone(), service.call(request));
+            progress.requests.fetch_add(1, Ordering::AcqRel);
+            progress.phase.store(HANDLING, Ordering::Release);
+            let (progress, response) = (progress.clone(), service.call(request));
             async move {
                 let response = response.await;
-                phase.store(IDLE, Ordering::Release);
+                let streaming = response
+                    .as_ref()
+                    .is_ok_and(|response| response.extensions().get::<Streaming>().is_some());
+                let phase = if streaming { STREAMING } else { IDLE };
+                progress.phase.store(phase, Ordering::Release);
                 response
             }
         });
@@ -274,7 +318,16 @@ mod tests {
     const LIMITS: Limits = Limits {
         header: Duration::from_millis(200),
         idle: Duration::from_millis(800),
+        write: Some(Duration::from_millis(1500)),
     };
+    const LARGE: usize = 64 << 20;
+
+    fn endless() -> Body {
+        Body::from_stream(futures::stream::unfold((), |()| async {
+            sleep(Duration::from_millis(100)).await;
+            Some((Ok::<_, std::convert::Infallible>("tick\n"), ()))
+        }))
+    }
 
     async fn start() -> (
         TcpStream,
@@ -296,7 +349,13 @@ mod tests {
         let router = Router::new()
             .route("/", get(|| async { "ok" }))
             .route("/early", axum::routing::post(early))
-            .route("/slow", slow);
+            .route("/slow", slow)
+            .route("/large", get(|| async { vec![0; LARGE] }))
+            .route("/plain", get(|| async { endless() }))
+            .route(
+                "/stream",
+                get(|| async { (axum::Extension(Streaming), endless()) }),
+            );
         let stop = CancellationToken::new();
         let drain = Duration::from_secs(5);
         let served = tokio::spawn(serve(listener, router, LIMITS, stop.clone(), drain));
@@ -341,6 +400,37 @@ mod tests {
         late.write_all(b"GET / HT").await.unwrap();
         let elapsed = closed_after(&mut late).await;
         assert!(near(elapsed, LIMITS.header), "{elapsed:?}");
+    }
+
+    async fn received(path: &str, pause: Duration, limit: Duration) -> (usize, Duration) {
+        let (mut stream, _stop, _served) = start().await;
+        let head = format!("GET {path} HTTP/1.1\r\nhost: test\r\n\r\n");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        let (started, mut total) = (Instant::now(), 0);
+        let mut buffer = vec![0; 64 << 10];
+        while started.elapsed() < limit {
+            match stream.read(&mut buffer).await {
+                Ok(0) | Err(_) => break,
+                Ok(count) => total += count,
+            }
+            sleep(pause).await;
+        }
+        (total, started.elapsed())
+    }
+
+    #[tokio::test]
+    async fn bounds_the_whole_response_but_not_streams() {
+        let (none, limit) = (Duration::ZERO, Duration::from_secs(4));
+        let (fast, dripping, plain, streamed) = tokio::join!(
+            received("/large", none, Duration::from_millis(1400)),
+            received("/large", Duration::from_millis(20), Duration::from_secs(20)),
+            received("/plain", none, limit),
+            received("/stream", none, limit),
+        );
+        assert!(fast.0 >= LARGE, "{fast:?}");
+        assert!(dripping.0 < LARGE, "{dripping:?}");
+        assert!(near(plain.1, Duration::from_millis(1500)), "{plain:?}");
+        assert!(streamed.1 >= limit, "{streamed:?}");
     }
 
     #[tokio::test]

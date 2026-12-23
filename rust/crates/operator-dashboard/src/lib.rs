@@ -1,4 +1,5 @@
 pub mod app;
+mod cache;
 pub mod queries;
 pub mod query;
 pub mod settings;

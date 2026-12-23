@@ -197,7 +197,9 @@ fn exact_integer(text: &str) -> Option<i128> {
         return Some(0);
     }
     let dropped = (digits.len() - significant.len()) as i64;
-    let scale = exponent - fraction.len() as i64 + dropped;
+    let scale = exponent
+        .checked_sub(fraction.len() as i64)?
+        .checked_add(dropped)?;
     if !(0..=20).contains(&scale) {
         return None;
     }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use deadpool_postgres::Transaction;
@@ -74,7 +74,7 @@ struct Command {
 
 enum Claim {
     Nothing,
-    Expired,
+    Settled(String),
     Commands(Instruction, Vec<Command>),
 }
 
@@ -138,17 +138,22 @@ impl Dispatcher {
         })
     }
 
-    pub async fn dispatch_one(&self, deadline: Instant, stop: &CancellationToken) -> Result<bool> {
+    pub async fn dispatch_next(
+        &self,
+        deadline: Instant,
+        stop: &CancellationToken,
+        seen: &[String],
+    ) -> Result<Option<String>> {
         let state = self.lease_state();
         if !state.active {
-            return Ok(false);
+            return Ok(None);
         }
         let owner = (self.leader.generation(), state.epoch);
         let started = Instant::now();
-        let claim = timeout_at(deadline, self.claim(owner)).await??;
+        let claim = timeout_at(deadline, self.claim(owner, seen)).await??;
         let (instruction, pending) = match claim {
-            Claim::Nothing => return Ok(false),
-            Claim::Expired => return Ok(true),
+            Claim::Nothing => return Ok(None),
+            Claim::Settled(id) => return Ok(Some(id)),
             Claim::Commands(instruction, pending) => (instruction, pending),
         };
         let halted = AtomicBool::new(false);
@@ -173,16 +178,16 @@ impl Dispatcher {
             .duration
             .with_label_values(&[] as &[&str])
             .observe(started.elapsed().as_secs_f64());
-        outcome.map(|()| true)
+        outcome.map(|()| Some(instruction.id))
     }
 
-    async fn claim(&self, owner: (i64, i64)) -> Result<Claim> {
+    async fn claim(&self, owner: (i64, i64), seen: &[String]) -> Result<Claim> {
         let mut client = self.leader.exclusive(owner.0).await?;
         let transaction = client.transaction().await?;
         if self.ranking.is_some() && !self.enter_fenced(&transaction, owner).await? {
             return Ok(Claim::Nothing);
         }
-        let claim = self.claim_in(&transaction, owner).await?;
+        let claim = self.claim_in(&transaction, owner, seen).await?;
         if self.ranking.is_some() && !self.fenced_by(&transaction, owner).await? {
             return Ok(Claim::Nothing);
         }
@@ -194,11 +199,12 @@ impl Dispatcher {
         &self,
         transaction: &Transaction<'_>,
         (generation, epoch): (i64, i64),
+        seen: &[String],
     ) -> Result<Claim> {
         let statement = transaction
             .prepare_cached(include_str!("sql/claim.sql"))
             .await?;
-        let Some(row) = transaction.query_opt(&statement, &[]).await? else {
+        let Some(row) = transaction.query_opt(&statement, &[&seen]).await? else {
             return Ok(Claim::Nothing);
         };
         let instruction = Instruction {
@@ -218,7 +224,7 @@ impl Dispatcher {
                     .to_std()
                     .is_ok_and(|left| left > self.min_remaining)
                 {
-                    return Ok(Claim::Nothing);
+                    return Ok(Claim::Settled(instruction.id));
                 }
                 let statement = transaction
                     .prepare_cached(include_str!("sql/expire_waiting.sql"))
@@ -226,7 +232,7 @@ impl Dispatcher {
                 let parameters: Parameters<'_> =
                     &[id, &self.site_id, &generation, &epoch, &self.events];
                 transaction.execute(&statement, parameters).await?;
-                return Ok(Claim::Expired);
+                return Ok(Claim::Settled(instruction.id));
             }
             let mode = match self.ranking {
                 Some(_) => "ranking",
@@ -413,7 +419,9 @@ impl Dispatcher {
             Err(_) => return transport("timeout"),
         };
         let status = response.status();
-        let _ = timeout_at(deadline, response.into_body().collect()).await;
+        let mut body = response.into_body();
+        let discard = async { while let Some(Ok(_)) = body.frame().await {} };
+        let _ = timeout_at(deadline, discard).await;
         let (result, reason) = match status {
             StatusCode::OK => ("acked", String::new()),
             StatusCode::CONFLICT => ("stale_epoch", "4xx".into()),
@@ -434,6 +442,19 @@ impl Dispatcher {
             tracing::info!(instruction_id = id, status, "Instruction finalized");
         }
         Ok(())
+    }
+
+    pub async fn backlog(&self) -> Result<(i64, f64)> {
+        let sql = include_str!("sql/backlog.sql");
+        let rows = self
+            .leader
+            .query(self.leader.generation(), sql, &[])
+            .await?;
+        let row = rows.first().context("backlog query returned no row")?;
+        Ok((
+            row.try_get(0)?,
+            row.try_get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+        ))
     }
 
     pub async fn expire(&self) -> Result<()> {

@@ -1,5 +1,6 @@
 use askama::Template;
-use chrono::{DateTime, FixedOffset, SecondsFormat, TimeDelta, TimeZone};
+use chrono::{DateTime, FixedOffset, TimeDelta};
+use jammy_common::timefmt::rfc3339;
 use serde::Deserialize;
 
 use crate::sites::SiteMap;
@@ -33,16 +34,6 @@ impl Default for Asset {
             min_kw: 0.0,
             max_kw: 0.0,
         }
-    }
-}
-
-pub fn rfc3339<Tz: TimeZone>(time: &DateTime<Tz>) -> String {
-    let text = time.to_rfc3339_opts(SecondsFormat::Nanos, true);
-    let (seconds, rest) = text.split_once('.').unwrap_or((&text, ""));
-    let (fraction, zone) = rest.split_at(rest.len().min(9));
-    match fraction.trim_end_matches('0') {
-        "" => format!("{seconds}{zone}"),
-        fraction => format!("{seconds}.{fraction}{zone}"),
     }
 }
 
@@ -106,6 +97,7 @@ pub struct HomePage<'a> {
     pub reports: bool,
     pub status_card: bool,
     pub refresh: bool,
+    pub live: bool,
     pub unavailable: bool,
 }
 
@@ -122,17 +114,6 @@ mod tests {
             (300.0, 100.0, "100"),
         ] {
             assert_eq!(percent(value, largest), want);
-        }
-    }
-
-    #[test]
-    fn trims_fractions_and_keeps_offsets() {
-        for text in [
-            "2026-12-20T23:00:00Z",
-            "2026-12-20T23:00:00.12+09:00",
-            "2026-12-20T23:00:00.000000001Z",
-        ] {
-            assert_eq!(rfc3339(&DateTime::parse_from_rfc3339(text).unwrap()), text);
         }
     }
 }
