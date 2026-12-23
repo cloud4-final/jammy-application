@@ -31,7 +31,7 @@ function applyMetering(data, v) {
     const r = 5 + (largest > 0 ? 13 * Math.sqrt(Math.abs(asset.avg) / largest) : 0);
     area.setAttribute("r", r.toFixed(1));
     label.setAttribute("x", (label.hasAttribute("text-anchor") ? x - r - 3 : x + r + 3).toFixed(1));
-    g.setAttribute("class", asset.avg < 0 ? "charging" : "output");
+    g.setAttribute("class", asset.avg < 0 ? "mark charging" : "mark");
   }
   for (const item of data.querySelectorAll(".map li")) {
     const asset = assets.get(item.querySelector("b").textContent), tail = item.lastChild;

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use askama::Template;
 use axum::Router;
+use axum::body::to_bytes;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -27,11 +28,13 @@ use url::form_urlencoded;
 
 use crate::history::{Cache, DEFAULT_MINUTES, History, MAX_MINUTES, Point};
 use crate::live::Hub;
-use crate::pages::{AccountPage, PlantsPage, ServicePage, Welcome};
+use crate::pages::{
+    AccountPage, PlantsPage, PortalService, Problem, PublicProblem, ServicePage, Welcome,
+};
 use crate::report_page::{ArchivePage, ReportPage, SettlementReport, valid_month, valid_version};
 use crate::sites::{self, Sites};
 use crate::source::{PublicStatus, Source};
-use crate::status::Status;
+use crate::status::{Status, StatusLabels};
 use crate::view::{HomePage, Metering, MeteringPage};
 
 const METERING_TIMEOUT: Duration = Duration::from_secs(2);
@@ -39,6 +42,28 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
 const HISTORY_READS: usize = 6;
 const JSON: &str = "application/json";
 const HTML: &str = "text/html; charset=utf-8";
+const FILES: [(&str, &str, &[u8]); 4] = [
+    (
+        "/fonts/IBMPlexSansKR-Regular.woff2",
+        "font/woff2",
+        include_bytes!("../static/IBMPlexSansKR-Regular.woff2"),
+    ),
+    (
+        "/fonts/IBMPlexSansKR-SemiBold.woff2",
+        "font/woff2",
+        include_bytes!("../static/IBMPlexSansKR-SemiBold.woff2"),
+    ),
+    (
+        "/fonts/IBMPlexSansKR-Bold.woff2",
+        "font/woff2",
+        include_bytes!("../static/IBMPlexSansKR-Bold.woff2"),
+    ),
+    (
+        "/fonts/IBMPlexSansKR-LICENSE.txt",
+        "text/plain; charset=utf-8",
+        include_bytes!("../static/IBMPlexSansKR-LICENSE.txt"),
+    ),
+];
 const ROUTES: &[&str] = &[
     "/",
     "/healthz",
@@ -49,6 +74,7 @@ const ROUTES: &[&str] = &[
     "/welcome",
     "/service-status",
     "/notices",
+    "/service",
     "/account",
     "/plants",
     "/reports",
@@ -74,6 +100,7 @@ pub struct Portal {
     pub public_status: Option<Arc<dyn PublicStatus>>,
     pub live: Option<Arc<Hub>>,
     pub sites: Sites,
+    pub operator_console: String,
     pub now: fn() -> DateTime<Utc>,
     pub history: Cache,
 }
@@ -141,6 +168,7 @@ impl Portal {
             .route("/status", get(metering))
             .route("/history", get(history))
             .route("/account", get(account))
+            .route("/service", get(service))
             .route("/plants", get(plants))
             .route("/reports", get(report_page))
             .route("/reports/archive", get(report_archive))
@@ -154,7 +182,7 @@ impl Portal {
         let private = private.route_layer(from_fn_with_state(portal.clone(), authenticate));
         let mut router = private
             .route("/healthz", get(StatusCode::OK))
-            .route("/welcome", get(|| async { html(&Welcome) }))
+            .route("/welcome", get(welcome))
             .route(
                 "/service-status",
                 get(|State(portal): Shared| status_page(portal, false)),
@@ -163,10 +191,16 @@ impl Portal {
                 "/notices",
                 get(|State(portal): Shared| status_page(portal, true)),
             );
+        for (path, media, data) in FILES {
+            let headers = [
+                (header::CONTENT_TYPE, media),
+                (header::CACHE_CONTROL, "public, max-age=86400"),
+            ];
+            router = router.route(path, get(move || async move { (headers, data) }));
+        }
         if status {
             router = router.route("/public/status", get(public_status));
         }
-        let not_found = || async { text(StatusCode::NOT_FOUND, "404 page not found") };
         Ok(router
             .fallback(not_found)
             .layer(from_fn_with_state(metrics.http_duration()?, measure))
@@ -265,9 +299,81 @@ fn secure(headers: &mut HeaderMap, cache: &'static str) {
 #[derive(Clone)]
 struct Tenant(String);
 
+fn wants_html(headers: &HeaderMap) -> bool {
+    let accept = headers.get(header::ACCEPT);
+    accept
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("text/html"))
+}
+
+async fn problem_page(response: Response, path: &str, tenant: &str, console: &str) -> Response {
+    let status = response.status();
+    let media = response.headers().get(header::CONTENT_TYPE);
+    let plain = media.is_some_and(|value| value.as_bytes().starts_with(b"text/plain"));
+    if !plain || !(status.is_client_error() || status.is_server_error()) {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let body = to_bytes(body, 4096).await.unwrap_or_default();
+    let body = String::from_utf8_lossy(&body);
+    let (title, message) = match (status, path) {
+        (StatusCode::UNAUTHORIZED, _) => (
+            "로그인이 필요합니다",
+            "사업자 포털 계정으로 로그인해 주세요.",
+        ),
+        (StatusCode::NOT_FOUND, "/plants") => ("발전소를 찾을 수 없습니다", body.trim()),
+        (StatusCode::NOT_FOUND, path) if !ROUTES.contains(&path) => (
+            "화면을 찾을 수 없습니다",
+            "주소가 바뀌었거나 없는 화면입니다.",
+        ),
+        (StatusCode::NOT_FOUND, _) => ("자료가 없습니다", body.trim()),
+        (StatusCode::BAD_REQUEST, _) => ("주소를 확인해 주세요", body.trim()),
+        _ => ("화면을 열 수 없습니다", body.trim()),
+    };
+    let (page, back) = match path {
+        "/plants" => ("plants", ("/plants", "발전소 목록")),
+        path if path.starts_with("/reports") => ("reports", ("/reports", "정산 리포트")),
+        _ => ("", ("/", "대시보드")),
+    };
+    let page = if tenant.is_empty() {
+        html(&PublicProblem {
+            title,
+            message,
+            login: status == StatusCode::UNAUTHORIZED,
+        })
+    } else {
+        html(&Problem {
+            title,
+            message,
+            page,
+            back,
+            tenant,
+            console,
+        })
+    };
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts
+        .headers
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(HTML));
+    Response::from_parts(parts, page.into_body())
+}
+
+async fn not_found(State(portal): Shared, parts: Parts) -> Response {
+    let mut response = text(StatusCode::NOT_FOUND, "404 page not found");
+    if wants_html(&parts.headers) {
+        let tenant = portal.tenant(&parts).unwrap_or_default();
+        let path = parts.uri.path();
+        response = problem_page(response, path, tenant, &portal.operator_console).await;
+        secure(response.headers_mut(), "private, no-store");
+    }
+    response
+}
+
 async fn authenticate(State(portal): Shared, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let mut response = if let Some(tenant) = portal.tenant(&parts) {
+    let page = wants_html(&parts.headers).then(|| parts.uri.path().to_owned());
+    let tenant = portal.tenant(&parts).unwrap_or_default();
+    let mut response = if !tenant.is_empty() {
         parts.extensions.insert(Tenant(tenant.to_owned()));
         next.run(Request::from_parts(parts, body)).await
     } else {
@@ -278,17 +384,35 @@ async fn authenticate(State(portal): Shared, request: Request, next: Next) -> Re
         );
         response
     };
+    if let Some(path) = page {
+        response = problem_page(response, &path, tenant, &portal.operator_console).await;
+    }
     secure(response.headers_mut(), "private, no-store");
     response
 }
 
 type User = axum::Extension<Tenant>;
 
-async fn account(tenant: User, parts: Parts) -> Response {
+async fn welcome(State(portal): Shared) -> Response {
+    html(&Welcome {
+        console: &portal.operator_console,
+    })
+}
+
+async fn service(State(portal): Shared, tenant: User) -> Response {
+    html(&PortalService {
+        status: status_labels(&portal).await,
+        tenant: &tenant.0.0,
+        console: &portal.operator_console,
+    })
+}
+
+async fn account(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     let username = basicauth::credentials(&parts.headers).map(|(name, _)| name);
     html(&AccountPage {
         username: username.as_deref().unwrap_or_default(),
         tenant: &tenant.0.0,
+        console: &portal.operator_console,
     })
 }
 
@@ -325,6 +449,7 @@ async fn plants(State(portal): Shared, tenant: User, parts: Parts) -> Response {
             selected,
             site: selected.and_then(|asset| portal.sites.get(&asset.asset_id)),
             message,
+            console: &portal.operator_console,
         })
     };
     if read_failed && response.status() == StatusCode::OK {
@@ -371,6 +496,7 @@ async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
         refresh: minute.is_empty(),
         live: portal.live.is_some() && minute.is_empty(),
         unavailable,
+        console: &portal.operator_console,
         metering_state,
     })
 }
@@ -478,6 +604,8 @@ async fn report_page(State(portal): Shared, tenant: User, parts: Parts) -> Respo
         has_raw,
         month: &selection.0,
         version: &selection.1,
+        tenant: &tenant.0.0,
+        console: &portal.operator_console,
     });
     if response.status() == StatusCode::OK {
         *response.status_mut() = code;
@@ -507,6 +635,8 @@ async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Re
         return text(StatusCode::BAD_REQUEST, "정산 월이 올바르지 않습니다.");
     }
     let mut page = ArchivePage {
+        tenant: &tenant.0.0,
+        console: &portal.operator_console,
         month,
         versions: Vec::new(),
         truncated: false,
@@ -626,11 +756,13 @@ async fn status_snapshot(portal: &Portal) -> Result<Status> {
     status.and_then(|raw| Status::parse(&raw, (portal.now)()))
 }
 
+async fn status_labels(portal: &Portal) -> StatusLabels {
+    let status = status_snapshot(portal).await;
+    status.map(|snapshot| snapshot.labels()).unwrap_or_default()
+}
+
 async fn status_page(portal: Arc<Portal>, notices: bool) -> Response {
-    let status = status_snapshot(&portal)
-        .await
-        .map(|snapshot| snapshot.labels())
-        .unwrap_or_default();
+    let status = status_labels(&portal).await;
     let mut response = html(&ServicePage { status, notices });
     secure(response.headers_mut(), "no-store");
     response

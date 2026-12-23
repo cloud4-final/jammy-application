@@ -1,0 +1,9 @@
+{% extends "workspace.html" %}
+{% block title %}공지 · 서비스 상태 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("service", console) %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("공지 · 서비스 상태", tenant) %}{% endcall %}{% endblock %}
+{% block content %}
+<header class="page-heading"><h1>공지 · 서비스 상태</h1>{% if let Some(checked) = status.last_checked %}<div class="actions"><span class="asof">마지막 확인 {{ checked }}</span></div>{% endif %}</header>
+{% include "service-state.html" %}
+{% include "notice-list.html" %}
+{% endblock %}

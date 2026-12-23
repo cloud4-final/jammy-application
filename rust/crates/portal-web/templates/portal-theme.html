@@ -2,12 +2,7 @@
 (() => {
   const button = document.getElementById("theme-toggle");
   const root = document.documentElement, key = "jammy-portal-theme";
-  const systemDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
-  try {
-    const saved = localStorage.getItem(key);
-    if (saved === "light" || saved === "dark") root.dataset.theme = saved;
-  } catch {}
-  const isDark = () => root.dataset.theme === "dark" || (!root.dataset.theme && systemDark());
+  const isDark = () => root.dataset.theme === "dark";
   const update = () => button.setAttribute("aria-pressed", String(isDark()));
   update();
   button.addEventListener("click", () => {
@@ -16,4 +11,41 @@
     update();
   });
 })();
+{
+  const shell = document.getElementById("shell"), button = document.getElementById("menu-btn");
+  const open = state => {
+    shell.classList.toggle("open", state);
+    button.setAttribute("aria-expanded", String(state));
+  };
+  button?.addEventListener("click", () => open(!shell.classList.contains("open")));
+  document.getElementById("scrim")?.addEventListener("click", () => open(false));
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !shell?.classList.contains("open")) return;
+    open(false);
+    button.focus();
+  });
+}
+for (const menu of document.querySelectorAll(".switch")) {
+  const summary = menu.querySelector("summary");
+  document.addEventListener("click", event => { if (!event.target.closest(".switch summary")) menu.open = false; });
+  menu.addEventListener("focusout", event => { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
+  menu.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !menu.open) return;
+    event.stopPropagation();
+    menu.open = false;
+    summary.focus();
+  });
+}
+{
+  const find = document.querySelector(".find-plant");
+  find?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const address = "/plants?asset=" + encodeURIComponent(find.asset.value.trim());
+    const answer = await fetch(address, {cache: "no-store"}).catch(() => null);
+    if (answer?.status !== 404) { location.href = address; return; }
+    find.asset.setCustomValidity("최근 계량에 없는 발전소입니다.");
+    find.asset.reportValidity();
+  });
+  find?.asset.addEventListener("input", () => find.asset.setCustomValidity(""));
+}
 </script>

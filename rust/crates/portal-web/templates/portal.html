@@ -2,127 +2,205 @@
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>JAMMY 사업자 포털</title>
 {% import "portal-navigation.html" as navigation %}
-<style>{% include "portal-design.css.html" %}
-:root{--ok:light-dark(#18794e,#5fd08f);--ok-bg:light-dark(#e2f4ea,#13301f);--warn:light-dark(#9a5b00,#f0b44c);--warn-bg:light-dark(#fff1d9,#3a2a10);--bad:light-dark(#c4231a,#ff8f99);--bad-bg:light-dark(#fde7e5,#3a1618)}
-*{box-sizing:border-box}
-body{margin:0;font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;color:var(--ink);background:var(--bg);word-break:keep-all}
-.skip{position:absolute;left:.75rem;top:-4rem;z-index:9;background:var(--blue);color:var(--on-blue);padding:.6rem .9rem;border-radius:10px;font-weight:600}.skip:focus{top:.75rem}
+{% include "portal-theme-saved.html" %}<style>{% include "portal-design.css.html" %}
+.skip{position:absolute;left:12px;top:-64px;z-index:20;background:var(--blue);color:var(--on-blue);padding:8px 12px;border-radius:9px;font-weight:600}.skip:focus{top:8px}
 main{min-width:0}
-h2{font-size:1.15rem;margin:0 0 .75rem}
-.dashboard-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:14px;align-items:start}
-.overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}
-.overview article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
-.overview span,.overview small{display:block;color:var(--sub);font-size:.8rem}
-.overview b,.overview a{display:block;margin:.15rem 0;font-size:clamp(1.05rem,2vw,1.45rem);line-height:1.3;font-weight:750;font-variant-numeric:tabular-nums}
-.dashboard-grid .panel{align-self:stretch}
-.dashboard-grid .kpis{display:none}
-.dashboard-grid .map{grid-template-columns:minmax(0,1fr)}
-.dashboard-grid .map svg{max-width:18rem;margin:auto}
-.dashboard-grid td:first-child{white-space:normal}
-.dashboard-grid th:nth-child(n+4),.dashboard-grid td:nth-child(n+4){display:none}
-.dashboard-grid th,.dashboard-grid td{padding:.55rem .3rem}
-.dashboard-grid td:nth-child(3){white-space:nowrap;text-align:right}
-#trend-range{font:inherit;font-size:.85rem;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:.35rem .5rem}
-@media (max-width:40rem){.dashboard-grid th.bar,.dashboard-grid td.bar{display:table-cell}}
-.dashboard-grid tbody td{font-size:.83rem}
-@media (max-width:72rem){.dashboard-grid{grid-template-columns:1fr}}
-@media (max-width:58rem){.overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:26rem){.overview{gap:8px}.overview article{padding:10px}}
-section.panel{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.1rem 1.25rem;scroll-margin-top:5rem}
-.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-bottom:.75rem}.kpis div{border:1px solid var(--line);border-radius:12px;padding:.8rem .9rem}
-.kpis span{display:block;font-size:.85rem;color:var(--sub)}.kpis b{font-size:1.45rem;font-variant-numeric:tabular-nums}.kpis small{display:block;color:var(--sub);margin-top:.2rem}
-table{width:100%;border-collapse:collapse}th,td{padding:.6rem;text-align:left;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-th{font-size:.85rem;color:var(--sub);font-weight:600}td.bar{width:30%}td:first-child{white-space:nowrap}
-.meter{height:10px;border-radius:5px;background:var(--soft);overflow:hidden}.meter i{display:block;height:100%;background:var(--blue);border-radius:5px}
-a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
-
-.card{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--mute);border-radius:14px;padding:1.1rem 1.25rem}
-.hero{display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}.hero-text{flex:1 1 16rem}.hero h2{margin:0;font-size:1.3rem}.hero p{margin:.25rem 0 0;color:var(--sub)}
-.badge{width:3rem;height:3rem;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--mute);flex:none}
-#status-refresh{min-height:44px;padding:0 1rem;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
-#status-refresh:focus-visible,.btn:focus-visible,#trend:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.cells{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1rem 0 0}.cells div{border:1px solid var(--line);border-radius:10px;padding:.75rem}
-.cells dt{font-size:.85rem;color:var(--sub)}.cells dd{margin:.3rem 0 0;font-weight:700}.cells dd.note{font-weight:400;font-size:.85rem;color:var(--sub)}
-.card[data-state=ok]{border-left-color:var(--ok)}.card[data-state=ok] .badge{background:var(--ok-bg);color:var(--ok)}
-.card[data-state=delayed]{border-left-color:var(--warn)}.card[data-state=delayed] .badge{background:var(--warn-bg);color:var(--warn)}
-.card[data-state=checking]{border-left-style:dashed}.card[data-state=checking] .badge{background:var(--soft);color:var(--mute)}
-.card[data-state=unavailable]{border-left-color:var(--bad)}.card[data-state=unavailable] .badge{background:var(--bad-bg);color:var(--bad)}
-.metering-card{margin:0 0 1rem;padding:.6rem .85rem}.metering-card p{margin:0}.metering-heading{display:flex;align-items:center;gap:.6rem}.metering-heading .badge{width:1.55rem;height:1.55rem;font-size:.7rem}.metering-card .muted{margin-top:.35rem}
-.map{display:grid;grid-template-columns:minmax(12rem,18rem) 1fr;gap:1rem 1.5rem;align-items:start;margin-top:1rem}.map svg{width:100%;height:auto}
-.map .land{fill:var(--soft);stroke:var(--line)}.map text{font-size:11px;fill:var(--ink)}
-.map .output{--c:var(--blue)}.map .charging{--c:var(--ok)}.map .area{fill:color-mix(in srgb,var(--c) 22%,transparent);stroke:var(--c);stroke-width:2}.map .pin{fill:var(--c)}
-.map ul{list-style:none;margin:0;padding:0}.map li{padding:.45rem 0;border-bottom:1px solid var(--line)}.map li b{margin-right:.4rem}.map .muted{grid-column:1/-1}
-.trend-wrap{position:relative}#trend{display:block;width:100%;height:220px;border-radius:8px}
-#trend .grid line{stroke:var(--line)}#trend text{fill:var(--sub);font-size:11px}#trend .area{fill:color-mix(in srgb,var(--blue) 14%,transparent)}#trend .line{fill:none;stroke:var(--blue);stroke-width:2}
-#trend .cursor{stroke:var(--sub);stroke-dasharray:3 3}#trend .dot{fill:var(--blue);stroke:var(--card);stroke-width:2}
-#trend-tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:.85rem;padding:.35rem .55rem;border-radius:8px;white-space:nowrap;transform:translate(-50%,-110%)}
-
-@media (max-width:40rem){.cells,.kpis,.map{grid-template-columns:1fr}#status-refresh{width:100%}td.bar{display:none}th.bar{display:none}}
-@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}</style>
-<a class="skip" href="#content">본문으로 건너뛰기</a>
-<div class="sheet">
-{% call navigation::sidebar("home") %}{% endcall %}
+main:focus{outline:none}
+.state{flex:0 1 auto}
+.state summary{display:flex;align-items:center;gap:7px;padding:4px 0;color:var(--sub);font-size:13.5px;cursor:pointer;list-style:none}
+.state summary::-webkit-details-marker{display:none}
+.state summary::after{content:"";width:6px;height:6px;margin:-3px 0 0 2px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.state svg{width:16px;height:16px;color:var(--mute)}
+.state #status-title{font-size:13.5px;font-weight:500;color:inherit}
+.state[data-state=ok] svg{color:var(--ok)}
+.state .more{padding:10px 0 2px}
+.state #status-sub{margin:0;color:var(--sub);font-size:13.5px}
+.state .cells{display:flex;flex-wrap:wrap;gap:8px 30px;margin:8px 0 10px}
+.state .cells div{padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+.state .cells dd{font-size:14px}.state .cells dd.note{font-weight:400;font-size:12.5px;color:var(--sub)}
+.state:is([data-state=delayed],[data-state=unavailable],[open]){flex:1 0 100%;padding:10px 16px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:var(--lift1)}
+.state[data-state=delayed]{border-color:color-mix(in srgb,var(--warn) 45%,var(--line));background:var(--warn-bg)}
+.state[data-state=unavailable]{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));background:var(--bad-bg)}
+.state:is([data-state=delayed],[data-state=unavailable]) #status-title{font-size:15px;font-weight:700;color:var(--ink)}
+.state[data-state=delayed] svg{color:var(--warn)}.state[data-state=unavailable] svg{color:var(--bad)}
+.board>div{display:grid;gap:14px}
+.now-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 20px}
+#live-list td:nth-child(2){text-align:right}
+.now-note .late{color:var(--warn);font-weight:600}
+.now label{color:var(--sub);font-size:13px}.now select{width:auto;font-size:13.5px}
+.now .chart{margin-top:14px}
+.now .totals{grid-template-columns:repeat(3,1fr);margin:12px 0 0}
+.totals dd{margin:0}
+#trend-note:not(:empty){margin:8px 0 0}
+.now details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}.now summary{color:var(--sub);font-size:13.5px;cursor:pointer}
+.now details .scroll{max-height:264px;overflow:auto}
+.panel-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px}
+.panel-head a{font-size:13.5px}
+.panel-head h2 span{margin-left:4px;color:var(--sub);font-weight:500;font-size:.95rem}
+.plants{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 28px;margin:8px 0 0;padding:0;list-style:none;font-variant-numeric:tabular-nums}
+.plants a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:9px 2px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
+.plants a:hover{background:var(--tint)}.plants b{color:var(--blue);font-weight:400;text-decoration:underline}
+.plants span{overflow:hidden;color:var(--sub);font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.plants em{font-style:normal}.plants .off{color:var(--warn);font-weight:600}
+.settle{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px;margin:8px 0 0}.settle b{font-size:1.4rem;line-height:1.3}.settle .tag{align-self:center}
+#report-summary .segments{margin-top:10px;height:8px}#report-summary .keys{margin:8px 0 0;padding:0;list-style:none;font-size:13px}
+#report-note{margin:8px 0 0}
+.joined>p{margin:0;padding:0 16px}.joined>p:not(:empty){padding-bottom:10px}
+.joined :is(.plant-table,.kpis),.joined .map ul,.joined #metering-data>.muted,.joined .map .muted,.metering-card[data-state=ok]{display:none}
+.joined #metering-data>p{padding:0 16px 14px;margin:0}
+.joined .map>svg{aspect-ratio:431/436}
+.top{margin:0;padding:6px 16px 10px;list-style:none;font-variant-numeric:tabular-nums}
+.top li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 9px;align-items:baseline;padding:7px 0}
+.top span{overflow:hidden;color:var(--sub);font-size:13px;text-overflow:ellipsis;white-space:nowrap}
+.top .meter{grid-column:1/-1;height:5px}
+.top .charging i{background:var(--part-ok)}
+.map .rough{display:none}
+.map svg:has(.mark:nth-of-type(101)) :is(.area,.name){display:none}
+.work-page .metering-card{margin:0;padding:0 16px 10px;border:0;border-radius:0;box-shadow:none;background:none}.metering-card p{margin:0}.work-page .metering-card .muted{padding:2px 0 0 17px}
+.metering-heading{display:flex;align-items:center;gap:8px}.metering-heading .badge{width:9px;height:9px;background:var(--mute)}
+[data-state=ok] .metering-heading .badge{background:var(--ok)}[data-state=delayed] .metering-heading .badge{background:var(--warn)}[data-state=unavailable] .metering-heading .badge{background:var(--bad)}
+@media(max-width:1359px){.board>div{display:contents}#trend-panel{order:1}#plants{order:2}#all-plants{order:3}#reports{order:4}.joined:has(.map){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.joined:has(.map)>:is(.panel-head,p){grid-column:1/-1}}
+@media(max-width:40rem){.joined:has(.map){display:block}.now .totals div{padding:0 10px}.now .totals dd{font-size:15px;white-space:nowrap}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}</style>
+{% include "portal-land.html" %}<a class="skip" href="#content">본문으로 건너뛰기</a>
+<div class="shell" id="shell">
+{% call navigation::sidebar("home", console) %}{% endcall %}
 <div>
 {% call navigation::topbar("대시보드", view.tenant_id.as_str()) %}{% endcall %}
 <main class="work-page" id="content" tabindex="-1">
-<header class="page-heading"><div><h1>{{ view.tenant_id }} 발전소</h1><p class="muted">로그인한 사업자의 발전소만 보입니다.</p></div><div class="actions">{% if reports %}<a class="btn" href="/reports">정산 리포트</a>{% endif %}<a class="btn primary" href="/plants">발전소 보기</a></div></header>
-<section id="service-status" class="card" data-state="checking" aria-labelledby="status-title">
-<div class="hero"><span class="badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="status-icon" d="M12 7v5l3 2"/></svg></span>
-<div class="hero-text"><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2><p id="status-sub">{% if status_card %}서비스 상태를 불러오고 있습니다.{% else %}최근 공개 점검 결과를 확인할 수 없습니다.{% endif %}</p></div>
-{% if status_card %}<button type="button" id="status-refresh">지금 확인</button>{% else %}<a class="btn" href="/service-status">서비스 상태</a>{% endif %}</div>
+<header class="page-heading"><h1>{{ view.tenant_id }} 발전소</h1>
+<details id="service-status" class="state" data-state="checking"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="status-icon" d="M12 7v5l3 2"/></svg><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2></summary>
+<div class="more"><p id="status-sub">{% if status_card %}서비스 상태를 불러오고 있습니다.{% else %}최근 공개 점검 결과를 확인할 수 없습니다.{% endif %}</p>
 <dl class="cells"><div><dt>서비스 이용</dt><dd id="status-service">확인 중</dd></div>
 <div><dt>상태 점검으로 확인한 계량 반영 시각</dt><dd id="status-as-of">-</dd><dd class="note" id="status-window" hidden></dd></div>
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
-{% if status_card %}<noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>{% endif %}
-</section>
-<section class="overview" id="overview" aria-label="최근 계량 요약">
-<article><span>최근 합계 출력</span><b data-metric="0">{% if view.assets.is_empty() %}—{% else %}{{ "{:.1}"|format(view.total_kw()) }} kW{% endif %}</b><small>최근 1분 평균 · ESS 충전은 차감</small></article>
-<article><span>발전소</span><b data-metric="1">{% if view.assets.is_empty() %}—{% else %}{{ view.assets.len() }}곳{% endif %}</b><small>최근 집계에 포함된 설비</small></article>
-<article><span>계량 건수</span><b data-metric="2">{% if view.assets.is_empty() %}—{% else %}{{ view.total_count() }}건{% endif %}</b><small>같은 1분 동안 기록된 계량</small></article>
-<article><span>B1 정산</span>{% if reports %}<a href="/reports">최근 리포트</a><small>확정본과 월별 보관본</small>{% else %}<b>연결 대기</b><small>정산 리포트</small>{% endif %}</article>
-</section>
-{% if live %}<section class="panel" id="now"><h2>현재 출력</h2><p class="muted" id="live-note" role="status">현재값을 불러오는 중입니다.</p><div class="kpis"><div><span>현재 합계</span><b id="live-total">-</b><small>ESS 충전 시 차감</small></div></div><div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th>현재 kW</th><th>상태</th></tr></thead><tbody id="live-list"></tbody></table></div></section>{% endif %}<div class="dashboard-grid">
-<section class="panel" id="trend-panel"><h2>최근 출력 추이</h2><p><label>조회 범위 <select id="trend-range"><option value="30">최근 30분</option><option value="60" selected>최근 60분</option></select></label></p><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
-<div class="trend-wrap"><svg id="trend" role="img" aria-label="순평균 출력 추이" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
-<p class="muted" id="trend-live" aria-live="polite"></p></section>
-<section class="panel" id="plants"><h2>발전소별 최근 출력</h2><p><a href="/plants">발전소 목록과 위치</a></p><p id="metering-message" class="muted" role="status">{% if unavailable %}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{% endif %}</p>
-<div id="metering-data">{% if unavailable %}{% include "metering-card.html" %}{% else %}{% include "metering.html" %}{% endif %}</div>
-{% if refresh %}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{% endif %}</section>
-</div>
-<section class="panel" id="reports"><h2>B1 정산 리포트</h2>{% if reports %}<p class="muted">가장 최근에 게시한 정산 결과를 확인합니다.</p><a class="btn" href="/reports">최근 정산 리포트 열기</a>{% else %}<p>B1 리포트 연동 대기 중입니다.</p>{% endif %}</section></main></div></div>
+{% if status_card %}<button type="button" id="status-refresh" class="btn sm">지금 확인</button>{% else %}<a class="btn sm" href="/service">서비스 상태</a>{% endif %}
+{% if status_card %}<noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>{% endif %}</div></details></header>
+<div class="board"><div>
+<section class="panel now" id="trend-panel"><div class="now-head"><div><h2 class="metric">현재 출력</h2>
+{% if live %}<p class="figure" id="live-total">-</p><p class="now-note"><span id="live-note" role="status">현재값을 불러오는 중입니다.</span> · 충전은 뺀 값<span id="states"></span></p>{% else %}<p class="figure" id="total">{% if view.assets.is_empty() %}—{% else %}{{ "{:.1}"|format(view.total_kw()) }} kW{% endif %}</p><p class="now-note">{% if let Some(end) = view.coverage_end() %}<span id="total-at">{{ end.format("%m/%d %H:%M") }}</span> 기준 1분 평균 · 충전은 뺀 값{% else %}<span id="total-at"></span>{% endif %}<span id="states"></span></p>{% endif %}</div>
+<label>조회 범위 <select id="trend-range"><option value="30">최근 30분</option><option value="60" selected>최근 60분</option></select></label></div>
+<div class="chart"><svg id="trend" role="img" aria-label="순평균 출력 추이" tabindex="0" viewBox="0 0 720 300" height="300"></svg><div class="tip" id="trend-tip" hidden></div></div>
+<dl class="totals" id="trend-totals" hidden></dl><p class="muted" id="trend-note"></p><p class="muted" id="trend-live" aria-live="polite" hidden></p>
+{% if live %}<details><summary>발전소별 현재값</summary><div class="scroll"><table><thead><tr><th>발전소</th><th class="num">현재 kW</th><th>상태</th></tr></thead><tbody id="live-list"></tbody></table></div></details>{% endif %}</section>
+<section class="panel" id="all-plants" hidden><div class="panel-head"><h2>그 밖의 발전소 <span id="plant-count"></span></h2><a href="/plants">전체 발전소 보기</a></div><ul class="plants" id="plant-links"></ul></section>
+</div><div>
+<section class="panel joined" id="plants"><div class="panel-head"><h2>출력이 큰 발전소</h2><a href="/plants">위치 크게 보기</a></div><p id="metering-message" class="muted" role="status">{% if unavailable %}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{% endif %}</p>
+<div id="metering-data">{% if unavailable %}{% include "metering-card.html" %}{% else %}{% include "metering.html" %}{% endif %}</div><ol class="top" id="top-plants" aria-label="출력이 큰 발전소"></ol>
+<noscript><style>.joined .plant-table{display:block}</style></noscript>{% if refresh %}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{% endif %}</section>
+<section class="panel" id="reports"><div class="panel-head"><h2>최근 정산</h2>{% if reports %}<a href="/reports">정산 리포트 열기</a>{% endif %}</div>{% if reports %}<div id="report-summary" hidden><p class="settle"><b id="report-month"></b><span class="tag" id="report-label"></span></p><div class="segments" id="report-bar"></div><ul class="keys" id="report-keys"></ul></div><p class="muted" id="report-note" hidden></p>{% else %}<p class="muted" id="report-note">정산 리포트 연동 대기 중입니다.</p>{% endif %}</section>
+</div></div></main></div></div>
 {% include "portal-theme.html" %}
-{% include "login.html" %}<script>
-const updateOverview = () => {
-  const values = document.querySelectorAll("#metering-data .kpis b");
-  document.querySelectorAll("#overview [data-metric]").forEach((metric, index) => {
-    metric.textContent = values[index]?.textContent || "—";
-  });
+{% include "login.html" %}{% include "map-names.html" %}<script>
+const amount = new Intl.NumberFormat("ko-KR", {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const make = (name, text, kind) => {
+  const node = document.createElement(name);
+  if (text !== undefined) node.textContent = text;
+  if (kind) node.className = kind;
+  return node;
 };
-new MutationObserver(updateOverview).observe(document.getElementById("metering-data"), {childList: true});
+const segments = (bar, keys, parts, unit) => {
+  const shown = parts.filter(([, count]) => count);
+  bar.replaceChildren(...shown.map(([, count, kind]) => {
+    const piece = make("i", "", kind);
+    piece.style.flexGrow = count;
+    return piece;
+  }));
+  keys.replaceChildren(...shown.map(([name, count, kind]) => {
+    const item = make("li");
+    item.append(make("i", "", kind), name + " ", make("b", count.toLocaleString("ko-KR") + unit));
+    return item;
+  }));
+};
+const updateOverview = () => {
+  const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
+  const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
+  const plants = [...data.querySelectorAll("tbody tr")].map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
+  const ranked = plants.toSorted((a, b) => Math.abs(b.kw) - Math.abs(a.kw)), idle = plants.filter(plant => !plant.kw);
+  const top = data.querySelector(".map svg") ? 5 : 8, others = ranked.slice(top);
+  const charging = plants.filter(plant => plant.kw < 0).length;
+  {% if !live %}const showTotal = () => {
+    id("total").replaceChildren(...plants.length ? [amount.format(parseFloat(data.querySelector(".kpis b").textContent)), make("small", "kW")] : ["—"]);
+    const end = [...data.querySelectorAll("time[datetime]")].at(-1)?.dateTime;
+    if (!end) return;
+    id("total-at").textContent = end.slice(5, 7) + "/" + end.slice(8, 10) + " " + end.slice(11, 16);
+    {% if refresh %}if (Date.now() - Date.parse(end) > 240000) id("total-at").append(" ", make("span", "자료 지연", "late"));{% endif %}
+  };
+  showTotal();
+  {% endif %}id("states").replaceChildren(...[["발전", plants.length - charging - idle.length], ["충전", charging], ["출력 없음", idle.length, "late"]].filter(([, count]) => count).flatMap(([name, count, kind]) => [" · ", make("span", name + " " + count + "곳", kind)]));
+  const address = plant => "/plants?asset=" + encodeURIComponent(plant.name);
+  id("top-plants").replaceChildren(...ranked.slice(0, top).map(plant => {
+    const item = make("li"), link = make("a", plant.name), meter = make("div", undefined, plant.kw < 0 ? "meter charging" : "meter"), bar = make("i");
+    link.href = address(plant);
+    bar.style.width = (ranked[0].kw ? Math.abs(plant.kw / ranked[0].kw) * 100 : 0) + "%";
+    meter.append(bar);
+    item.append(link, make("span", places.get(plant.name) || ""), make("b", amount.format(plant.kw) + " kW"), meter);
+    return item;
+  }));
+  const listed = [...others.filter(plant => !plant.kw), ...others.filter(plant => plant.kw)].slice(0, 12);
+  id("all-plants").hidden = !others.length;
+  id("plant-count").textContent = others.length.toLocaleString("ko-KR") + "곳" + (others.length > listed.length ? " 중 " + listed.length + "곳" : "");
+  id("plant-links").replaceChildren(...listed.map(plant => {
+    const item = make("li"), link = make("a");
+    link.href = address(plant);
+    link.append(make("b", plant.name), make("span", places.get(plant.name) || ""), plant.kw ? make("em", amount.format(plant.kw) + " kW") : make("em", "출력 없음", "off"));
+    item.append(link);
+    return item;
+  }));
+  const svg = data.querySelector(".map svg");
+  if (svg && plants.length <= 100) placeNames(svg);
+};
+new MutationObserver(updateOverview).observe(document.getElementById("metering-data"), {childList: true, subtree: true});
+updateOverview();
+{% if reports %}(async () => {
+  const response = await fetch("/reports/latest", {cache: "no-store", signal: AbortSignal.timeout(6000)});
+  if (signedOut || loginEnded(response)) return;
+  const id = name => document.getElementById(name);
+  const say = text => { id("report-note").textContent = text; id("report-note").hidden = false; };
+  if (response.status === 404) say("게시된 정산이 없습니다.");
+  if (!response.ok) return;
+  const report = await response.json();
+  if (report.schema_version !== 1 || !/^\d{4}-\d{2}$/.test(report.month)) return;
+  const rows = report.settlements || [], decided = name => rows.filter(row => row.decision === name).length;
+  const done = report.coverage && report.coverage.complete_month;
+  const [label, kind] = report.sample_only === true ? ["시험용 샘플", "warn"] : report.sample_only !== false ? ["정산 구분 미확인", "warn"] : done ? ["월간 정산", "ok"] : ["부분 집계", "info"];
+  const known = [["이행", decided("compliant"), "s-ok"], ["미이행", decided("non_compliant"), "s-bad"], ["보류", decided("pending"), "s-part"]];
+  id("report-month").textContent = report.month.slice(0, 4) + "년 " + Number(report.month.slice(5)) + "월";
+  id("report-label").textContent = label;
+  id("report-label").className = "tag " + kind;
+  if (!rows.length) say("게시된 정산 내역이 없습니다.");
+  segments(id("report-bar"), id("report-keys"), [...known, ["미확인", rows.length - known.reduce((sum, [, count]) => sum + count, 0), "s-wait"]], "건");
+  id("report-bar").hidden = !rows.length;
+  id("report-summary").hidden = false;
+})().catch(() => {});{% endif %}
 const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
   const note = document.getElementById("trend-note"), live = document.getElementById("trend-live");
-  const NS = "http://www.w3.org/2000/svg", H = 220, L = 44, R = 10, T = 12, B = 26;
+  const NS = "http://www.w3.org/2000/svg", H = 300, L = 56, R = 12, T = 12, B = 28;
   let W = 720;
   const fmt = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+  const tick = new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 1});
   let pts = [], sel = -1;
   const el = (name, attrs, text) => { const e = document.createElementNS(NS, name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; };
   function scale() {
-    let lo = Math.min(0, ...pts.map(p => p.kw)), hi = Math.max(1, ...pts.map(p => p.kw));
-    const pad = (hi - lo) * 0.1; hi += pad; lo = lo < 0 ? lo - pad : lo;
+    const lowest = Math.min(0, ...pts.map(p => p.kw)), highest = Math.max(1, ...pts.map(p => p.kw));
+    const rough = (highest - lowest) / 4, unit = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].find(size => size * unit >= rough) * unit;
+    const lo = Math.floor(lowest / step) * step, hi = Math.ceil(highest / step) * step;
     const t0 = pts[0].t, t1 = Math.max(pts[pts.length - 1].t, t0 + 60000);
-    return {x: t => L + (t - t0) / (t1 - t0) * (W - L - R), y: v => T + (hi - v) / (hi - lo) * (H - T - B), lo, hi};
+    return {x: t => L + (t - t0) / (t1 - t0) * (W - L - R), y: v => T + (hi - v) / (hi - lo) * (H - T - B), lo, hi, step, t0, t1};
   }
   function draw() {
     svg.replaceChildren();
     W = Math.max(280, Math.round(svg.clientWidth || 720));
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     if (!pts.length) return;
-    const s = scale(), g = el("g", {class: "grid"});
-    for (let i = 0; i <= 3; i++) { const v = s.lo + (s.hi - s.lo) * i / 3, y = s.y(v); g.append(el("line", {x1: L, x2: W - R, y1: y, y2: y}), el("text", {x: L - 6, y: y + 4, "text-anchor": "end"}, Math.round(v))); }
-    [0, Math.floor((pts.length - 1) / 2), pts.length - 1].forEach(i => g.append(el("text", {x: s.x(pts[i].t), y: H - 6, "text-anchor": i ? (i === pts.length - 1 ? "end" : "middle") : "start"}, fmt.format(pts[i].t))));
-    svg.append(g);
+    const s = scale(), fade = el("linearGradient", {id: "fade", x1: 0, y1: 0, x2: 0, y2: 1});
+    fade.append(el("stop", {class: "from", offset: 0}), el("stop", {class: "to", offset: 1}));
+    svg.append(fade);
+    const spacing = [1, 2, 5, 10, 15, 30].find(size => (s.t1 - s.t0) / (size * 60000) <= W / 80) * 60000;
+    for (let t = Math.ceil(s.t0 / spacing) * spacing; t <= s.t1; t += spacing) svg.append(el("text", {x: Math.min(s.x(t), W - R - 14), y: H - 8, "text-anchor": "middle"}, fmt.format(t)));
     let d = "", prev = null;
     const segments = [];
     let segment = [];
@@ -136,16 +214,32 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
         + "L" + coords.join("L") + "L" + s.x(points.at(-1).t).toFixed(1) + " " + baseline + "Z";
       svg.append(el("path", {class: "area", d: area}));
     });
-    svg.append(el("path", {class: "line", d}));
-    if (sel >= 0) { const p = pts[sel], x = s.x(p.t), y = s.y(p.kw); svg.append(el("line", {class: "cursor", x1: x, x2: x, y1: T, y2: H - B}), el("circle", {class: "dot", cx: x, cy: y, r: 4})); }
+    for (let v = s.lo; v <= s.hi + s.step / 2; v += s.step) svg.append(el("path", {class: "grid", d: "M" + L + " " + s.y(v) + "H" + (W - R)}), el("text", {x: L - 8, y: s.y(v) + 4, "text-anchor": "end"}, tick.format(v)));
+    svg.append(el("path", {class: "line", d}), el("circle", {class: "dot", cx: s.x(pts.at(-1).t), cy: s.y(pts.at(-1).kw), r: 5}));
+    if (sel >= 0) { const p = pts[sel], x = s.x(p.t), y = s.y(p.kw); svg.append(el("path", {class: "cross", d: "M" + x + " " + T + "V" + (H - B)}), el("circle", {class: "dot", cx: x, cy: y, r: 5})); }
+  }
+  function sumUp() {
+    const totals = document.getElementById("trend-totals");
+    totals.hidden = !pts.length;
+    if (!pts.length) return;
+    const highest = pts.reduce((a, b) => b.kw > a.kw ? b : a), lowest = pts.reduce((a, b) => b.kw < a.kw ? b : a);
+    totals.replaceChildren(...[["평균", null, pts.reduce((sum, p) => sum + p.kw, 0) / pts.length], ["최고", highest.t, highest.kw], ["최저", lowest.t, lowest.kw]].map(([name, t, kw]) => {
+      const part = make("div"), term = make("dt", name), value = make("dd", amount.format(kw));
+      if (t) term.append(make("span", fmt.format(t)));
+      value.append(make("small", " kW"));
+      part.append(term, value);
+      return part;
+    }));
   }
   function show(i) {
     sel = i; draw();
     if (i < 0) { tip.hidden = true; return; }
-    const p = pts[i], s = scale(), r = svg.getBoundingClientRect();
-    tip.textContent = fmt.format(p.t) + " KST · " + p.kw.toFixed(1) + " kW"; tip.hidden = false;
-    tip.style.left = Math.min(r.width - tip.offsetWidth / 2 - 4, Math.max(tip.offsetWidth / 2 + 4, s.x(p.t) / W * r.width)) + "px"; tip.style.top = s.y(p.kw) / H * r.height + "px"; tip.hidden = false;
-    live.textContent = tip.textContent;
+    const p = pts[i], x = scale().x(p.t), title = document.createElement("b"), value = document.createElement("div");
+    title.textContent = fmt.format(p.t);
+    value.textContent = "평균 출력 " + amount.format(p.kw) + " kW";
+    tip.replaceChildren(title, value); tip.hidden = false;
+    tip.style.left = (x + 16 + tip.offsetWidth > W ? x - 16 - tip.offsetWidth : x + 16) + "px";
+    live.textContent = title.textContent + " · " + value.textContent;
   }
   const nearest = clientX => { const r = svg.getBoundingClientRect(), s = scale(), x = (clientX - r.left) / r.width * W; let best = 0; pts.forEach((p, i) => { if (Math.abs(s.x(p.t) - x) < Math.abs(s.x(pts[best].t) - x)) best = i; }); return best; };
   svg.addEventListener("pointermove", e => { if (pts.length) show(nearest(e.clientX)); });
@@ -171,8 +265,8 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
       const h = await r.json();
       if (requestedMinutes !== minutes) return;
       pts = h.points.map(p => ({t: Date.parse(p.minute) + 60000, kw: Number(p.total_kw)})).filter(p => Number.isFinite(p.t) && Number.isFinite(p.kw));
-      sel = -1; tip.hidden = true; draw();
-      note.textContent = pts.length ? "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(pts.at(-1).t) + " KST까지이며, 1분마다 갱신합니다." + (h.missing ? " 집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "선택한 시간 범위의 집계가 없습니다.";
+      sel = -1; tip.hidden = true; draw(); sumUp();
+      note.textContent = pts.length ? (h.missing ? "집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "선택한 시간 범위의 집계가 없습니다.";
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
@@ -187,12 +281,12 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
     if (loading || !last || t - last.t > 90000) { load(); return; }
     if (t <= last.t) return;
     pts = pts.concat({t, kw}).filter(p => p.t > t - minutes * 60000);
-    sel = -1; tip.hidden = true; draw();
-    note.textContent = "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(t) + " KST까지이며, 1분마다 갱신합니다.";
+    sel = -1; tip.hidden = true; draw(); sumUp();
+    note.textContent = "";
   });{% endif %}
   range.addEventListener("change", () => {
     minutes = Number(range.value);
-    pts = []; show(-1);
+    pts = []; show(-1); sumUp();
     note.textContent = "출력 추이를 확인하는 중입니다.";
     load();
   });
@@ -244,12 +338,13 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
   const el = id => document.getElementById(id);
   const icons = {ok: "M5 12.5l4.5 4.5L19 7.5", delayed: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18", checking: "M12 7v5l3 2", unavailable: "M12 8v5M12 16.5v.5M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0"};
   const fmt = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
-  const when = v => { if (!v) return "-"; const d = new Date(v); return isNaN(d) ? "-" : fmt.format(d) + " KST"; };
+  const short = text => text.replace(/^(\d+)\. (\d+)\. /, "$1/$2 ");
+  const when = v => { if (!v) return "-"; const d = new Date(v); return isNaN(d) ? "-" : short(fmt.format(d)); };
   const minute = new Intl.DateTimeFormat("ko-KR", {timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
   const covered = v => {
     if (!v) return "-";
     const t = Date.parse(v);
-    return Number.isFinite(t) ? minute.format(t % 60000 === 0 ? t + 60000 : t) + " KST까지" : "-";
+    return Number.isFinite(t) ? short(minute.format(t % 60000 === 0 ? t + 60000 : t)) + "까지" : "-";
   };
   const services = {available: "이용 가능", degraded: "일부 지연", unavailable: "이용 불가", checking: "확인 중"};
   let timer, next = 0;
@@ -261,6 +356,7 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
     return ["ok", "정상 운영 중입니다", "서비스를 이용할 수 있고 계량이 최신입니다."];
   }
   function render(state, title, sub, s) {
+    if (card.dataset.state !== state) card.open = state === "delayed" || state === "unavailable";
     card.dataset.state = state;
     el("status-icon").setAttribute("d", icons[state]);
     el("status-title").textContent = title;

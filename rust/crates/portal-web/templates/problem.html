@@ -1,0 +1,7 @@
+{% extends "workspace.html" %}
+{% block title %}{{ title }} · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar(page, console) %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar(title, tenant) %}{% endcall %}{% endblock %}
+{% block content %}
+<section class="card problem"><h1>{{ title }}</h1><p>{{ message }}</p><div class="actions"><a class="btn primary" href="{{ back.0 }}">{{ back.1 }}</a></div></section>
+{% endblock %}

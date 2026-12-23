@@ -132,11 +132,15 @@ pub(crate) struct ReportPage<'a> {
     pub has_raw: bool,
     pub month: &'a str,
     pub version: &'a str,
+    pub tenant: &'a str,
+    pub console: &'a str,
 }
 
 #[derive(Template)]
 #[template(path = "report-archive.html")]
-pub(crate) struct ArchivePage {
+pub(crate) struct ArchivePage<'a> {
+    pub tenant: &'a str,
+    pub console: &'a str,
     pub month: String,
     pub versions: Vec<String>,
     pub truncated: bool,

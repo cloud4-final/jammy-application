@@ -1,0 +1,7 @@
+<div class="card status"><section class="status-banner {% if status.service == "이용 가능" && status.data == "최근 계량 반영됨" %}status-ok{% else if status.service == "이용 불가" %}status-bad{% else if status.data == "계량 반영 지연" || status.data == "일부 계량 확인 중" || status.service == "일부 기능 저하" %}status-warn{% endif %}">
+<h2>{% if status.service == "이용 가능" && status.data == "최근 계량 반영됨" %}서비스 이용 가능{% else if status.service == "이용 불가" %}서비스를 이용할 수 없습니다{% else if status.data == "계량 반영 지연" || status.data == "일부 계량 확인 중" || status.service == "일부 기능 저하" %}일부 서비스 상태를 확인 중입니다{% else %}서비스 상태 확인 중{% endif %}</h2>
+<p>{% if let Some(as_of) = status.as_of %}계량 반영 기준 {{ as_of }}{% else %}최근 공개 점검 결과를 확인할 수 없습니다.{% endif %}</p>
+</section>
+<section class="service-components" aria-label="구성 요소"><dl class="totals"><div><dt>사업자 포털</dt><dd>{{ status.service }}</dd></div><div><dt>계량 수집</dt><dd>{{ status.data }}</dd></div></dl>
+</section></div>
+{% if let Some(window) = status.affected_window %}<section class="card status-window"><h2>영향을 확인 중인 계량 구간</h2><p>{{ window }}</p></section>{% endif %}
