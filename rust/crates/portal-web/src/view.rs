@@ -115,6 +115,7 @@ pub struct HomePage<'a> {
     pub refresh: bool,
     pub live: bool,
     pub unavailable: bool,
+    pub console: &'a str,
     pub metering_state: Option<MeteringState>,
 }
 

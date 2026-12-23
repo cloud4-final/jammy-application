@@ -6,13 +6,42 @@ use crate::view::{Asset, Metering};
 
 #[derive(Template)]
 #[template(path = "welcome.html")]
-pub(crate) struct Welcome;
+pub(crate) struct Welcome<'a> {
+    pub console: &'a str,
+}
 
 #[derive(Template)]
 #[template(path = "service-status.html")]
 pub(crate) struct ServicePage {
     pub status: StatusLabels,
     pub notices: bool,
+}
+
+#[derive(Template)]
+#[template(path = "service.html")]
+pub(crate) struct PortalService<'a> {
+    pub status: StatusLabels,
+    pub tenant: &'a str,
+    pub console: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "problem.html")]
+pub(crate) struct Problem<'a> {
+    pub title: &'a str,
+    pub message: &'a str,
+    pub page: &'a str,
+    pub back: (&'a str, &'a str),
+    pub tenant: &'a str,
+    pub console: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "public-problem.html")]
+pub(crate) struct PublicProblem<'a> {
+    pub title: &'a str,
+    pub message: &'a str,
+    pub login: bool,
 }
 
 #[derive(Template)]
@@ -23,6 +52,7 @@ pub(crate) struct PlantsPage<'a> {
     pub selected: Option<&'a Asset>,
     pub site: Option<&'a Site>,
     pub message: &'static str,
+    pub console: &'a str,
 }
 
 #[derive(Template)]
@@ -30,6 +60,7 @@ pub(crate) struct PlantsPage<'a> {
 pub(crate) struct AccountPage<'a> {
     pub username: &'a str,
     pub tenant: &'a str,
+    pub console: &'a str,
 }
 
 fn asset_url(asset_id: &str) -> String {

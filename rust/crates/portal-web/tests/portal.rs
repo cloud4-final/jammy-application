@@ -117,6 +117,7 @@ fn portal(source: Arc<Fake>) -> Portal {
         public_status: None,
         live: None,
         sites: Sites::new(),
+        operator_console: String::new(),
         now: Utc::now,
         history: Cache::new(2),
     }
@@ -254,7 +255,7 @@ impl Client {
         Reply {
             status: parts.status.as_u16(),
             headers: parts.headers,
-            body: String::from_utf8(body.into()).unwrap(),
+            body: String::from_utf8_lossy(&body).into_owned(),
         }
     }
 
@@ -273,6 +274,23 @@ impl Client {
             .unwrap()
             .into_parts();
         (parts, Stream(body.into_data_stream(), String::new()))
+    }
+
+    async fn page(&self, path: &str, user: &str, password: &str) -> Reply {
+        let token = STANDARD.encode(format!("{user}:{password}"));
+        let mut request = Request::get(path).header("accept", "text/html,*/*;q=0.8");
+        if !user.is_empty() {
+            request = request.header("authorization", format!("Basic {token}"));
+        }
+        let request = request.body(Body::empty()).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, 1 << 24).await.unwrap();
+        Reply {
+            status: parts.status.as_u16(),
+            headers: parts.headers,
+            body: String::from_utf8(body.into()).unwrap(),
+        }
     }
 
     async fn get(&self, path: &str) -> Reply {
@@ -409,6 +427,96 @@ async fn preview_pages_use_public_status_and_authenticated_plant_data() {
     let account = client.get("/account?tenant=tenant-b").await;
     assert!(account.body.contains("tenant-a") && account.body.contains("alice"));
     assert!(!account.body.contains("tenant-b") && !account.body.contains(">pw<"));
+}
+
+#[tokio::test]
+async fn portal_pages_keep_the_menu_and_public_pages_hide_the_tenant() {
+    let console = "http://console.internal:8080";
+    let linked = |operator_console: &str| {
+        Client::new(Portal {
+            operator_console: operator_console.into(),
+            public_status: Some(Arc::new(Fixed(
+                r#"{"service":{"state":"available"},"data":{"state":"fresh","as_of":"2026-12-23T03:08:00Z"},"last_checked_at":"2026-12-23T03:09:00Z"}"#,
+            ))),
+            ..portal(Arc::default())
+        })
+    };
+    let (client, alone) = (linked(console), linked(""));
+    assert_eq!(client.call("GET", "/service", "", "").await.status, 401);
+    let service = client.get("/service").await;
+    assert_eq!(service.status, 200);
+    for text in [
+        "class=\"side\"",
+        "href=\"/service\" aria-current=\"page\"",
+        "tenant-a",
+        "등록된 공지가 없습니다",
+        "href=\"http://console.internal:8080/\"",
+    ] {
+        assert!(service.body.contains(text), "{text}");
+    }
+    for path in ["/", "/plants", "/reports", "/reports/archive", "/account"] {
+        let page = client.get(path).await.body;
+        assert!(page.contains("class=\"user\"") && page.contains("tenant-a"));
+        assert!(page.contains("class=\"switch\"") && !page.contains("href=\"/notices\""));
+        assert!(!alone.get(path).await.body.contains("class=\"switch\""));
+    }
+    for path in ["/welcome", "/service-status", "/notices"] {
+        let page = client.get(path).await.body;
+        assert!(!page.contains("tenant-a") && !page.contains("alice"));
+        assert!(!page.contains("class=\"side\""));
+    }
+    assert!(client.get("/welcome").await.body.contains(console));
+    let home = alone.get("/welcome").await.body;
+    assert!(home.contains("사업자 포털 열기") && !home.contains("운영자 콘솔"));
+    let font = client
+        .call("GET", "/fonts/IBMPlexSansKR-Regular.woff2", "", "")
+        .await;
+    assert_eq!(
+        (font.status, &font.headers["content-type"]),
+        (200, &"font/woff2".parse().unwrap())
+    );
+}
+
+#[tokio::test]
+async fn browsers_get_problem_pages_with_the_same_status() {
+    let client = Client::new(Portal {
+        operator_console: "http://console.internal".into(),
+        ..portal(Arc::default())
+    });
+    for (user, password) in [("", ""), ("alice", "wrong")] {
+        let login = client.page("/plants", user, password).await;
+        assert_eq!(login.status, 401);
+        assert!(
+            login.headers["www-authenticate"]
+                .to_str()
+                .unwrap()
+                .starts_with("Basic ")
+        );
+        assert_eq!(login.headers["cache-control"], "private, no-store");
+        assert!(login.body.contains("로그인이 필요합니다"));
+        let missing = client.page("/missing", user, password).await;
+        assert_eq!(missing.status, 404);
+        for page in [login.body, missing.body] {
+            assert!(!page.contains("class=\"side\"") && !page.contains("tenant-a"));
+            assert!(!page.contains("console.internal"));
+        }
+    }
+    for (path, status, text) in [
+        ("/missing", 404, "화면을 찾을 수 없습니다"),
+        ("/plants?asset=%3Cb%3E", 404, "발전소를 찾을 수 없습니다"),
+        ("/reports?month=bad", 400, "주소를 확인해 주세요"),
+    ] {
+        let page = client.page(path, "alice", "pw").await;
+        assert_eq!(page.status, status, "{path}");
+        assert_eq!(page.headers["content-type"], "text/html; charset=utf-8");
+        assert!(page.body.contains(text) && page.body.contains("class=\"side\""));
+        assert!(page.body.contains("tenant-a") && !page.body.contains("<b>\""));
+    }
+    let plain = client.get("/missing").await;
+    assert_eq!(
+        (plain.status, plain.body.as_str()),
+        (404, "404 page not found\n")
+    );
 }
 
 #[tokio::test]
@@ -1050,6 +1158,21 @@ fn rejects_invalid_environment() {
             "PORTAL_REPORTS_BUCKET is required",
         ),
         ("PUBLIC_STATUS_URL", "ftp://x", "PUBLIC_STATUS_URL must be"),
+        (
+            "OPERATOR_CONSOLE_URL",
+            "javascript:alert(1)",
+            "OPERATOR_CONSOLE_URL must be",
+        ),
+        (
+            "OPERATOR_CONSOLE_URL",
+            "http://user:pw@console",
+            "OPERATOR_CONSOLE_URL must be",
+        ),
+        (
+            "OPERATOR_CONSOLE_URL",
+            "http://console/path",
+            "OPERATOR_CONSOLE_URL must be",
+        ),
     ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_portal-web"))
             .env_clear()

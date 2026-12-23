@@ -8,7 +8,7 @@
   const mark = () => {
     if (!asOf) { if (failed) note.textContent = "현재값 갱신이 지연되고 있습니다."; return; }
     const late = failed || Date.now() - seen > 15000;
-    note.textContent = clock.format(Date.parse(asOf)) + " KST 기준" + (late ? " · 갱신 지연" : "");
+    note.textContent = clock.format(Date.parse(asOf)) + " 기준" + (late ? " · 갱신 지연" : "");
     [...list.children].forEach((row, i) => row.cells[2].textContent = late || delayed[i] ? "갱신 지연" : "정상");
   };
   const cell = text => { const td = document.createElement("td"); td.textContent = text; return td; };
@@ -23,7 +23,7 @@
         row.append(cell(id), cell(kw.toFixed(2)), cell(""));
         return row;
       }));
-      total.textContent = sum.toFixed(1) + " kW";
+      total.replaceChildren(amount.format(sum), make("small", "kW"));
       mark();
     },
     metering(v) {

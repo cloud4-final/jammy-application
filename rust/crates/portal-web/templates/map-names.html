@@ -1,0 +1,25 @@
+<script>
+function placeNames(svg) {
+  const marks = [...svg.querySelectorAll(".mark")].map(mark => {
+    const area = mark.querySelector(".area"), read = key => Number(area.getAttribute(key));
+    return {name: mark.querySelector(".name"), x: read("cx"), y: read("cy"), r: read("r")};
+  });
+  const kept = [];
+  for (const mark of marks) {
+    const {name, x, y, r} = mark;
+    if (!name) continue;
+    const width = name.getComputedTextLength();
+    const box = [[r + 5, 5], [-r - 5 - width, 5], [-width / 2, -r - 6], [-width / 2, r + 16]]
+      .map(([dx, dy]) => ({left: x + dx, right: x + dx + width, top: y + dy - 12, bottom: y + dy + 4}))
+      .find(spot => spot.left > -6 && spot.right < 262
+        && kept.every(other => spot.left > other.right + 3 || spot.right < other.left - 3 || spot.top > other.bottom || spot.bottom < other.top)
+        && marks.every(other => other === mark || Math.hypot(Math.max(spot.left, Math.min(other.x, spot.right)) - other.x, Math.max(spot.top, Math.min(other.y, spot.bottom)) - other.y) > other.r + 9));
+    name.style.visibility = box ? "" : "hidden";
+    if (!box) continue;
+    kept.push(box);
+    name.removeAttribute("text-anchor");
+    name.setAttribute("x", box.left.toFixed(1));
+    name.setAttribute("y", (box.bottom - 4).toFixed(1));
+  }
+}
+</script>

@@ -1,0 +1,96 @@
+{% include "map-names.html" %}<script>
+(() => {
+  const places = document.getElementById("places"), tools = document.getElementById("plant-tools");
+  const rows = [...document.querySelectorAll("#plant-table tbody tr")], count = document.getElementById("plant-count");
+  const update = () => {
+    const text = tools.text.value.trim().toLowerCase(), state = tools.state.value;
+    let shown = 0;
+    for (const row of rows) {
+      row.hidden = !row.textContent.toLowerCase().includes(text) || Boolean(state) && row.lastElementChild.textContent !== state;
+      shown += !row.hidden;
+    }
+    count.textContent = "전체 " + rows.length + "곳 중 " + shown + "곳";
+  };
+  for (const value of document.querySelectorAll("#plant-table .num, .rows b, .bars b")) value.textContent = value.textContent.replace(/\d{4,}/, digits => Number(digits).toLocaleString("ko-KR"));
+  tools.hidden = false;
+  tools.addEventListener("input", update);
+  tools.addEventListener("submit", event => event.preventDefault());
+  update();
+  const csv = document.getElementById("csv");
+  csv.hidden = false;
+  csv.addEventListener("click", () => {
+    const quote = text => `"${(/^[=+@\t\r]|^-(?![\d.]+$)/.test(text) ? "'" + text : text).replaceAll('"', '""')}"`;
+    const read = cell => quote(cell.classList.contains("num") ? cell.textContent.replaceAll(",", "") : cell.textContent.trim());
+    const head = [...document.querySelectorAll("#plant-table th")].map(cell => quote(cell.textContent));
+    const lines = [head, ...rows.filter(row => !row.hidden).map(row => [...row.cells].map(read))].map(line => line.join(","));
+    const now = new Date(), pad = value => String(value).padStart(2, "0"), file = document.createElement("a");
+    file.href = URL.createObjectURL(new Blob(["\ufeff", lines.join("\r\n")], {type: "text/csv"}));
+    file.download = `plants-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+    file.click();
+    setTimeout(() => URL.revokeObjectURL(file.href), 10000);
+  });
+  if (!places) return;
+  const list = places.querySelector(".rows"), svg = places.querySelector("svg"), tip = document.getElementById("map-tip");
+  const items = new Map([...list.children].map(item => [item.dataset.plant, item]));
+  const marks = new Map([...svg.querySelectorAll(".mark")].map(mark => [mark.dataset.plant, mark]));
+  list.append(...[...items.values()].sort((a, b) => Math.abs(b.dataset.kw) - Math.abs(a.dataset.kw)));
+  if (marks.size > 100) {
+    const groups = [], all = document.getElementById("all-places"), title = places.querySelector("h2"), heading = title.textContent;
+    const show = ids => {
+      for (const [id, item] of items) item.hidden = Boolean(ids) && !ids.has(id);
+      title.textContent = ids ? "선택한 지점 " + ids.size + "곳" : heading;
+      all.hidden = !ids;
+      list.scrollTop = 0;
+    };
+    for (const [id, mark] of marks) {
+      const area = mark.querySelector(".area"), x = Number(area.getAttribute("cx")), y = Number(area.getAttribute("cy"));
+      const near = groups.find(group => Math.hypot(group.x - x, group.y - y) < 31);
+      if (near) near.ids.add(id); else groups.push({x, y, ids: new Set([id])});
+      mark.remove();
+    }
+    marks.clear();
+    const shape = (name, values) => {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+      for (const key in values) node.setAttribute(key, values[key]);
+      return node;
+    };
+    for (const {x, y, ids} of groups) {
+      const group = shape("g", {class: "mark many", role: "button", tabindex: 0, "aria-label": ids.size + "곳 묶음"});
+      const text = shape("text", {x, y: y + 4, "text-anchor": "middle"});
+      text.textContent = ids.size;
+      group.append(shape("circle", {class: "area", cx: x, cy: y, r: Math.min(15, 8 + Math.sqrt(ids.size))}), text);
+      group.addEventListener("click", () => show(ids));
+      group.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        show(ids);
+      });
+      svg.append(group);
+    }
+    all.addEventListener("click", () => show());
+  }
+  placeNames(svg);
+  svg.append(...svg.querySelectorAll(".name"));
+  const choose = id => {
+    for (const [key, item] of items) item.classList.toggle("on", key === id);
+    for (const [key, mark] of marks) mark.classList.toggle("on", key === id);
+    const mark = marks.get(id), item = items.get(id);
+    tip.hidden = !mark;
+    if (!mark) return;
+    const title = document.createElement("b"), value = document.createElement("div");
+    title.textContent = id + " · " + item.querySelector(".where").textContent;
+    value.textContent = "평균 출력 " + item.querySelector("b").textContent;
+    tip.replaceChildren(title, value);
+    const frame = svg.getBoundingClientRect(), box = mark.querySelector(".area").getBoundingClientRect();
+    const x = box.x - frame.x + box.width / 2, y = box.y - frame.y;
+    tip.style.left = Math.max(4, Math.min(x - tip.offsetWidth / 2, frame.width - tip.offsetWidth - 4)) + "px";
+    tip.style.top = (y > tip.offsetHeight + 8 ? y - tip.offsetHeight - 8 : y + box.height + 8) + "px";
+  };
+  for (const [id, node] of [...items, ...marks]) {
+    node.addEventListener("pointerenter", () => choose(id));
+    node.addEventListener("pointerleave", () => choose());
+    node.addEventListener("focusin", () => choose(id));
+    node.addEventListener("focusout", () => choose());
+  }
+})();
+</script>

@@ -1,18 +1,35 @@
 {% extends "workspace.html" %}
 {% block title %}정산 리포트 · JAMMY{% endblock %}
-{% block portal_side %}{% call navigation::sidebar("reports") %}{% endcall %}{% endblock %}
-{% block portal_top %}{% call navigation::topbar("정산 리포트", "") %}{% endcall %}{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("reports", console) %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("정산 리포트", tenant) %}{% endcall %}{% endblock %}
 {% block content %}
-<h1>B1 정산 리포트</h1><p><a href="/reports/archive">월별 정산 자료</a></p>
-{% if let Some(report) = report %}<p class="muted">{{ report.month }} · 정산 데이터 기준 {{ self::kst(&report.source.snapshot_at_utc) }}</p>
-<div class="card"><strong>{{ report.label() }}</strong>{% if !report.coverage.complete_month %}<p>게시 범위는 월 일부입니다.</p>{% endif %}</div>
-{% if !report.settlements.is_empty() %}<section class="card table-wrap" aria-label="정산 내역"><table><thead><tr>
-<th scope="col">설비</th><th scope="col">지시 유효 구간</th><th scope="col" class="numeric">요청 감축량 (kW)</th><th scope="col" class="numeric">관측 감축량 (kW)</th><th scope="col">이행 판정</th></tr></thead>
-<tbody>{% for row in &report.settlements %}<tr><td>{{ row.asset_id }}</td><td>{{ self::kst(&row.valid_from) }}–{{ self::kst(&row.valid_until) }}</td>
-<td class="numeric">{{ self::kw(&row.requested_reduction_kw) }}</td>
-<td class="numeric">{{ self::kw(&row.observed_reduction_kw) }}</td><td>{{ self::decision(&row.decision) }}</td></tr>{% endfor %}</tbody></table></section>
-{% else %}<p>게시된 정산 내역이 없습니다.</p>{% endif %}
-{% else %}<p class="card">{{ message }}</p>{% endif %}
-{% if has_raw %}<a href="/reports/latest{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">리포트 원본 JSON 보기</a>{% endif %}
-{% if report.is_some() %} · <a href="/reports.csv{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">CSV 내려받기</a>{% endif %}
+<header class="page-heading"><h1>정산 리포트</h1>
+<div class="actions">{% if let Some(report) = report %}<span class="asof">{{ report.month }} · 정산 데이터 기준 {{ self::kst(&report.source.snapshot_at_utc) }}</span>{% endif %}<a class="btn" href="/reports/archive">월별 정산 자료</a>{% if has_raw %}<a class="btn" href="/reports/latest{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">원본 JSON</a>{% endif %}{% if report.is_some() %}<a class="btn primary" href="/reports.csv{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">CSV 내려받기</a>{% endif %}</div></header>
+{% if let Some(report) = report %}{% if !report.settlements.is_empty() %}<section class="card flat report" aria-label="정산 내역"><div class="sum"><div class="verdict"><strong class="tag{% if report.label() == "월간 정산" %} ok{% else if report.label() == "부분 집계" %} info{% else %} warn{% endif %}">{{ report.label() }}</strong><span>정산 내역 {{ report.settlements.len() }}건</span>{% if !report.coverage.complete_month %}<span class="muted">게시 범위는 월 일부입니다.</span>{% endif %}</div><div class="segments" id="report-bar">{% for row in &report.settlements %}<i data-decision="{{ self::decision(&row.decision) }}"></i>{% endfor %}</div><ul class="keys" id="report-keys"></ul></div>
+<div class="scroll"><table><thead><tr>
+<th scope="col">설비</th><th scope="col">지시 유효 구간 (KST)</th><th scope="col" class="num">요청 감축량 kW</th><th scope="col" class="num">관측 감축량 kW</th><th scope="col" class="after">이행 판정</th></tr></thead>
+<tbody>{% for row in &report.settlements %}<tr><td><strong>{{ row.asset_id }}</strong></td><td>{{ self::kst(&row.valid_from).replace(" KST", "") }} – {{ self::kst(&row.valid_until).replace(" KST", "") }}</td>
+<td class="num">{{ self::kw(&row.requested_reduction_kw) }}</td>
+<td class="num">{{ self::kw(&row.observed_reduction_kw) }}</td><td class="after"><span class="tag{% if row.decision == "compliant" %} ok{% else if row.decision == "non_compliant" %} bad{% else if row.decision == "pending" %} warn{% endif %}">{{ self::decision(&row.decision) }}</span></td></tr>{% endfor %}</tbody></table></div></section>
+<script>
+{
+  const bar = document.getElementById("report-bar"), count = Map.groupBy(bar.children, piece => piece.dataset.decision);
+  const known = {"이행": "s-ok", "미이행": "s-bad", "보류": "s-part"}, names = [...new Set([...Object.keys(known), ...count.keys()])].filter(name => count.has(name));
+  bar.replaceChildren(...names.map(name => {
+    const piece = document.createElement("i");
+    piece.className = known[name] || "s-wait";
+    piece.style.flexGrow = count.get(name).length;
+    return piece;
+  }));
+  document.getElementById("report-keys").replaceChildren(...names.map(name => {
+    const item = document.createElement("li"), mark = document.createElement("i"), number = document.createElement("b");
+    mark.className = known[name] || "s-wait";
+    number.textContent = count.get(name).length.toLocaleString("ko-KR") + "건";
+    item.append(mark, name + " ", number);
+    return item;
+  }));
+}
+</script>
+{% else %}<div class="card verdict"><strong class="tag warn">{{ report.label() }}</strong><span>게시된 정산 내역이 없습니다.</span></div>{% endif %}
+{% else %}<p class="card empty">{{ message }}</p>{% endif %}
 {% endblock %}

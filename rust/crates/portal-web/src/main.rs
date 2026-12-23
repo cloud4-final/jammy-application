@@ -18,6 +18,7 @@ use portal_web::portal::{Account, Portal};
 use portal_web::sites::{self, Sites};
 use portal_web::source::{PublicStatus, Stored, Upstream};
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 const LIMITS: Limits = Limits {
     header: Duration::from_secs(5),
@@ -40,6 +41,7 @@ struct Settings {
     status_key: String,
     live_key: String,
     sites_file: String,
+    operator_console: String,
 }
 
 fn variable(name: &str) -> String {
@@ -52,6 +54,26 @@ fn needed(name: &str) -> Result<String> {
         bail!("{name} is required");
     }
     Ok(value)
+}
+
+fn origin(name: &str) -> Result<String> {
+    let text = variable(name);
+    if text.is_empty() {
+        return Ok(text);
+    }
+    match Url::parse(&text) {
+        Ok(url)
+            if matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none() =>
+        {
+            Ok(url.origin().ascii_serialization())
+        }
+        _ => bail!("{name} must be an HTTP(S) origin"),
+    }
 }
 
 fn is_tenant(text: &str) -> bool {
@@ -121,6 +143,7 @@ impl Settings {
             status_key: variable("PORTAL_PUBLIC_STATUS_KEY"),
             live_key: variable("PORTAL_LIVE_KEY"),
             sites_file: variable("PORTAL_ASSET_SITES_FILE"),
+            operator_console: origin("OPERATOR_CONSOLE_URL")?,
         })
     }
 }
@@ -206,6 +229,7 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
         public_status,
         live,
         sites,
+        operator_console: settings.operator_console,
         now: Utc::now,
         history,
     };
