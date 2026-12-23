@@ -309,7 +309,7 @@ jobs:
           workspaces: rust
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
+      - run: cargo test --locked --workspace --no-fail-fast
 
   e2e:
     name: Go Compose E2E / ${{ matrix.arm }}

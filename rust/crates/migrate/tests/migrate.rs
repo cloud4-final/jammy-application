@@ -26,21 +26,21 @@ fn succeed(url: &str, arguments: &[&str]) -> String {
     text(&output)
 }
 
-fn upstream(url: &str, arguments: &[&str]) -> String {
+fn upstream(database: &Database, arguments: &[&str]) -> String {
     let mount = format!("{MIGRATIONS}:/migrations:ro");
-    let url = url.replace("127.0.0.1", "host.docker.internal");
+    let network = format!("container:{}", database.container.id);
     let command = [
         "run",
         "--rm",
-        "--add-host",
-        "host.docker.internal:host-gateway",
+        "--network",
+        &network,
         "-v",
         &mount,
         "migrate/migrate:v4.20.1",
         "-path",
         "/migrations",
         "-database",
-        &url,
+        "postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable",
     ];
     let output = Command::new("docker")
         .args([&command[..], arguments].concat())
@@ -67,19 +67,19 @@ async fn interoperates_with_golang_migrate() {
     assert!(succeed(url, &["up"]).contains("1/u init"));
     let (version, tables) = state(&database).await;
     assert_eq!(version, Some((latest, false)));
-    assert!(upstream(url, &["up"]).contains("no change"));
+    assert!(upstream(&database, &["up"]).contains("no change"));
     assert_eq!(succeed(url, &["up"]), "no change\n");
     assert_eq!(succeed(url, &["version"]), format!("{latest}\n"));
-    upstream(url, &["down", "2"]);
+    upstream(&database, &["down", "2"]);
     assert_eq!(succeed(url, &["version"]), format!("{}\n", latest - 2));
     succeed(url, &["up", "1"]);
     succeed(url, &["goto", "2"]);
-    assert_eq!(upstream(url, &["version"]), "2\n");
+    assert_eq!(upstream(&database, &["version"]), "2\n");
     succeed(url, &["down", "-all"]);
     assert_eq!(state(&database).await, (None, 0));
     let missing = run(url, MIGRATIONS, &["version"], "");
     assert_eq!(text(&missing), "error: no migration\n");
-    upstream(url, &["up"]);
+    upstream(&database, &["up"]);
     assert_eq!(succeed(url, &["up"]), "no change\n");
     assert_eq!(state(&database).await, (Some((latest, false)), tables));
 }

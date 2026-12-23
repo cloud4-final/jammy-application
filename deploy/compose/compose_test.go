@@ -23,7 +23,7 @@ func TestPlantsimIsBuiltLocally(t *testing.T) {
 		t.Fatal("plantsim service is missing")
 	}
 	service, _, _ = strings.Cut(service, "\nconfigs:")
-	for _, want := range []string{"dockerfile: tools/plantsim/Dockerfile", "image: jammy-local/plantsim:", "pull_policy: build"} {
+	for _, want := range []string{"dockerfile: rust/Dockerfile", "image: jammy-local/plantsim:", "pull_policy: build"} {
 		if !strings.Contains(service, want) {
 			t.Errorf("plantsim service lacks %q", want)
 		}

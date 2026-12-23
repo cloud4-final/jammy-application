@@ -6,7 +6,7 @@ use deadpool_postgres::Pool;
 use jammy_common::dbx;
 
 pub struct Container {
-    id: String,
+    pub id: String,
 }
 
 impl Drop for Container {
@@ -75,7 +75,7 @@ pub async fn migrate(pool: &Pool) {
 pub struct Database {
     pub url: String,
     pub pool: Pool,
-    _container: Container,
+    pub container: Container,
 }
 
 impl Database {
@@ -99,7 +99,7 @@ impl Database {
         Self {
             url,
             pool,
-            _container: container,
+            container,
         }
     }
 
