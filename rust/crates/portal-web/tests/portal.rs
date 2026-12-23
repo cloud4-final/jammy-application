@@ -77,6 +77,17 @@ impl Source for Fake {
         let objects = self.objects.lock().unwrap();
         Ok(objects.get(key).map(|body| body.clone().into_bytes()))
     }
+
+    async fn list_report_objects(&self, bucket: &str, prefix: &str) -> Result<(Vec<String>, bool)> {
+        assert_eq!(bucket, "reports");
+        let objects = self.objects.lock().unwrap();
+        let keys = objects
+            .keys()
+            .filter(|key| key.starts_with(prefix))
+            .cloned()
+            .collect();
+        Ok((keys, false))
+    }
 }
 
 struct Fixed(&'static str);
@@ -288,7 +299,7 @@ fn unescaped(html: &str) -> String {
 }
 
 #[tokio::test]
-async fn pages_match_the_go_output() {
+async fn pages_match_saved_html() {
     let fake = Arc::new(Fake::default());
     let id = "ess<c>&\"'+";
     let view = json!({
@@ -352,6 +363,105 @@ async fn pages_match_the_go_output() {
     check("home_minute", live(), "/?minute=202612202300").await;
     fake.down(true);
     check("home_unavailable", full(), "/").await;
+}
+
+#[tokio::test]
+async fn preview_pages_use_public_status_and_authenticated_plant_data() {
+    let fake = Arc::new(Fake::default());
+    fake.put(
+        "portal/tenant-a/latest.json",
+        json!({
+            "tenant_id": "tenant-a", "minute": "2026-12-23T03:09:00Z",
+            "assets": [{"asset_id": "plant-a", "count": 5, "avg_kw": 12}]
+        }),
+    );
+    let client = Client::new(Portal {
+        now: || "2026-12-23T03:10:00Z".parse().unwrap(),
+        public_status: Some(Arc::new(Fixed(
+            r#"{"service":{"state":"available"},"data":{"state":"fresh","as_of":"2026-12-23T03:08:00Z"},"last_checked_at":"2026-12-23T03:09:00Z","internal_title":"private incident"}"#,
+        ))),
+        ..portal(fake)
+    });
+    for route in ["/plants", "/account", "/reports/archive", "/reports.csv"] {
+        assert_eq!(client.call("GET", route, "", "").await.status, 401);
+    }
+    for route in ["/welcome", "/service-status", "/notices"] {
+        let reply = client.call("GET", route, "", "").await;
+        assert_eq!(reply.status, 200);
+        assert!(!reply.body.contains("private incident"));
+    }
+    assert!(
+        client
+            .get("/service-status")
+            .await
+            .body
+            .contains("이용 가능")
+    );
+    assert!(client.get("/plants").await.body.contains("좌표가 없습니다"));
+    assert!(
+        client
+            .get("/plants?asset=plant-a")
+            .await
+            .body
+            .contains("12.00 kW")
+    );
+    assert_eq!(client.get("/plants?asset=plant-other").await.status, 404);
+    let account = client.get("/account?tenant=tenant-b").await;
+    assert!(account.body.contains("tenant-a") && account.body.contains("alice"));
+    assert!(!account.body.contains("tenant-b") && !account.body.contains(">pw<"));
+}
+
+#[tokio::test]
+async fn archive_and_csv_do_not_leave_the_authenticated_tenant() {
+    let fake = Arc::new(Fake::default());
+    fake.put("published/tenant-a/2026-12/a-version.json", json!({
+        "tenant_id": "tenant-a",
+        "report": {"schema_version": 1, "month": "2026-12", "sample_only": true,
+            "settlements": [{"asset_id": "=HYPERLINK(\"https://invalid\")", "decision": "pending"}]}
+    }));
+    fake.put("published/tenant-b/2026-12/private.json", "{}");
+    let client = Client::new(Portal {
+        report_prefix: "published/".into(),
+        ..portal(fake)
+    });
+    let archive = client
+        .get("/reports/archive?month=2026-12&tenant=tenant-b")
+        .await;
+    assert_eq!(archive.status, 200);
+    assert!(archive.body.contains("a-version") && !archive.body.contains("private"));
+    assert_eq!(
+        client.get("/reports/archive?month=2026-13").await.status,
+        400
+    );
+    assert_eq!(
+        client
+            .get("/reports?month=2026-12&version=%2E%2E%2Fprivate")
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        client
+            .get("/reports?month=2026-12&version=private")
+            .await
+            .status,
+        404
+    );
+    let csv = client
+        .get("/reports.csv?month=2026-12&version=a-version")
+        .await;
+    assert_eq!(csv.status, 200);
+    assert!(
+        csv.headers["content-disposition"]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment")
+    );
+    assert!(
+        csv.body
+            .contains("\"'=HYPERLINK(\"\"https://invalid\"\")\"")
+    );
+    assert!(csv.body.contains("시험용 샘플"));
 }
 
 #[tokio::test]

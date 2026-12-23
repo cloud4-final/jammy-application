@@ -60,7 +60,59 @@ pub struct Status {
     last_checked_at: Option<Time>,
 }
 
+pub(crate) struct StatusLabels {
+    pub service: &'static str,
+    pub data: &'static str,
+    pub as_of: Option<String>,
+    pub last_checked: Option<String>,
+    pub affected_window: Option<String>,
+}
+
+impl Default for StatusLabels {
+    fn default() -> Self {
+        Self {
+            service: "확인 중",
+            data: "확인 중",
+            as_of: None,
+            last_checked: None,
+            affected_window: None,
+        }
+    }
+}
+
+fn kst(time: Time) -> String {
+    const KST: FixedOffset = FixedOffset::east_opt(9 * 3600).expect("valid offset");
+    time.0
+        .with_timezone(&KST)
+        .format("%m/%d %H:%M KST")
+        .to_string()
+}
+
 impl Status {
+    pub(crate) fn labels(&self) -> StatusLabels {
+        StatusLabels {
+            service: match self.service.state {
+                ServiceState::Available => "이용 가능",
+                ServiceState::Degraded => "일부 기능 저하",
+                ServiceState::Unavailable => "이용 불가",
+                ServiceState::Checking => "확인 중",
+            },
+            data: match self.data.state {
+                DataState::Fresh => "최근 계량 반영됨",
+                DataState::Stale => "계량 반영 지연",
+                DataState::Partial => "일부 계량 확인 중",
+                DataState::Checking => "확인 중",
+            },
+            as_of: self.data.as_of.map(kst),
+            last_checked: self.last_checked_at.map(kst),
+            affected_window: self
+                .data
+                .affected_window
+                .as_ref()
+                .map(|window| format!("{}–{}", kst(window.start), kst(window.end))),
+        }
+    }
+
     pub fn parse(raw: &[u8], now: DateTime<Utc>) -> Result<Self> {
         let mut status: Self = serde_json::from_slice(raw)?;
         let data = &mut status.data;

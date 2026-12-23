@@ -46,6 +46,24 @@ function applyMetering(data, v) {
 }
 </script>`))
 
+// login handles a response that says the login is no longer valid. Tenant data
+// already on the page is removed and refreshing stops until the user logs in.
+var _ = template.Must(page.New("login").Parse(`<script>
+let signedOut = false;
+const loginEnded = response => {
+  if (response.status !== 401) return false;
+  if (signedOut) return true;
+  signedOut = true;
+  for (const id of ["now", "trend-panel"]) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  document.getElementById("metering-data").replaceChildren();
+  const message = document.getElementById("metering-message"), link = document.createElement("a");
+  link.href = "/"; link.textContent = "다시 로그인";
+  message.replaceChildren("로그인이 만료되어 계량을 숨겼습니다. ", link);
+  document.dispatchEvent(new Event("jammy:signed-out"));
+  return true;
+};
+</script>`))
+
 var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
 (() => {
   const data = document.getElementById("metering-data"), message = document.getElementById("metering-message");
@@ -92,6 +110,7 @@ var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
     source = undefined; poller = undefined;
   }
   function connect() {
+    if (signedOut) return;
     if (source) source.close();
     clearTimeout(watchdog); clearTimeout(retry);
     source = new EventSource("/events" + (layout ? "?layout=" + layout : ""));
@@ -116,6 +135,7 @@ var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
     poller = true;
     try {
       const r = await fetch("/now" + (layout ? "?layout=" + layout + "&have=" + version : ""), {cache: "no-store", headers: etag ? {"If-None-Match": etag} : {}, signal: AbortSignal.timeout(4000)});
+      if (signedOut || loginEnded(r)) return;
       if (r.status !== 304) {
         if (!r.ok) throw new Error("now " + r.status);
         const view = await r.json();
@@ -130,10 +150,11 @@ var _ = template.Must(page.New("live").Parse(`{{template "apply"}}<script>
     } catch {
       if (mine === round) { failed = true; mark(); }
     }
-    if (mine === round) poller = setTimeout(poll, 5000 + Math.random() * 2000, mine);
+    if (mine === round && !signedOut) poller = setTimeout(poll, 5000 + Math.random() * 2000, mine);
   }
   setInterval(mark, 1000);
-  document.addEventListener("visibilitychange", () => document.hidden ? stop() : connect());
+  document.addEventListener("jammy:signed-out", stop);
+  document.addEventListener("visibilitychange", () => document.hidden || signedOut ? stop() : connect());
   if (!document.hidden) connect();
 })();
 </script>`))

@@ -22,6 +22,59 @@ impl SettlementReport {
             Some(false) => "부분 집계",
         }
     }
+
+    pub(crate) fn csv(&self) -> String {
+        let mut csv = String::from(
+            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분\r\n",
+        );
+        for row in &self.settlements {
+            let fields = [
+                csv_asset(&row.asset_id),
+                kst(&row.valid_from),
+                kst(&row.valid_until),
+                kw(&row.requested_reduction_kw),
+                kw(&row.observed_reduction_kw),
+                decision(&row.decision).into(),
+                self.label().into(),
+            ];
+            csv.push_str(&fields.join(","));
+            csv.push_str("\r\n");
+        }
+        csv
+    }
+}
+
+fn csv_asset(value: &str) -> String {
+    let starts_formula = value.trim_start().starts_with(['=', '+', '-', '@'])
+        || value.starts_with(['\t', '\r', '\n']);
+    let prefix = if starts_formula { "'" } else { "" };
+    format!("\"{prefix}{}\"", value.replace('"', "\"\""))
+}
+
+const KST: FixedOffset = FixedOffset::east_opt(9 * 3600).expect("valid offset");
+
+pub(crate) fn current_month(now: DateTime<Utc>) -> String {
+    now.with_timezone(&KST).format("%Y-%m").to_string()
+}
+
+pub(crate) fn valid_month(month: &str) -> bool {
+    let bytes = month.as_bytes();
+    bytes.len() == 7
+        && bytes[4] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[..4] != *b"0000"
+        && matches!(
+            (bytes[5], bytes[6]),
+            (b'0', b'1'..=b'9') | (b'1', b'0'..=b'2')
+        )
+}
+
+pub(crate) fn valid_version(version: &str) -> bool {
+    !version.is_empty()
+        && version.len() <= 128
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 #[derive(Default, Deserialize)]
@@ -51,7 +104,6 @@ fn kst(time: &Option<DateTime<Utc>>) -> String {
     time.map_or_else(
         || "—".into(),
         |time| {
-            const KST: FixedOffset = FixedOffset::east_opt(9 * 3600).expect("valid offset");
             time.with_timezone(&KST)
                 .format("%m/%d %H:%M KST")
                 .to_string()
@@ -74,8 +126,19 @@ fn decision(value: &str) -> &'static str {
 
 #[derive(Template)]
 #[template(path = "report.html")]
-pub(crate) struct ReportPage {
+pub(crate) struct ReportPage<'a> {
     pub report: Option<SettlementReport>,
     pub message: &'static str,
     pub has_raw: bool,
+    pub month: &'a str,
+    pub version: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "report-archive.html")]
+pub(crate) struct ArchivePage {
+    pub month: String,
+    pub versions: Vec<String>,
+    pub truncated: bool,
+    pub message: &'static str,
 }

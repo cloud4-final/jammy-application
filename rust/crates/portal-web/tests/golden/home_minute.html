@@ -47,7 +47,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}</style>
 <a class="skip" href="#content">본문으로 건너뛰기</a>
 <header class="top"><div><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><h1 class="brand">JAMMY 사업자 포털</h1><p>tenant-a</p></div></header>
-<div class="shell"><nav class="side" aria-label="포털 메뉴"><a href="#content" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg>대시보드</a><a href="#plants"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3M8 12a4 4 0 0 1 8 0M4 20h16"/></svg>발전소</a><a href="#trend-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M5 15l4-5 4 3 6-7"/></svg>출력 추이</a><a href="#reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg>정산 리포트</a></nav>
+<div class="shell"><nav class="side" aria-label="포털 메뉴"><a href="#content" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/></svg>대시보드</a><a href="#plants"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3M8 12a4 4 0 0 1 8 0M4 20h16"/></svg>발전소</a><a href="#trend-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M5 15l4-5 4 3 6-7"/></svg>출력 추이</a><a href="#reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg>정산 리포트</a><a href="/welcome">서비스 소개</a><a href="/notices">공지·상태</a><a href="/account">계정</a></nav>
 <main id="content" tabindex="-1"><h2 class="page">tenant-a 발전소</h2><p class="muted">로그인한 사업자의 발전소만 보입니다.</p><section id="service-status" class="card" data-state="checking" aria-labelledby="status-title">
 <div class="hero"><span class="badge" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path id="status-icon" d="M12 7v5l3 2"/></svg></span>
 <div class="hero-text"><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2><p id="status-sub">서비스 상태를 불러오고 있습니다.</p></div>
@@ -57,7 +57,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
 <noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>
 </section>
-<section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status"></p>
+<section class="panel" id="plants"><h2>발전소 상태</h2><p><a href="/plants">발전소 목록과 위치</a></p><p id="metering-message" class="muted" role="status"></p>
 <div id="metering-data"><div class="kpis"><div><span>순평균 출력</span><b>301.8 kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>3곳</b></div><div><span>계량 건수</span><b>120건</b></div></div>
 <p hidden>집계 시각 <time datetime="2026-12-20T23:00:00.120Z">2026-12-21T08:00:00.12&#43;09:00</time></p><div class="muted">이 화면의 계량 <time datetime="2026-12-21T08:01:00&#43;09:00">12/21 08:01 KST</time>까지 반영</div>
 <div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th>평균 kW</th><th>최소 kW</th><th>최대 kW</th><th>계량 건수</th></tr></thead>
@@ -68,11 +68,25 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 위에 표시된 계량 반영 시각 기준입니다.</div></div>
 </div>
 </section>
-<section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
-<div class="trend-wrap"><svg id="trend" role="img" aria-label="최근 30분 순평균 출력" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
+<section class="panel" id="trend-panel"><h2>순평균 출력 추이</h2><p><label>조회 범위 <select id="trend-range"><option value="30">최근 30분</option><option value="60">최근 60분</option></select></label></p><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
+<div class="trend-wrap"><svg id="trend" role="img" aria-label="순평균 출력 추이" tabindex="0" viewBox="0 0 720 220"></svg><div id="trend-tip" hidden></div></div>
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
 <section class="panel" id="reports"><h2>B1 정산 리포트</h2><p class="muted">가장 최근에 게시한 정산 결과를 확인합니다.</p><a class="btn" href="/reports">최근 정산 리포트 열기</a></section></main></div>
 <script>
+let signedOut = false;
+const loginEnded = response => {
+  if (response.status !== 401) return false;
+  if (signedOut) return true;
+  signedOut = true;
+  for (const id of ["now", "trend-panel"]) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  document.getElementById("metering-data").replaceChildren();
+  const message = document.getElementById("metering-message"), link = document.createElement("a");
+  link.href = "/"; link.textContent = "다시 로그인";
+  message.replaceChildren("로그인이 만료되어 계량을 숨겼습니다. ", link);
+  document.dispatchEvent(new Event("jammy:signed-out"));
+  return true;
+};
+</script><script>
 const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
@@ -120,25 +134,37 @@ const later = fn => setTimeout(() => document.hidden ? document.addEventListener
     const i = sel < 0 ? pts.length - 1 : sel;
     show(e.key === "Home" ? 0 : e.key === "End" ? pts.length - 1 : Math.max(0, Math.min(pts.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1))));
   });
-  let loading = false;
+  const range = document.getElementById("trend-range");
+  let loading = false, minutes = 30, timer;
   async function load() {
-    if (loading) return;
+    clearTimeout(timer);
+    if (loading || signedOut) return;
     loading = true;
+    const requestedMinutes = minutes;
     try {
-      const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
+      const r = await fetch("/history?minutes=" + requestedMinutes, {cache: "no-store", signal: AbortSignal.timeout(6000)});
+      if (signedOut || loginEnded(r)) return;
       if (!r.ok) throw new Error("history " + r.status);
       const h = await r.json();
+      if (requestedMinutes !== minutes) return;
       pts = h.points.map(p => ({t: Date.parse(p.minute) + 60000, kw: Number(p.total_kw)})).filter(p => Number.isFinite(p.t) && Number.isFinite(p.kw));
       sel = -1; tip.hidden = true; draw();
-      note.textContent = pts.length ? "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(pts.at(-1).t) + " KST까지이며, 1분마다 갱신합니다." + (h.missing ? " 집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "최근 30분 집계가 없습니다.";
+      note.textContent = pts.length ? "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(pts.at(-1).t) + " KST까지이며, 1분마다 갱신합니다." + (h.missing ? " 집계가 없는 " + h.missing + "분은 비워 두었습니다." : "") : "선택한 시간 범위의 집계가 없습니다.";
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
       loading = false;
-      later(load);
+      if (requestedMinutes !== minutes && !signedOut) load();
+      else if (!signedOut) timer = later(load);
     }
   }
   
+  range.addEventListener("change", () => {
+    minutes = Number(range.value);
+    pts = []; show(-1);
+    note.textContent = "출력 추이를 확인하는 중입니다.";
+    load();
+  });
   const links = document.querySelectorAll("nav.side a");
   const mark = () => { const ids = ["reports", "trend-panel", "plants"]; let cur = "content"; for (const id of ids) { const e = document.getElementById(id); if (e && e.getBoundingClientRect().top < 140) { cur = id; break; } } links.forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + cur ? "page" : "false")); };
   addEventListener("scroll", mark, {passive: true});

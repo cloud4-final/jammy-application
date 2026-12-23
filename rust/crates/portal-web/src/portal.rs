@@ -27,7 +27,8 @@ use url::form_urlencoded;
 
 use crate::history::{Cache, DEFAULT_MINUTES, History, MAX_MINUTES, Point};
 use crate::live::Hub;
-use crate::report_page::{ReportPage, SettlementReport};
+use crate::pages::{AccountPage, PlantsPage, ServicePage, Welcome};
+use crate::report_page::{ArchivePage, ReportPage, SettlementReport, valid_month, valid_version};
 use crate::sites::{self, Sites};
 use crate::source::{PublicStatus, Source};
 use crate::status::Status;
@@ -38,14 +39,21 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
 const HISTORY_READS: usize = 6;
 const JSON: &str = "application/json";
 const HTML: &str = "text/html; charset=utf-8";
-const ROUTES: [&str; 8] = [
+const ROUTES: &[&str] = &[
     "/",
     "/healthz",
     "/status",
     "/history",
     "/now",
     "/public/status",
+    "/welcome",
+    "/service-status",
+    "/notices",
+    "/account",
+    "/plants",
     "/reports",
+    "/reports/archive",
+    "/reports.csv",
     "/reports/latest",
 ];
 
@@ -132,7 +140,11 @@ impl Portal {
             .route("/", get(home))
             .route("/status", get(metering))
             .route("/history", get(history))
+            .route("/account", get(account))
+            .route("/plants", get(plants))
             .route("/reports", get(report_page))
+            .route("/reports/archive", get(report_archive))
+            .route("/reports.csv", get(report_csv))
             .route("/reports/latest", get(report));
         if portal.live.is_some() {
             private = private
@@ -140,7 +152,17 @@ impl Portal {
                 .route("/now", get(now));
         }
         let private = private.route_layer(from_fn_with_state(portal.clone(), authenticate));
-        let mut router = private.route("/healthz", get(StatusCode::OK));
+        let mut router = private
+            .route("/healthz", get(StatusCode::OK))
+            .route("/welcome", get(|| async { html(&Welcome) }))
+            .route(
+                "/service-status",
+                get(|State(portal): Shared| status_page(portal, false)),
+            )
+            .route(
+                "/notices",
+                get(|State(portal): Shared| status_page(portal, true)),
+            );
         if status {
             router = router.route("/public/status", get(public_status));
         }
@@ -220,7 +242,7 @@ async fn measure(State(duration): State<HistogramVec>, request: Request, next: N
     }
     let started = Instant::now();
     let method = request.method().clone();
-    let route = ROUTES.into_iter().find(|route| *route == path);
+    let route = ROUTES.iter().copied().find(|route| *route == path);
     let response = next.run(request).await;
     duration
         .with_label_values(&[
@@ -261,6 +283,55 @@ async fn authenticate(State(portal): Shared, request: Request, next: Next) -> Re
 }
 
 type User = axum::Extension<Tenant>;
+
+async fn account(tenant: User, parts: Parts) -> Response {
+    let username = basicauth::credentials(&parts.headers).map(|(name, _)| name);
+    html(&AccountPage {
+        username: username.as_deref().unwrap_or_default(),
+        tenant: &tenant.0.0,
+    })
+}
+
+async fn plants(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let tenant = &tenant.0.0;
+    let key = format!("{}{tenant}/latest.json", portal.status_prefix);
+    let data = portal.metering(tenant, &key).await;
+    let message = match &data {
+        Ok(Some(view)) if !view.assets.is_empty() => "",
+        Ok(_) => "표시할 계량이 없습니다.",
+        Err(_) => "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+    };
+    let read_failed = data.is_err();
+    let view = data
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| Metering::empty(tenant));
+    let requested = parameter(&parts, "asset");
+    let selected = view.assets.iter().find(|asset| asset.asset_id == requested);
+    let mut response = if !requested.is_empty() && selected.is_none() {
+        let (code, message) = if read_failed {
+            (StatusCode::BAD_GATEWAY, message)
+        } else {
+            (
+                StatusCode::NOT_FOUND,
+                "이 사업자의 최근 계량에서 설비를 찾을 수 없습니다.",
+            )
+        };
+        text(code, message)
+    } else {
+        html(&PlantsPage {
+            view: &view,
+            map: sites::place(&view, &portal.sites),
+            selected,
+            site: selected.and_then(|asset| portal.sites.get(&asset.asset_id)),
+            message,
+        })
+    };
+    if read_failed && response.status() == StatusCode::OK {
+        *response.status_mut() = StatusCode::BAD_GATEWAY;
+    }
+    response
+}
 
 async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     let tenant = &tenant.0.0;
@@ -373,15 +444,24 @@ async fn now(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     live.now(&tenant.0.0, &layout, &have, &parts.headers)
 }
 
-async fn report(State(portal): Shared, tenant: User) -> Response {
-    match read_report(&portal, &tenant.0.0).await {
+async fn report(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let selection = match report_selection(&parts) {
+        Ok(selection) => selection,
+        Err(error) => return error.into_response(),
+    };
+    match read_report(&portal, &tenant.0.0, &selection).await {
         Ok(report) => ([(header::CONTENT_TYPE, JSON)], report).into_response(),
         Err((code, message)) => text(code, message),
     }
 }
 
-async fn report_page(State(portal): Shared, tenant: User) -> Response {
-    let (code, report, message, has_raw) = match read_report(&portal, &tenant.0.0).await {
+async fn report_page(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let selection = match report_selection(&parts) {
+        Ok(selection) => selection,
+        Err(error) => return error.into_response(),
+    };
+    let (code, report, message, has_raw) = match read_report(&portal, &tenant.0.0, &selection).await
+    {
         Ok(raw) => (
             StatusCode::OK,
             serde_json::from_str::<SettlementReport>(&raw)
@@ -396,6 +476,8 @@ async fn report_page(State(portal): Shared, tenant: User) -> Response {
         report,
         message,
         has_raw,
+        month: &selection.0,
+        version: &selection.1,
     });
     if response.status() == StatusCode::OK {
         *response.status_mut() = code;
@@ -403,12 +485,113 @@ async fn report_page(State(portal): Shared, tenant: User) -> Response {
     response
 }
 
-async fn read_report(portal: &Portal, tenant: &str) -> Result<String, (StatusCode, &'static str)> {
+fn report_selection(parts: &Parts) -> Result<(String, String), (StatusCode, &'static str)> {
+    let month = parameter(parts, "month");
+    let version = parameter(parts, "version");
+    if (month.is_empty() && version.is_empty()) || (valid_month(&month) && valid_version(&version))
+    {
+        return Ok((month, version));
+    }
+    Err((
+        StatusCode::BAD_REQUEST,
+        "정산 월 또는 버전이 올바르지 않습니다.",
+    ))
+}
+
+async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let mut month = parameter(&parts, "month");
+    if month.is_empty() {
+        month = crate::report_page::current_month((portal.now)());
+    }
+    if !valid_month(&month) {
+        return text(StatusCode::BAD_REQUEST, "정산 월이 올바르지 않습니다.");
+    }
+    let mut page = ArchivePage {
+        month,
+        versions: Vec::new(),
+        truncated: false,
+        message: "",
+    };
+    let code = if portal.report_prefix.is_empty() {
+        page.message = "정산 리포트 저장소가 연결되지 않았습니다.";
+        StatusCode::NOT_FOUND
+    } else {
+        let prefix = format!("{}{}/{}/", portal.report_prefix, tenant.0.0, page.month);
+        match portal
+            .source
+            .list_report_objects(&portal.report_bucket, &prefix)
+            .await
+        {
+            Ok((keys, truncated)) => {
+                page.versions = keys
+                    .iter()
+                    .filter_map(|key| {
+                        let version = key.strip_prefix(&prefix)?.strip_suffix(".json")?;
+                        valid_version(version).then(|| version.to_owned())
+                    })
+                    .collect();
+                page.truncated = truncated;
+                StatusCode::OK
+            }
+            Err(error) => {
+                read_failed(&tenant.0.0, &prefix, &error);
+                page.message =
+                    "월별 보관 목록을 조회할 수 없습니다. 최신 리포트는 별도로 열 수 있습니다.";
+                StatusCode::BAD_GATEWAY
+            }
+        }
+    };
+    let mut response = html(&page);
+    if response.status() == StatusCode::OK {
+        *response.status_mut() = code;
+    }
+    response
+}
+
+async fn report_csv(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let selection = match report_selection(&parts) {
+        Ok(selection) => selection,
+        Err(error) => return error.into_response(),
+    };
+    let raw = match read_report(&portal, &tenant.0.0, &selection).await {
+        Ok(raw) => raw,
+        Err((code, message)) => return text(code, message),
+    };
+    match serde_json::from_str::<SettlementReport>(&raw) {
+        Ok(report) if report.schema_version == 1 => (
+            [
+                (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=jammy-settlement.csv",
+                ),
+            ],
+            report.csv(),
+        )
+            .into_response(),
+        _ => text(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "CSV로 내보낼 수 없는 리포트 형식입니다.",
+        ),
+    }
+}
+
+async fn read_report(
+    portal: &Portal,
+    tenant: &str,
+    selection: &(String, String),
+) -> Result<String, (StatusCode, &'static str)> {
     if portal.report_prefix.is_empty() {
         let message = "B1 확정 리포트 연동 대기 중입니다.";
         return Err((StatusCode::NOT_FOUND, message));
     }
-    let key = format!("{}{tenant}/latest.json", portal.report_prefix);
+    let (month, version) = selection;
+    let suffix = if month.is_empty() {
+        "latest.json".into()
+    } else {
+        format!("{month}/{version}.json")
+    };
+    let key = format!("{}{tenant}/{suffix}", portal.report_prefix);
     let data = match portal.source.read(&portal.report_bucket, &key).await {
         Ok(None) => {
             let message = "게시된 확정 리포트가 없습니다.";
@@ -435,13 +618,26 @@ async fn read_report(portal: &Portal, tenant: &str) -> Result<String, (StatusCod
     }
 }
 
-async fn public_status(State(portal): Shared) -> Response {
+async fn status_snapshot(portal: &Portal) -> Result<Status> {
     let status = match &portal.public_status {
         Some(upstream) => upstream.fetch().await,
         None => Err(anyhow!("public status is not configured")),
     };
-    let status = status.and_then(|raw| Status::parse(&raw, (portal.now)()));
-    let mut response = match status {
+    status.and_then(|raw| Status::parse(&raw, (portal.now)()))
+}
+
+async fn status_page(portal: Arc<Portal>, notices: bool) -> Response {
+    let status = status_snapshot(&portal)
+        .await
+        .map(|snapshot| snapshot.labels())
+        .unwrap_or_default();
+    let mut response = html(&ServicePage { status, notices });
+    secure(response.headers_mut(), "no-store");
+    response
+}
+
+async fn public_status(State(portal): Shared) -> Response {
+    let mut response = match status_snapshot(&portal).await {
         Ok(status) => json(&status),
         Err(error) => {
             tracing::warn!(error = format!("{error:#}"), "public status unavailable");

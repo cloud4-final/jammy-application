@@ -288,7 +288,7 @@ func TestLiveRoutesAndPageScripts(t *testing.T) {
 	}
 	p.live = newLiveHub((&liveSource{}).fetch, nil, nil)
 	body := serveLive(p.handler(), liveRequest("/", "")).Body.String()
-	for _, want := range []string{`new EventSource("/events"`, `fetch("/now"`, "visibilitychange", `id="live-list"`} {
+	for _, want := range []string{`loginEnded(r)`, `"jammy:signed-out"`, `new EventSource("/events"`, `fetch("/now"`, "visibilitychange", `id="live-list"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("live page lacks %s", want)
 		}
