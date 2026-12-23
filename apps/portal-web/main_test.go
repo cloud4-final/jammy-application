@@ -203,6 +203,8 @@ func TestPublicStatusAllowListAndCard(t *testing.T) {
 	}
 	if page := get(h, "/", "alice", "pw").Body.String(); !strings.Contains(page, `id="service-status"`) {
 		t.Fatal("status card missing")
+	} else if strings.Contains(page, `class="card metering-card"`) {
+		t.Fatal("tenant-only card shown alongside upstream card")
 	}
 	for _, bad := range []string{`{"service":{"state":"weird"},"data":{"state":"fresh"}}`, `{"service":{"state":"available"},"data":{"state":"fresh"}}`, `nope`} {
 		upstream = bad
@@ -227,6 +229,47 @@ func TestPublicStatusOffWithoutUpstream(t *testing.T) {
 	}
 	if strings.Contains(get(h, "/", "alice", "pw").Body.String(), "service-status") {
 		t.Fatal("card rendered without upstream")
+	}
+}
+
+func TestMeteringCardUsesLatestTenantAggregate(t *testing.T) {
+	now := time.Date(2026, 12, 23, 3, 10, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name, minute, state, asOf string
+		readErr                   error
+	}{
+		{"fresh", "2026-12-23T03:08:00Z", "ok", "12/23 12:09 KST", nil},
+		{"delayed", "2026-12-23T03:00:00Z", "delayed", "12/23 12:01 KST", nil},
+		{"future", "2026-12-23T03:12:00Z", "checking", "", nil},
+		{"missing", "", "checking", "", errMissing},
+		{"store unavailable", "", "unavailable", "", fmt.Errorf("storage offline")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := portal{
+				users: map[string]account{"alice": {Tenant: "tenant-a", Password: "pw"}},
+				read: func(_ context.Context, _, key string) ([]byte, error) {
+					if key != "portal/tenant-a/latest.json" && key != "portal/tenant-a/1m/202612230300.json" {
+						t.Fatalf("unexpected storage key %q", key)
+					}
+					return fmt.Appendf(nil, `{"tenant_id":"tenant-a","minute":%q,"assets":[{"asset_id":"plant-a","count":1}]}`, tc.minute), tc.readErr
+				},
+				statusPrefix: "portal/",
+				now:          func() time.Time { return now },
+			}.handler()
+			home := get(h, "/?tenant=tenant-b", "alice", "pw")
+			state := fmt.Sprintf(`class="card metering-card" data-state="%s"`, tc.state)
+			if home.Code != http.StatusOK || !strings.Contains(home.Body.String(), state) || !strings.Contains(home.Body.String(), tc.asOf) {
+				t.Fatalf("expected %s and %q on home, status=%d", state, tc.asOf, home.Code)
+			}
+			if tc.readErr == nil {
+				if frag := get(h, "/status", "alice", "pw"); frag.Code != http.StatusOK || !strings.Contains(frag.Body.String(), state) {
+					t.Fatalf("expected %s on refresh, status=%d", state, frag.Code)
+				}
+				if historical := get(h, "/?minute=202612230300", "alice", "pw"); strings.Contains(historical.Body.String(), `class="card metering-card"`) {
+					t.Fatal("historical minute should not show current metering state")
+				}
+			}
+		})
 	}
 }
 
