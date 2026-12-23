@@ -3,14 +3,42 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}JAMMY 사업자 포털{% endblock %}</title>
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0e1218);--card:light-dark(#fff,#161b23);--ink:light-dark(#141b29,#e8ecf2);--sub:light-dark(#4b5565,#a7b0bd);--line:light-dark(#e1e5eb,#2a313c);--blue:light-dark(#1f5fd1,#7aa7ff);--on-blue:light-dark(#fff,#0b1a33)}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;word-break:keep-all}a{color:var(--blue)}h1{font-size:clamp(1.8rem,4vw,2.65rem);line-height:1.15;margin:0 0 .4rem}h2{font-size:1.2rem}p{margin:.5rem 0 1rem}.muted{color:var(--sub)}
-.nav{background:var(--card);border-bottom:1px solid var(--line)}.nav div,main{max-width:72rem;margin:0 auto;padding:1rem;display:flex;gap:1rem;flex-wrap:wrap}.nav a{min-height:44px;display:inline-flex;align-items:center;text-underline-offset:.2em}.brand{color:var(--ink);font-weight:800;margin-right:auto;text-decoration:none}main{display:block;padding:2rem 1rem 3rem}
-.hero,.card{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:clamp(1rem,3vw,1.5rem);margin:0 0 1rem}.hero{padding:clamp(1.4rem,5vw,3rem);background:linear-gradient(120deg,var(--card),color-mix(in srgb,var(--blue) 9%,var(--card)))}.hero p{max-width:50ch}.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 1rem;border-radius:8px;background:var(--blue);color:var(--on-blue);text-decoration:none;font-weight:700;margin-right:.5rem}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem}.grid .card{margin:0}dl{margin:0}dt{color:var(--sub)}dd{margin:0 0 .75rem;font-weight:700;font-variant-numeric:tabular-nums}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:.65rem;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}.num{text-align:right}
+{% import "portal-navigation.html" as navigation %}
+<style>{% include "portal-design.css.html" %}
+h1{font-size:clamp(1.8rem,4vw,2.65rem);line-height:1.15;margin:0 0 .4rem}
+h2{font-size:1.2rem;margin:0 0 .6rem}
+p{margin:.5rem 0 1rem}
+.public-nav{background:var(--card);border-bottom:1px solid var(--line)}
+.public-bar{max-width:1210px;margin:auto;min-height:60px;padding:8px clamp(16px,3vw,36px);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.public-bar nav{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto}
+.public-bar nav a{padding:9px 12px;border-radius:8px;color:var(--sub);text-decoration:none;font-size:.92rem}
+.public-bar nav a:hover,.public-bar nav a[aria-current=page]{background:var(--blue-bg);color:var(--blue)}
+.public-page{max-width:1210px;margin:auto;padding:24px clamp(16px,3vw,36px) 48px}
+.hero-band{background:var(--deep);color:#fff;margin:-24px calc(-1 * clamp(16px,3vw,36px)) 22px;padding:clamp(28px,4vw,56px) clamp(16px,3vw,36px)}
+.hero-inner{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;align-items:center}
+.hero-band p{color:#c9d6ef;font-size:1.05rem;max-width:52ch}
+.hero-band svg{width:100%;height:auto;display:block}
+.hero-band .btn{background:transparent;color:#fff;border-color:#8898b6}
+.hero-band .primary{background:#fff;color:#0f2c5c;border-color:#fff}
+.card{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:clamp(1rem,3vw,1.3rem);margin:0 0 1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:14px}
+.grid .card{margin:0}.hero-card .btn{display:flex;width:100%;margin-top:14px}
+.status-grid{margin-top:1rem}
+dl{margin:0}dt{color:var(--sub)}dd{margin:0 0 .75rem;font-weight:700;font-variant-numeric:tabular-nums}
+.scroll,.table-wrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:.65rem;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.num,.numeric{text-align:right}
 .sites-map svg{max-width:19rem;width:100%;display:block}.land{fill:var(--bg);stroke:var(--line)}.point{fill:var(--blue);fill-opacity:.24;stroke:var(--blue)}.charging{fill:#17815b;stroke:#17815b}.sites-map text{font-size:11px;fill:var(--ink)}
+@media(max-width:48rem){.hero-inner{grid-template-columns:1fr;gap:20px}.public-bar nav{margin-left:0}}
 </style>
-<header class="nav"><div><a class="brand" href="/welcome">JAMMY 사업자 포털</a><nav aria-label="포털 메뉴"><a href="/">대시보드</a> · <a href="/plants">발전소</a> · <a href="/reports">정산</a> · <a href="/notices">공지</a> · <a href="/account">계정</a></nav></div></header>
-<main>{% block content %}{% endblock %}</main>
+{% block body %}
+<header class="public-nav"><div class="public-bar">
+{% call navigation::logo("JAMMY VPP") %}{% endcall %}
+<nav aria-label="서비스 메뉴">{% block public_links %}<a href="/welcome">서비스 소개</a><a href="/service-status">서비스 상태</a><a href="/">사업자 포털</a>{% endblock %}</nav>
+{% call navigation::theme() %}{% endcall %}
+</div></header>
+<main class="public-page">{% block content %}{% endblock %}</main>
+{% endblock %}
+{% include "portal-theme.html" %}
 </html>

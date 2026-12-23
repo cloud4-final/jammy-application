@@ -4,7 +4,7 @@ const loginEnded = response => {
   if (response.status !== 401) return false;
   if (signedOut) return true;
   signedOut = true;
-  for (const id of ["now", "trend-panel"]) { const e = document.getElementById(id); if (e) e.hidden = true; }
+  for (const id of ["now", "trend-panel", "overview"]) { const e = document.getElementById(id); if (e) e.hidden = true; }
   document.getElementById("metering-data").replaceChildren();
   const message = document.getElementById("metering-message"), link = document.createElement("a");
   link.href = "/"; link.textContent = "다시 로그인";

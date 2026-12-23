@@ -1,5 +1,7 @@
-{% extends "sections.html" %}
+{% extends "workspace.html" %}
 {% block title %}월별 정산 자료 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("reports") %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("월별 정산 자료", "") %}{% endcall %}{% endblock %}
 {% block content %}
 <h1>월별 정산 자료</h1><p><a href="/reports">최신 리포트 열기</a></p>
 <section class="card"><form method="get" action="/reports/archive"><label>정산 월 <input type="month" name="month" value="{{ month }}" required></label> <button type="submit">조회</button></form></section>
