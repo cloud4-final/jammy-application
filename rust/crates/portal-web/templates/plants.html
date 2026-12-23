@@ -1,5 +1,7 @@
-{% extends "sections.html" %}
+{% extends "workspace.html" %}
 {% block title %}발전소 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("plants") %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("발전소", "") %}{% endcall %}{% endblock %}
 {% block content %}
 {% if let Some(asset) = selected %}<p><a href="/plants">← 발전소 목록</a></p><h1>{{ asset.asset_id }}</h1>{% if let Some(site) = site %}<p>{{ site.name }}</p>{% endif %}
 <section class="card"><h2>최근 계량</h2><dl><dt>1분 구간 시작</dt><dd>{{ view.minute_kst() }}</dd><dt>평균 출력</dt><dd>{{ "{:.2}"|format(asset.avg_kw) }} kW</dd><dt>최소·최대</dt><dd>{{ "{:.2}"|format(asset.min_kw) }} / {{ "{:.2}"|format(asset.max_kw) }} kW</dd><dt>계량 건수</dt><dd>{{ asset.count }}</dd></dl></section>

@@ -1,0 +1,49 @@
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0e1218);--card:light-dark(#fff,#161b23);--ink:light-dark(#141b29,#e8ecf2);--sub:light-dark(#4b5565,#a7b0bd);--line:light-dark(#e1e5eb,#2a313c);--blue:light-dark(#1f5fd1,#7aa7ff);--blue-bg:light-dark(#eaf1fd,#1a2a47);--deep:light-dark(#0f2c5c,#101d39);--on-blue:light-dark(#fff,#0b1a33);--soft:light-dark(#eceff5,#222934);--mute:light-dark(#5b6b8c,#9fb0cf)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+a{color:var(--blue)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.logo{display:flex;gap:9px;align-items:center;color:var(--ink);font-weight:750;text-decoration:none;white-space:nowrap}
+.logo svg,.icon-control svg{flex:none;width:26px;height:26px}
+.icon-control{height:38px;width:38px;display:inline-grid;place-items:center;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none}
+.icon-control svg{width:19px;height:19px}
+.btn{display:inline-flex;min-height:42px;align-items:center;justify-content:center;gap:8px;padding:0 .85rem;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink);font:inherit;font-size:.92rem;font-weight:650;text-decoration:none}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:var(--on-blue)}
+.muted{color:var(--sub)}
+.sheet{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+.sheet .sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:5px;align-self:start;background:var(--card);border-right:1px solid var(--line);padding:16px 10px}
+.sidebar .logo{padding:2px 8px 14px;font-size:.93rem}
+.sidebar nav{display:grid;gap:4px}
+.sidebar nav a{display:flex;align-items:center;gap:9px;padding:8px 10px;min-height:40px;text-decoration:none;color:var(--sub);border-radius:8px;font-size:.92rem}
+.sidebar nav a svg{flex:none;width:19px;height:19px}
+.sidebar nav a:hover{color:var(--ink);background:var(--bg)}
+.sidebar nav [aria-current=page]{color:var(--blue);background:var(--blue-bg);font-weight:700}
+.nav-group{padding:12px 10px 2px;font-size:.78rem;color:var(--sub)}
+.topbar{min-height:60px;padding:8px 22px;position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:12px;background:var(--card);border-bottom:1px solid var(--line)}
+.topbar .crumb{margin-right:auto;color:var(--sub);font-size:.86rem}
+.topbar .crumb b{color:var(--ink)}
+.find-plant{display:flex;gap:5px;max-width:280px}
+.find-plant input{min-width:0;width:100%;padding:0 12px;height:38px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;font-size:.9rem}
+.account-chip{display:flex;align-items:center;gap:7px;color:var(--ink);font-size:.9rem;text-decoration:none}
+.account-chip span{background:var(--blue-bg);color:var(--blue);padding:3px 7px;border-radius:999px;font-size:.75rem}
+.work-page{max-width:1440px;margin:0 auto;padding:20px 22px 44px}
+.page-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:15px}
+.page-heading h1{font-size:clamp(1.5rem,2.5vw,1.85rem);line-height:1.2;margin:0 0 4px}
+.page-heading p{margin:0;font-size:.89rem}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:52rem){
+  .sheet{grid-template-columns:minmax(0,1fr)}
+  .sheet .sidebar{position:static;height:auto;padding:8px 12px;border:0;border-bottom:1px solid var(--line)}
+  .sidebar .logo{padding:3px 0}
+  .sidebar nav{display:flex;overflow-x:auto;white-space:nowrap}
+  .nav-group{display:none}
+  .topbar,.work-page{padding-left:14px;padding-right:14px}
+}
+@media(max-width:36rem){
+  .page-heading{align-items:flex-start;flex-direction:column}
+  .topbar .find-plant{display:none}
+  .topbar{gap:8px}
+}

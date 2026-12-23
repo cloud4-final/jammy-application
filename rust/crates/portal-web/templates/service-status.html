@@ -1,8 +1,15 @@
 {% extends "sections.html" %}
 {% block title %}{% if notices %}공지{% else %}서비스 상태{% endif %} · JAMMY{% endblock %}
+{% block public_links %}<a href="/welcome">서비스 소개</a><a href="/service-status" aria-current="page">서비스 상태</a><a href="/">사업자 포털</a>{% endblock %}
 {% block content %}
-<h1>{% if notices %}공지 및 서비스 상태{% else %}JAMMY 서비스 상태{% endif %}</h1>
-<p class="muted">최근 공개 점검 결과와 계량 반영 상태입니다.</p>
-<div class="grid"><section class="card"><h2>서비스 이용</h2><p>{{ status.service }}</p></section><section class="card"><h2>계량 데이터</h2><p>{{ status.data }}</p>{% if let Some(as_of) = status.as_of %}<p class="muted">반영 기준 {{ as_of }}</p>{% endif %}</section><section class="card"><h2>마지막 점검</h2><p>{% if let Some(checked) = status.last_checked %}{{ checked }}{% else %}최근 공개 점검 결과를 확인할 수 없습니다.{% endif %}</p></section></div>
+<h1>{% if notices %}공지 및 서비스 상태{% else %}JAMMY VPP 서비스 상태{% endif %}</h1>
+<p class="muted">사업자 포털 이용과 계량 반영 상태{% if let Some(checked) = status.last_checked %} · 마지막 확인 {{ checked }}{% endif %}</p>
+<section class="status-banner {% if status.service == "이용 가능" && status.data == "최근 계량 반영됨" %}status-ok{% else if status.service == "이용 불가" %}status-bad{% else if status.data == "계량 반영 지연" || status.data == "일부 계량 확인 중" || status.service == "일부 기능 저하" %}status-warn{% endif %}">
+<h2>{% if status.service == "이용 가능" && status.data == "최근 계량 반영됨" %}서비스 이용 가능{% else if status.service == "이용 불가" %}서비스를 이용할 수 없습니다{% else if status.data == "계량 반영 지연" || status.data == "일부 계량 확인 중" || status.service == "일부 기능 저하" %}일부 서비스 상태를 확인 중입니다{% else %}서비스 상태 확인 중{% endif %}</h2>
+<p>{% if let Some(as_of) = status.as_of %}계량 반영 기준 {{ as_of }}{% else %}최근 공개 점검 결과를 확인할 수 없습니다.{% endif %}</p>
+</section>
+<section class="card service-components"><h2>구성 요소</h2>
+<dl><div><dt>사업자 포털</dt><dd>{{ status.service }}</dd></div><div><dt>계량 수집</dt><dd>{{ status.data }}</dd></div></dl>
+</section>
 {% if let Some(window) = status.affected_window %}<section class="card"><h2>영향을 확인 중인 계량 구간</h2><p>{{ window }}</p></section>{% endif %}
 {% endblock %}

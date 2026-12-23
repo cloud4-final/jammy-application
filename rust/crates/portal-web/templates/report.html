@@ -1,10 +1,9 @@
-<!doctype html>
-<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JAMMY 정산 리포트</title>
-<style>:root{color-scheme:light dark}body{max-width:72rem;margin:0 auto;padding:1.5rem 1rem 3rem;background:light-dark(#f4f6f9,#0e1218);color:light-dark(#141b29,#e8ecf2);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif}
-h1{margin:.8rem 0 .25rem}a{color:light-dark(#1f5fd1,#7aa7ff)}.card{margin:1rem 0;padding:1rem;border:1px solid light-dark(#e1e5eb,#2a313c);border-radius:14px;background:light-dark(#fff,#161b23)}
-.muted{color:light-dark(#4b5565,#a7b0bd)}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:.65rem .55rem;text-align:left;border-bottom:1px solid light-dark(#e1e5eb,#2a313c);white-space:nowrap}.numeric{text-align:right}</style>
-<a href="/#reports">← 사업자 포털</a>
-<main><h1>B1 정산 리포트</h1><p><a href="/reports/archive">월별 정산 자료</a></p>
+{% extends "workspace.html" %}
+{% block title %}정산 리포트 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("reports") %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("정산 리포트", "") %}{% endcall %}{% endblock %}
+{% block content %}
+<h1>B1 정산 리포트</h1><p><a href="/reports/archive">월별 정산 자료</a></p>
 {% if let Some(report) = report %}<p class="muted">{{ report.month }} · 정산 데이터 기준 {{ self::kst(&report.source.snapshot_at_utc) }}</p>
 <div class="card"><strong>{{ report.label() }}</strong>{% if !report.coverage.complete_month %}<p>게시 범위는 월 일부입니다.</p>{% endif %}</div>
 {% if !report.settlements.is_empty() %}<section class="card table-wrap" aria-label="정산 내역"><table><thead><tr>
@@ -15,4 +14,5 @@ h1{margin:.8rem 0 .25rem}a{color:light-dark(#1f5fd1,#7aa7ff)}.card{margin:1rem 0
 {% else %}<p>게시된 정산 내역이 없습니다.</p>{% endif %}
 {% else %}<p class="card">{{ message }}</p>{% endif %}
 {% if has_raw %}<a href="/reports/latest{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">리포트 원본 JSON 보기</a>{% endif %}
-{% if report.is_some() %} · <a href="/reports.csv{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">CSV 내려받기</a>{% endif %}</main></html>
+{% if report.is_some() %} · <a href="/reports.csv{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">CSV 내려받기</a>{% endif %}
+{% endblock %}

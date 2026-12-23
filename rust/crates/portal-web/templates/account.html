@@ -1,5 +1,7 @@
-{% extends "sections.html" %}
+{% extends "workspace.html" %}
 {% block title %}계정 · JAMMY{% endblock %}
+{% block portal_side %}{% call navigation::sidebar("account") %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("계정 설정", "") %}{% endcall %}{% endblock %}
 {% block content %}
 <h1>계정</h1><section class="card"><h2>로그인 정보</h2><dl><dt>사업자</dt><dd>{{ tenant }}</dd><dt>계정</dt><dd>{{ username }}</dd></dl></section>
 {% endblock %}
