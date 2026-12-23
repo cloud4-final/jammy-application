@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/awsinput"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
@@ -43,8 +44,8 @@ const (
 	historyMaxMinutes     = 60
 	historyReadWorkers    = 6
 	historyTimeout        = 4 * time.Second
-	historyCacheTTL       = 75 * time.Second
-	historyCacheLimit     = 2048
+	historyCacheTTL       = (historyMaxMinutes + 1) * time.Minute
+	historyCacheMinLimit  = 2048
 )
 
 var portalKST = time.FixedZone("KST", 9*60*60)
@@ -223,6 +224,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
 <section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 마감한 최신 리포트입니다. 방금 반영된 계량은 이후 마감본에서 확인할 수 있습니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
 <script>
+const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
   const note = document.getElementById("trend-note"), live = document.getElementById("trend-live");
@@ -280,7 +282,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
-      setTimeout(load, 60000);
+      later(load);
     }
   }
   const links = document.querySelectorAll("nav.side a");
@@ -306,10 +308,10 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
         ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
         : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
     } finally {
-      setTimeout(refreshMetering, 60000);
+      later(refreshMetering);
     }
   }
-  setTimeout(refreshMetering, message.textContent ? 0 : 60000);
+  message.textContent ? refreshMetering() : later(refreshMetering);
 })();
 </script>{{end}}
 {{if .StatusCard}}<script>
@@ -360,7 +362,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     } finally {
       el("status-refresh").disabled = false;
       next = Date.now() + 60000;
-      timer = setTimeout(refresh, 60000);
+      timer = later(refresh);
     }
   }
   setInterval(() => { const s = Math.max(0, Math.round((next - Date.now()) / 1000)); el("status-next").textContent = next ? "다음 자동 확인까지 " + s + "초" : ""; }, 1000);
@@ -371,7 +373,8 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 </html>`))
 
 func (p portal) handler() http.Handler {
-	p.historyCache = &minuteCache{entries: make(map[string]cachedMinute)}
+	p.historyCache = &minuteCache{limit: max(historyCacheMinLimit, len(p.users)*(historyMaxMinutes+1)),
+		entries: make(map[string]cachedMinute)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /{$}", p.auth(p.home))
@@ -519,6 +522,7 @@ type cachedMinute struct {
 }
 
 type minuteCache struct {
+	limit   int
 	mu      sync.Mutex
 	entries map[string]cachedMinute
 }
@@ -537,14 +541,14 @@ func (c *minuteCache) get(key string, now time.Time) *historyPoint {
 func (c *minuteCache) put(key string, now time.Time, point *historyPoint) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.entries) >= historyCacheLimit {
+	if len(c.entries) >= c.limit {
 		for key, entry := range c.entries {
 			if !now.Before(entry.expires) {
 				delete(c.entries, key)
 			}
 		}
 	}
-	if len(c.entries) < historyCacheLimit {
+	if len(c.entries) < c.limit {
 		c.entries[key] = cachedMinute{point: point, expires: now.Add(historyCacheTTL)}
 	}
 }
@@ -801,7 +805,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup(service, cfg.common); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(os.Getenv("PORTAL_USERS_FILE"))
+	data, err := awsinput.ReadFile(ctx, os.Getenv("PORTAL_USERS_FILE"))
 	if err != nil {
 		return fmt.Errorf("read portal accounts: %w", err)
 	}
@@ -848,7 +852,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if reportPrefix != "" && reportBucket == "" {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
-	sites, err := loadAssetSites(os.Getenv("PORTAL_ASSET_SITES_FILE"))
+	sites, err := loadAssetSites(ctx, os.Getenv("PORTAL_ASSET_SITES_FILE"))
 	if err != nil {
 		slog.Warn("portal site map disabled", "error", err)
 	}
