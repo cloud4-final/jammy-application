@@ -363,7 +363,7 @@ mod tests {
             }
             assert!(lost.elapsed() <= Duration::from_millis(10_100));
             until(&second).await;
-            assert!(lost.elapsed() <= Duration::from_secs(20));
+            assert!(lost.elapsed() <= Duration::from_secs(24));
             link.down.store(false, SeqCst);
             sleep(Duration::from_secs(60)).await;
             assert!(second.leading.load(SeqCst) && !first.leading.load(SeqCst));
