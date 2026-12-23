@@ -8,8 +8,6 @@ use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
 use tokio::time::{Instant, timeout};
 
-const TTL: Duration = Duration::from_secs(1);
-
 type Outcome<T> = Result<Arc<T>, Arc<Error>>;
 
 struct Entry<T> {
@@ -44,6 +42,7 @@ impl<T: Send + Sync + 'static> Cache<T> {
     pub async fn load(
         &self,
         key: &'static str,
+        ttl: Duration,
         limit: Duration,
         query: impl Future<Output = Result<T>> + Send + 'static,
     ) -> Outcome<T> {
@@ -61,7 +60,7 @@ impl<T: Send + Sync + 'static> Cache<T> {
                     let result = guarded(key, limit, query).await;
                     let mut entries = shared.lock().unwrap_or_else(PoisonError::into_inner);
                     match (&result, entries.get_mut(key)) {
-                        (Ok(_), Some(entry)) => entry.expires = Some(Instant::now() + TTL),
+                        (Ok(_), Some(entry)) => entry.expires = Some(Instant::now() + ttl),
                         _ => {
                             entries.remove(key);
                         }
@@ -92,6 +91,7 @@ mod tests {
 
     use super::*;
 
+    const TTL: Duration = Duration::from_secs(1);
     const LIMIT: Duration = Duration::from_secs(5);
 
     #[tokio::test(start_paused = true)]
@@ -99,7 +99,7 @@ mod tests {
         let (cache, runs) = (Cache::default(), Arc::new(AtomicUsize::new(0)));
         let load = |delay| {
             let runs = runs.clone();
-            cache.load("/api/ranking", LIMIT, async move {
+            cache.load("/api/ranking", TTL, LIMIT, async move {
                 sleep(Duration::from_millis(delay)).await;
                 Ok(runs.fetch_add(1, SeqCst))
             })
@@ -118,13 +118,16 @@ mod tests {
     async fn does_not_keep_failures() {
         let cache = Cache::default();
         for _ in 0..2 {
-            let failed = cache.load("k", LIMIT, async { Err(anyhow!("refused")) });
+            let failed = cache.load("k", TTL, LIMIT, async { Err(anyhow!("refused")) });
             assert_eq!(failed.await.unwrap_err().to_string(), "refused");
         }
-        let panicking = cache.load("k", LIMIT, async { panic!("boom") });
+        let panicking = cache.load("k", TTL, LIMIT, async { panic!("boom") });
         assert_eq!(panicking.await.unwrap_err().to_string(), "query panicked");
-        let hanging = cache.load("k", LIMIT, std::future::pending());
+        let hanging = cache.load("k", TTL, LIMIT, std::future::pending());
         assert_eq!(hanging.await.unwrap_err().to_string(), "query timed out");
-        assert_eq!(*cache.load("k", LIMIT, async { Ok(7) }).await.unwrap(), 7);
+        assert_eq!(
+            *cache.load("k", TTL, LIMIT, async { Ok(7) }).await.unwrap(),
+            7
+        );
     }
 }

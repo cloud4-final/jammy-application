@@ -3,47 +3,68 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Jammy 운영자 대시보드</title>
+  <title>JAMMY 운영 포털</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/app.js" defer></script>
 </head>
 <body>
-  <header class="site-header">
-    <a href="#/" class="brand">Jammy <span>운영자 대시보드</span></a>
+  <a class="skip" href="#title" id="skip">본문으로 건너뛰기</a>
+  <header class="shell">
+    <a href="#/" class="brand">JAMMY<span>운영 포털</span></a>
+    <p id="freshness"><span id="freshness-text"></span></p>
+    <p id="now"></p>
   </header>
+  <nav class="side" aria-label="주 메뉴">
+    <a class="item" href="#/">운영 현황</a>
+    <a class="item" href="#/instructions">감축 지시</a>
+    <a class="item" href="#/plants">발전소</a>
+    <a class="item" href="#/incidents">이상 사건</a>
+  </nav>
   <main>
-    <aside class="notice">plantsim이 계측값에 영향을 주지 않는 환경에서는 관측 감축량에 테스트용 예시 데이터가 표시됩니다.</aside>
-    <div id="actions">
+    <div class="page-head">
+      <div>
+        <p id="crumb" hidden></p>
+        <h1 id="title" tabindex="-1"></h1>
+      </div>
       <button id="open-draft" type="button">감축 지시 입력</button>
-      <form id="instruction-form" class="panel" hidden>
-        <h2>감축 지시 입력</h2>
-        <p>지시 ID <code id="draft-id"></code></p>
-        <div class="fields">
-          <label>목표 감축량 (kW)
-            <input name="target" inputmode="decimal" pattern="(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?" required>
-          </label>
-          <label>시작 (현지 시각) <input type="datetime-local" name="start" required></label>
-          <label>종료 (현지 시각) <input type="datetime-local" name="end" required></label>
-          <label>대상 발전소 ID (선택, 쉼표 구분) <input name="routing"></label>
-        </div>
-        <div class="form-actions">
-          <button type="submit">지시 전송</button>
-          <button type="button" id="close-draft" class="secondary">닫기</button>
-        </div>
-        <p id="submit-result" role="status"></p>
-      </form>
     </div>
     <p id="load-status" role="status"></p>
+    <form id="plant-tools" class="toolbar" role="search" hidden>
+      <label class="search"><span>발전소·사업자 검색</span><input type="search" name="text" autocomplete="off" placeholder="발전소 ID 또는 사업자 ID"></label>
+      <label class="check"><input type="checkbox" name="abnormal"> 이상 발전소만</label>
+      <p id="plant-count" role="status"></p>
+    </form>
     <div id="view"></div>
   </main>
-  <template id="chart-template">
-    <svg viewBox="0 0 720 200" role="img" aria-label="분 단위 발전소 출력 그래프">
-      <path class="chart-axis" d="M52 12 V164 H700"></path>
-      <text class="chart-max" x="46" y="18" text-anchor="end"></text>
-      <text x="46" y="165" text-anchor="end">0</text>
-      <text class="chart-start" x="52" y="190"></text>
-      <text class="chart-end" x="700" y="190" text-anchor="end"></text>
-    </svg>
-  </template>
+  <dialog id="draft" aria-labelledby="draft-title">
+    <form id="instruction-form">
+      <header>
+        <h2 id="draft-title">감축 지시 입력</h2>
+        <p>지시 ID <code id="draft-id"></code></p>
+      </header>
+      <fieldset id="draft-fields">
+        <label>목표 감축량 (kW)
+          <input name="target" inputmode="decimal" autocomplete="off" pattern="(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?" title="소수점 아래 3자리까지의 숫자" required>
+        </label>
+        <div class="pair">
+          <label>시작 (현지 시각) <input type="datetime-local" name="start" required></label>
+          <label>종료 (현지 시각) <input type="datetime-local" name="end" aria-describedby="end-help" required>
+            <small id="end-help">현재 시각부터 15분 이내</small></label>
+        </div>
+        <label>대상 발전소 ID (선택)
+          <input name="routing" autocomplete="off" aria-describedby="routing-help" placeholder="예: plant-001, plant-002">
+          <small id="routing-help">쉼표로 구분합니다. 비워 두면 전체 발전소가 대상입니다.</small>
+        </label>
+      </fieldset>
+      <dl id="draft-review" class="facts" hidden></dl>
+      <p id="submit-result" role="status"></p>
+      <footer>
+        <button type="button" id="close-draft" class="secondary">취소</button>
+        <button type="submit">내용 확인</button>
+      </footer>
+    </form>
+  </dialog>
+  <template id="svg"><svg></svg></template>
 </body>
 </html>

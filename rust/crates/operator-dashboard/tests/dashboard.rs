@@ -283,16 +283,15 @@ async fn serves_embedded_assets() {
         ("/", "text/html; charset=utf-8", "index.html"),
         ("/static/app.js", "text/javascript; charset=utf-8", "app.js"),
         ("/static//app.css", "text/css; charset=utf-8", "app.css"),
+        ("/static/favicon.svg", "image/svg+xml", "favicon.svg"),
     ] {
         let reply = client.get(path).await;
         assert_eq!((reply.status, reply.header("content-type")), (200, media));
-        let go = format!(
-            "{}/../../../apps/operator-dashboard/static/{file}",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        assert_eq!(reply.body, std::fs::read_to_string(go).unwrap());
+        let source = format!("{}/static/{file}", env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(reply.body, std::fs::read_to_string(source).unwrap());
+        let text = reply.body.replace("http://www.w3.org/2000/svg", "");
         for forbidden in ["http://", "https://", "innerHTML"] {
-            assert!(!reply.body.contains(forbidden), "{path}");
+            assert!(!text.contains(forbidden), "{path}");
         }
         let mut again = request("GET", path, "operator", "password");
         again
@@ -300,6 +299,21 @@ async fn serves_embedded_assets() {
             .insert("if-none-match", reply.headers["etag"].clone());
         assert_eq!(client.send(again).await.status, 304);
     }
+}
+
+#[test]
+fn a_retried_submission_reuses_its_body() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let output = std::process::Command::new("node")
+        .arg(format!("{root}/tests/retry_body.js"))
+        .arg(format!("{root}/static/app.js"))
+        .output()
+        .expect("node is installed");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 async fn listen(router: Router) -> String {
@@ -639,6 +653,53 @@ async fn a_submission_needs_a_fresh_basis_for_every_target() {
         refused.json()["type"],
         "https://jammy.dev/problems/invalid_submission_time"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trend_sums_plant_averages_per_complete_minute() {
+    let database = Database::migrated().await;
+    let client = || Client::new(readonly(&database.url), DOWN, 120);
+    assert_eq!(client().get("/api/trend").await.body.trim(), "[]");
+    database
+        .execute("SELECT jammy.ensure_partitions('3 hours', '3 hours')")
+        .await;
+    database
+        .execute(
+            "INSERT INTO jammy.summary_1m (profile, routing_key, minute, count, sum, min, max)
+             SELECT v.profile, v.key, date_trunc('minute', now()) - make_interval(mins => v.ago),
+                    v.count, v.sum, 0, 0
+             FROM (VALUES
+                 ('solar', 'plant-a', 90, 2, 20), ('solar', 'plant-a', 10, 2, 20),
+                 ('solar', 'plant-b', 10, 4, 10), ('solar', 'plant-c', 10, 1, -5),
+                 ('solar', 'plant-d', 10, 0, 0), ('synth-small', 'wind-x', 10, 1, 99),
+                 ('solar', 'plant-a', 9, 1, 7), ('solar', 'plant-a', 0, 1, 50)
+             ) v(profile, key, ago, count, sum)",
+        )
+        .await;
+    let client = client();
+    let first = client.get("/api/trend").await;
+    assert_eq!(first.status, 200);
+    let points = first.json();
+    let points = points.as_array().unwrap();
+    let values: Vec<_> = points
+        .iter()
+        .map(|point| (&point["plant_count"], &point["power_kw"]))
+        .collect();
+    assert_eq!(
+        values,
+        [(&json!(3), &json!("12.500")), (&json!(1), &json!("7.000"))]
+    );
+    let minute =
+        |point: &Value| -> DateTime<Utc> { point["minute"].as_str().unwrap().parse().unwrap() };
+    assert_eq!(
+        minute(&points[1]) - minute(&points[0]),
+        TimeDelta::minutes(1)
+    );
+    database.execute("DELETE FROM jammy.summary_1m").await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    for path in ["/api/trend", "/api/trend?other=1"] {
+        assert_eq!(client.get(path).await.body, first.body, "{path}");
+    }
 }
 
 async fn routes_are_unchanged(client: &Client) {

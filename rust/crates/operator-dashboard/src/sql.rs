@@ -98,6 +98,14 @@ pub const INSTRUCTION_COUNTS: &str = "
     SELECT status, count(*) AS count FROM jammy.instructions
     WHERE received_at >= now() - interval '24 hours' GROUP BY status";
 
+pub const TREND: &str = "
+    SELECT minute, count(*) AS plant_count, sum(greatest(sum / count, 0))::numeric AS power_kw
+    FROM jammy.summary_1m
+    WHERE profile = 'solar' AND count > 0
+      AND minute >= date_trunc('minute', now()) - interval '61 minutes'
+      AND minute < date_trunc('minute', now()) - interval '1 minute'
+    GROUP BY minute ORDER BY minute";
+
 pub const INSTRUCTIONS: &str =
     instructions!(r#"ORDER BY i.received_at DESC, i.instruction_id COLLATE "C" LIMIT $1"#);
 

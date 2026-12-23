@@ -115,6 +115,12 @@ record!(SeriesPoint {
     power_kw: Option<Decimal>,
 });
 
+record!(TrendPoint {
+    minute: Time,
+    plant_count: i64,
+    power_kw: Decimal,
+});
+
 record!(Measurement {
     baseline_at: Time,
     baseline_power_kw: Option<Decimal>,
@@ -295,6 +301,10 @@ pub async fn ranking(pool: &Pool, max_age: f64) -> Result<Vec<RankingRow>> {
 
 pub async fn anomalies(pool: &Pool, minutes: i32) -> Result<Vec<Anomaly>> {
     list(pool, sql::ANOMALIES, [&minutes]).await
+}
+
+pub async fn trend(pool: &Pool) -> Result<Vec<TrendPoint>> {
+    list(pool, sql::TREND, []).await
 }
 
 pub async fn instruction_detail(pool: &Pool, id: &str) -> Result<Option<InstructionDetail>> {

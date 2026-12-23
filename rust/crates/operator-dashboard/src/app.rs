@@ -29,12 +29,15 @@ use crate::submit::{Basis, Proxy, Stored, host};
 
 pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
-const PAGES: [&str; 5] = [
+const CACHE_TTL: Duration = Duration::from_secs(1);
+const TREND_CACHE_TTL: Duration = Duration::from_secs(30);
+const PAGES: [&str; 6] = [
     "/",
     "/api/overview",
     "/api/instructions",
     "/api/ranking",
     "/api/anomalies",
+    "/api/trend",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
 
@@ -44,7 +47,7 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 3] = [
+const ASSETS: [Asset; 4] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
@@ -59,6 +62,11 @@ const ASSETS: [Asset; 3] = [
         name: "app.js",
         media: "text/javascript; charset=utf-8",
         data: include_bytes!("../static/app.js"),
+    },
+    Asset {
+        name: "favicon.svg",
+        media: "image/svg+xml",
+        data: include_bytes!("../static/favicon.svg"),
     },
 ];
 
@@ -335,7 +343,11 @@ impl Inner {
         query: impl Future<Output = Result<Page>> + Send + 'static,
     ) -> Response {
         let result = if raw.is_empty() {
-            self.cache.load(route, QUERY_TIMEOUT, query).await
+            let ttl = match route {
+                "/api/trend" => TREND_CACHE_TTL,
+                _ => CACHE_TTL,
+            };
+            self.cache.load(route, ttl, QUERY_TIMEOUT, query).await
         } else {
             let result = tokio::time::timeout(QUERY_TIMEOUT, query).await;
             let result = result.context("query timed out").flatten();
@@ -371,6 +383,11 @@ impl Inner {
                 let query =
                     async move { Ok(Page::new(&queries::ranking(&pool, max_age).await?, None)) };
                 self.page(raw, matched, query).await
+            }
+            "/api/trend" => {
+                let pool = pool.clone();
+                let query = async move { Ok(Page::new(&queries::trend(&pool).await?, None)) };
+                self.page("", matched, query).await
             }
             "/api/instructions" => match query::integer(raw, "limit", 50, 200) {
                 Ok(limit) => {
