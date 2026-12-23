@@ -20,6 +20,7 @@ use jammy_common::obs::Metrics;
 use operator_dashboard::app::{App, query_response};
 use operator_dashboard::queries::StoredInstruction;
 use operator_dashboard::settings::{Settings, Users, database};
+use operator_dashboard::sites::{Site, Sites};
 use operator_dashboard::submit::{Basis, Stored};
 use serde_json::{Value, json};
 use testkit::{Container, Database, docker, eventually, migrate};
@@ -55,7 +56,7 @@ async fn reply(response: axum::response::Response) -> Reply {
     Reply {
         status: parts.status.as_u16(),
         headers: parts.headers,
-        body: String::from_utf8(body.into()).unwrap(),
+        body: String::from_utf8_lossy(&body).into_owned(),
     }
 }
 
@@ -114,6 +115,15 @@ impl Client {
             upstream: upstream.to_owned(),
             state_max_age: Duration::from_secs(60),
             grace: Duration::from_secs(grace),
+            sites: Sites::from([(
+                "plant-a".to_owned(),
+                Site {
+                    name: "전남 해남".to_owned(),
+                    lat: 34.57,
+                    lon: 126.6,
+                },
+            )]),
+            business_portal: "http://portal.test".to_owned(),
         };
         let metrics = Metrics::new("operator-dashboard", "one", "test").unwrap();
         let router = app(settings, &metrics).unwrap().router();
@@ -253,7 +263,13 @@ async fn error_bodies_match_the_go_golden_file() {
 #[tokio::test]
 async fn every_public_route_requires_authentication() {
     let client = Client::offline();
-    for path in ["/", "/static/app.js", "/api/overview"] {
+    for path in [
+        "/",
+        "/static/app.js",
+        "/api/overview",
+        "/api/system",
+        "/api/audit",
+    ] {
         for (user, password) in [("", ""), ("unknown", "password"), ("operator", "wrong")] {
             let reply = client.send(request("GET", path, user, password)).await;
             assert_eq!(reply.status, 401);
@@ -283,7 +299,17 @@ async fn serves_embedded_assets() {
         ("/", "text/html; charset=utf-8", "index.html"),
         ("/static/app.js", "text/javascript; charset=utf-8", "app.js"),
         ("/static//app.css", "text/css; charset=utf-8", "app.css"),
+        (
+            "/static/shared.css",
+            "text/css; charset=utf-8",
+            "shared.css",
+        ),
         ("/static/favicon.svg", "image/svg+xml", "favicon.svg"),
+        (
+            "/static/theme.js",
+            "text/javascript; charset=utf-8",
+            "theme.js",
+        ),
     ] {
         let reply = client.get(path).await;
         assert_eq!((reply.status, reply.header("content-type")), (200, media));
@@ -299,6 +325,24 @@ async fn serves_embedded_assets() {
             .insert("if-none-match", reply.headers["etag"].clone());
         assert_eq!(client.send(again).await.status, 304);
     }
+}
+
+#[tokio::test]
+async fn names_the_signed_in_user() {
+    let client = Client::offline();
+    let reply = client.get("/api/session").await;
+    assert_eq!(
+        (reply.status, reply.body.trim()),
+        (
+            200,
+            r#"{"business_portal":"http://portal.test","user":"operator"}"#
+        )
+    );
+    let font = client.get("/static/IBMPlexSansKR-Regular.woff2").await;
+    assert_eq!(
+        (font.status, font.header("content-type")),
+        (200, "font/woff2")
+    );
 }
 
 #[test]
@@ -612,6 +656,120 @@ async fn responses_match_the_go_golden_files() {
         .execute("UPDATE jammy.instructions SET body = '{}' WHERE instruction_id = 'targeted'")
         .await;
     assert_eq!(client.get(&plant("plant-a", "targeted")).await.status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn system_reports_missing_records_and_survives_one_failure() {
+    let database = Database::migrated().await;
+    let client = Client::new(readonly(&database.url), DOWN, 120);
+    let empty = client.get("/api/system").await;
+    assert_eq!(empty.status, 200);
+    let items = &empty.json()["items"];
+    assert_eq!(items["metering"]["last_event_at"], Value::Null);
+    assert_eq!(items["summary"]["last_minute"], Value::Null);
+    assert_eq!(items["dispatch"]["leaders"], json!([]));
+    assert_eq!(items["leases"], json!([]));
+    assert_eq!(items["archive"], json!({}));
+    assert_eq!(items["quarantine"]["day_count"], 0);
+    database
+        .execute(
+            "INSERT INTO jammy.assets VALUES ('a', 't', 'solar', 1), ('b', 't', 'solar', 1), ('c', 't', 'solar', 1);
+             INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time)
+             VALUES ('a', 'solar', 1, now()), ('b', 'solar', 1, now() - interval '2 hours');
+             INSERT INTO jammy.leader_generation VALUES ('dispatcher', 3, 'pod-1', now());
+             INSERT INTO jammy.site_lease_state VALUES ('site-a', true, 5, true, now());
+             INSERT INTO jammy.quarantine (ingest_id, batch_id, reason, raw, received_at)
+             VALUES ('i', 'b', 'r', 'secret', now()), ('i', 'b', 'r', 'secret', now() - interval '2 days');
+             INSERT INTO jammy.instructions
+                 (instruction_id, body, body_sha256, target_reduction_kw, valid_from, valid_until, status, source)
+             VALUES ('one', '{}', 'h', 1, now(), now() + interval '10 minutes', 'dispatching', 'sqs');
+             INSERT INTO jammy.commands VALUES (gen_random_uuid(), 'one', 'a', 1, 1, 1, 'pending');
+             DROP TABLE jammy.archive_exports;",
+        )
+        .await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let reply = client.get("/api/system").await;
+    assert_eq!(reply.status, 200);
+    assert!(!reply.body.contains("secret"));
+    let items = &reply.json()["items"];
+    assert_eq!(items["archive"], Value::Null);
+    assert_eq!(items["metering"]["plant_count"], 3);
+    assert_eq!(items["metering"]["silent_count"], 2);
+    assert_eq!(items["dispatch"]["pending_commands"], 1);
+    assert_eq!(items["dispatch"]["leaders"][0]["generation"], 3);
+    assert_eq!(items["leases"][0]["fenced"], true);
+    assert_eq!(items["quarantine"]["day_count"], 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn audit_filters_and_pages_in_time_order() {
+    let database = Database::migrated().await;
+    let client = Client::new(readonly(&database.url), DOWN, 120);
+    database
+        .execute(
+            "INSERT INTO jammy.instructions
+                 (instruction_id, body, body_sha256, target_reduction_kw, valid_from, valid_until, status, source, received_at)
+             VALUES ('one', '{}', 'h', 5, now(), now(), 'dispatched', 'https', now() - interval '30 minutes'),
+                    ('old', '{}', 'h', 5, now(), now(), 'expired', 'sqs', now() - interval '3 hours');
+             INSERT INTO jammy.commands
+             SELECT gen_random_uuid(), 'one', 'p' || g, 1, 1, 1, CASE WHEN g > 58 THEN 'timeout' ELSE 'acked' END,
+                    now() - interval '20 minutes', now()
+             FROM generate_series(1, 60) g;
+             INSERT INTO jammy.commands
+             SELECT gen_random_uuid(), 'one', 'q' || g, 1, 1, 1, 'acked',
+                    now() - interval '25 minutes' - g * interval '1 second', now()
+             FROM generate_series(1, 60) g;
+             INSERT INTO jammy.compliance VALUES ('one', 'p1', 1, 0.5, 'not_met', now() - interval '10 minutes');
+             INSERT INTO jammy.control_events (event_type, site_id, instruction_id, data, occurred_at)
+             VALUES ('instruction.status', 's', 'one', '{\"status\":\"dispatched\"}', now() - interval '5 minutes'),
+                    ('command.result', 's', 'one', '{\"status\":\"acked\"}', now());",
+        )
+        .await;
+    let kinds = |value: &Value| -> Vec<String> {
+        let events = value["events"].as_array().unwrap();
+        let kinds = events.iter().map(|event| event["kind"].as_str().unwrap());
+        kinds.map(str::to_owned).collect()
+    };
+    let first = client.get("/api/audit?minutes=60").await.json();
+    assert_eq!(
+        kinds(&first)[..3],
+        ["instruction.status", "compliance", "command"]
+    );
+    assert_eq!(
+        (kinds(&first).len(), &first["more"]),
+        (50, &Value::Bool(true))
+    );
+    let group = &first["events"][2];
+    assert_eq!(group["plant_count"], 60);
+    assert_eq!(group["results"], json!({"acked": 58, "timeout": 2}));
+    assert_eq!(group["reduction_kw"], "60.000");
+    assert_eq!(group["plants"].as_array().unwrap().len(), 50);
+    assert_eq!(first["events"][1]["plants"][0]["asset_id"], "p1");
+    assert_eq!(first["events"][1]["plants"][0]["result"], "not_met");
+    let second = client.get("/api/audit?minutes=60&page=2").await.json();
+    assert_eq!(kinds(&second).len(), 14);
+    assert_eq!(kinds(&second)[13], "instruction");
+    assert_eq!(second["events"][0]["plants"].as_array().unwrap().len(), 1);
+    assert_eq!(second["more"], false);
+    let old = client.get("/api/audit?instruction_id=old").await.json();
+    assert_eq!(kinds(&old), ["instruction"]);
+    assert_eq!(old["events"][0]["source"], "sqs");
+    let control = client.get("/api/audit?kind=control").await.json();
+    assert_eq!(kinds(&control), ["instruction.status"]);
+    for (query, status) in [
+        ("kind=other", 400),
+        ("instruction_id=%00", 400),
+        ("page=0", 422),
+        ("page=101", 422),
+        ("minutes=10081", 422),
+    ] {
+        let reply = client.get(&format!("/api/audit?{query}")).await;
+        assert_eq!(reply.status, status, "{query}");
+    }
+    database.execute("DROP TABLE jammy.control_events").await;
+    let partial = client.get("/api/audit?minutes=60").await.json();
+    assert_eq!(partial["control_available"], false);
+    assert_eq!(kinds(&partial)[0], "compliance");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -974,4 +1132,15 @@ fn padded(size: usize) -> String {
     let draft = draft();
     let spaces = " ".repeat(size - draft.len());
     draft + &spaces
+}
+
+#[tokio::test]
+async fn serves_registered_plant_locations() {
+    let client = Client::submitting("http://127.0.0.1:1");
+    let response = client.get("/api/sites").await;
+    assert_eq!(response.status, 200);
+    assert_eq!(
+        response.body.trim(),
+        r#"{"plant-a":{"name":"전남 해남","lat":34.57,"lon":126.6}}"#
+    );
 }

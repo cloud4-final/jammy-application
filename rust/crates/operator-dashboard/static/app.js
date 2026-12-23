@@ -4,18 +4,29 @@ const byId = id => document.getElementById(id);
 const view = byId("view");
 const title = byId("title");
 const crumb = byId("crumb");
+const copyId = byId("copy-id");
 const loadStatus = byId("load-status");
 const freshness = byId("freshness");
 const plantTools = byId("plant-tools");
 const plantCount = byId("plant-count");
-const dialog = byId("draft");
+const instructionTools = byId("instruction-tools");
+const instructionCount = byId("instruction-count");
+const auditTools = byId("audit-tools");
+const page = byId("page");
+const places = byId("places");
+const csv = byId("csv");
+const shell = byId("shell");
+const find = byId("find");
+const found = byId("found");
+const themeToggle = byId("theme-toggle");
+const draft = byId("draft");
 const form = byId("instruction-form");
 const fields = byId("draft-fields");
 const review = byId("draft-review");
 const closeDraft = byId("close-draft");
 const submitResult = byId("submit-result");
 const submitButton = form.querySelector('[type="submit"]');
-const menu = document.querySelectorAll(".side .item");
+const menu = document.querySelectorAll(".side .nav");
 const freshnessText = byId("freshness-text");
 
 const states = {
@@ -48,27 +59,46 @@ const incidentDetails = {
   power_kw: ["최대 출력", "kW"], capacity_kw: ["설비 용량", "kW"],
 };
 const kinds = {
-  accepted: "idle", pending: "idle", dispatching: "run",
+  accepted: "mute", pending: "mute", dispatching: "info",
   dispatched: "ok", acked: "ok", met: "ok",
   partially_dispatched: "warn", no_data: "warn",
   expired: "bad", stale_epoch: "bad", timeout: "bad", error: "bad", not_met: "bad",
 };
-const sections = {"/": 0, instructions: 1, plants: 2, incidents: 3};
-const narrow = "(max-width: 760px)";
+const brieflyAbnormal = {
+  no_telemetry: "계량 없음", command_failed: "지시 실패", drop: "출력 급락",
+  over_capacity: "용량 초과", active_curtailment: "지시 이행 중",
+};
+const sections = {"/": 0, plants: 1, instructions: 2, incidents: 3, system: 4, audit: 5};
+const narrow = "(max-width: 600px)";
 const minute = 60_000;
+const crowd = 300;
 const submitLimit = 15 * minute;
+const lateAfter = 3 * minute;
 
 const clock = new Intl.DateTimeFormat("ko-KR", {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 const amount = new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 3});
 const whole = new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 0});
-const today = new Intl.DateTimeFormat("ko-KR", {year: "numeric", month: "2-digit", day: "2-digit", weekday: "short"});
 let draftId;
 let draftBody;
 let retry;
 let activeRequest;
 let rendered;
 let plantPageNumber = 0;
+let plantOrder = {key: "state", descending: false};
+let highlight = () => {};
+let group;
+let measuredAt;
+let fetchedAt;
+let disconnected = false;
 let chartTableOpen = false;
+let timesEdited = false;
+const cached = new Map();
+let resourceTab = 0;
+let searchable;
+let searchedAt = 0;
+const dayIncidents = "/api/anomalies?minutes=1440";
+const optional = new Set(["/api/trend", "/api/sites", dayIncidents]);
+const keepFor = {"/api/sites": Infinity, [dayIncidents]: minute};
 
 function element(tag, content, className) {
   const node = document.createElement(tag);
@@ -90,8 +120,8 @@ function pad(value) {
 }
 
 function day(date) {
-  const year = date.getFullYear() === new Date().getFullYear() ? "" : `${date.getFullYear()}-`;
-  return `${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const year = date.getFullYear() === new Date().getFullYear() ? "" : `${date.getFullYear()}/`;
+  return `${year}${pad(date.getMonth() + 1)}/${pad(date.getDate())}`;
 }
 
 function clockTime(date) {
@@ -128,6 +158,22 @@ function number(value) {
   return fraction == null ? grouped : `${grouped}.${fraction}`;
 }
 
+function brief(value) {
+  const digits = Number(value) && Math.abs(value) < 99.95 ? 1 : 0;
+  return Number(value).toLocaleString("ko-KR", {minimumFractionDigits: digits, maximumFractionDigits: digits});
+}
+
+function decimals(value, digits) {
+  return Number(value).toLocaleString("ko-KR", {minimumFractionDigits: digits, maximumFractionDigits: digits});
+}
+
+function compact(value) {
+  if (value == null) return "—";
+  const node = element("span", brief(value));
+  node.title = power(value);
+  return node;
+}
+
 function power(value) {
   return value == null ? "—" : `${number(value)} kW`;
 }
@@ -137,20 +183,32 @@ function label(values, code) {
 }
 
 function indicator(kind, text, code) {
-  const node = element("span", text, `state ${kind}`);
+  const node = element("span", text, `tag ${kind}`);
   if (code) node.title = code;
   return node;
 }
 
 function state(code) {
-  return code ? indicator(kinds[code] ?? "idle", label(states, code), code) : "—";
+  return code ? indicator(kinds[code] ?? "mute", label(states, code), code) : "—";
 }
 
 function abnormalList(codes) {
   if (!codes.length) return "—";
-  const list = element("span", null, "states");
-  list.append(...codes.map(code => indicator(severe.has(code) ? "bad" : "warn", label(abnormal, code), code)));
+  const list = element("span", null, "tags");
+  list.append(...codes.toSorted((a, b) => severe.has(b) - severe.has(a))
+    .map(code => indicator(severe.has(code) ? "bad" : "warn", label(abnormal, code), code)));
   return list;
+}
+
+function urgency(row) {
+  return row.abnormal.some(code => severe.has(code)) ? 0 : row.abnormal.length ? 1 : 2;
+}
+
+function output(row) {
+  if (row.abnormal.includes("no_telemetry")) return "—";
+  const node = element("span", decimals(row.current_power_kw, 1));
+  node.title = power(row.current_power_kw);
+  return node;
 }
 
 function link(text, hash) {
@@ -161,7 +219,10 @@ function link(text, hash) {
 }
 
 function instructionLink(id) {
-  return link(id, `#/instructions/${encodeURIComponent(id)}`);
+  const text = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
+  const anchor = link(text, `#/instructions/${encodeURIComponent(id)}`);
+  anchor.title = id;
+  return anchor;
 }
 
 function plantLink(asset, instruction, text = asset) {
@@ -169,12 +230,28 @@ function plantLink(asset, instruction, text = asset) {
   return link(text, `#/plants/${encodeURIComponent(asset)}${query}`);
 }
 
-function panel(heading, aside, ...children) {
-  const node = element("section", null, "panel");
-  const header = element("header");
-  header.append(element("h2", heading));
+function icon(...paths) {
+  const node = shape("svg", {viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true"});
+  node.append(...paths.map(d => shape("path", {d})));
+  return node;
+}
+
+function heading(text, aside) {
+  const header = element("header", element("h2", text));
   if (aside) header.append(aside instanceof Node ? aside : element("p", aside));
-  node.append(header, ...children);
+  return header;
+}
+
+function panel(name, aside, ...children) {
+  const node = element("section", heading(name, aside), "card");
+  node.append(...children);
+  if (children.length === 1 && children[0].classList?.contains("scroll")) node.classList.add("flat");
+  return node;
+}
+
+function grid(className, ...children) {
+  const node = element("div", null, `grid ${className}`);
+  node.append(...children.filter(Boolean));
   return node;
 }
 
@@ -182,19 +259,26 @@ function empty(text) {
   return element("p", text, "empty");
 }
 
-function table(name, columns, rows, emptyText) {
+function table(name, columns, rows, emptyText, order) {
   if (!rows.length) return empty(emptyText);
-  const wrapper = element("div", null, "table-wrap");
+  const wrapper = element("div", null, "scroll stack");
   wrapper.tabIndex = 0;
   wrapper.setAttribute("role", "region");
   wrapper.setAttribute("aria-label", name);
   const grid = element("table");
   const head = grid.createTHead().insertRow();
-  for (const [text, className] of columns) {
-    const cell = element("th", text, className);
+  columns.forEach(([text, className], index) => {
+    const cell = element("th", order ? null : text, className);
     cell.scope = "col";
+    if (order) {
+      const button = element("button", text, "sort");
+      button.type = "button";
+      button.addEventListener("click", () => order.choose(index));
+      cell.append(button);
+      if (order.index === index) cell.setAttribute("aria-sort", order.descending ? "descending" : "ascending");
+    }
     head.append(cell);
-  }
+  });
   const body = grid.createTBody();
   for (const values of rows) {
     const row = body.insertRow();
@@ -210,60 +294,521 @@ function table(name, columns, rows, emptyText) {
   return wrapper;
 }
 
-function strip(entries, className = "") {
-  const list = element("dl", null, `strip ${className}`);
-  for (const [name, value, unit] of entries) {
-    const item = element("div");
-    const data = element("dd", value);
-    if (value === 0) data.className = "zero";
-    if (unit) data.append(element("small", unit));
-    item.append(element("dt", name), data);
+function cells(entries) {
+  const list = element("dl", null, "totals");
+  for (const [name, value] of entries) {
+    const item = element("div", element("dt", name));
+    item.append(element("dd", value));
     list.append(item);
   }
   return list;
 }
 
-function counts(values, names) {
-  return strip(Object.keys(names).filter(code => Object.hasOwn(values, code))
-    .map(code => [names[code], values[code]]), "counts");
-}
-
-function incidentText(details) {
+function incidentText(details, short) {
   const order = Object.keys(incidentDetails);
   return Object.entries(details).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)).map(([key, value]) => {
     const [name, unit] = incidentDetails[key] ?? [key, ""];
-    const text = typeof value === "number" ? amount.format(value) : JSON.stringify(value);
+    const text = typeof value === "number" ? (short && unit ? brief(value) : unit ? decimals(value, 1) : amount.format(value)) : JSON.stringify(value);
     return `${name} ${text}${unit && ` ${unit}`}`;
   }).join(" · ") || "—";
 }
 
 const severe = new Set(["no_telemetry", "command_failed"]);
 
-function summary(overview, instructions, ranking, basis) {
-  const output = Number(overview.total_power_kw);
-  const capacity = ranking.reduce((sum, row) => sum + Number(row.capacity_kw), 0);
+function active(instructions) {
   const now = Date.now();
-  const active = instructions.filter(row => !["expired", "accepted"].includes(row.status)
+  return instructions.filter(row => !["accepted", "expired"].includes(row.status)
     && Date.parse(row.valid_from) <= now && now < Date.parse(row.valid_until));
-  const received = Object.values(overview.instruction_counts).reduce((sum, count) => sum + count, 0);
-  const abnormalCount = overview.abnormal_count
-    ? link(`${rounded(overview.abnormal_count)}개소`, "#/plants?abnormal=1") : "0개소";
-  const total = element("p", basis ? rounded(output) : "—", "total");
-  if (basis) total.append(element("small", "kW"));
-  const rows = element("dl", null, "rows");
-  for (const [name, value, className] of [
-    ["설비 용량", capacity ? `${rounded(capacity)} kW` : "—"],
-    ["이용률", basis && capacity ? `${(output / capacity * 100).toFixed(1)}%` : "—"],
-    ["등록 발전소", `${rounded(overview.plant_count)}개소`],
-    ["정상", `${rounded(overview.normal_count)}개소`],
-    ["이상", abnormalCount, overview.abnormal_count ? "alert" : ""],
-    ["적용 중인 지시", `${active.length}건`],
-    ["24시간 접수", `${received}건`],
-    ["24시간 만료", `${overview.instruction_counts.expired ?? 0}건`],
-  ]) rows.append(element("dt", name), element("dd", value, className));
-  const node = panel("현재 총 출력", null, total,
-    element("p", basis ? `${time(basis)} 계량 기준` : "수신된 최신 계량이 없습니다", basis ? "basis" : "basis alert"), rows);
-  node.classList.add("summary");
+}
+
+function sum(rows, name) {
+  return rows.reduce((total, row) => total + Number(row[name]), 0);
+}
+
+function megawatts(rows) {
+  return (sum(rows, "capacity_kw") / 1000).toLocaleString("ko-KR", {minimumFractionDigits: 1, maximumFractionDigits: 1});
+}
+
+function box(name, className, ...children) {
+  const node = element("section", element("h3", name), `box ${className}`);
+  node.append(...children.filter(Boolean));
+  return node;
+}
+
+function quantity(value, unit) {
+  const node = element("span", value, "quantity");
+  node.append(element("small", unit));
+  return node;
+}
+
+function lines(entries) {
+  const list = element("dl", null, "lines");
+  for (const [name, ...values] of entries) {
+    const row = element("div", element("dt", name));
+    row.append(...values.map(value => element("dd", value)));
+    list.append(row);
+  }
+  return list;
+}
+
+function spark(points) {
+  const [width, height] = [240, 38];
+  const least = Math.min(...points);
+  const range = Math.max(...points) - least || 1;
+  const path = points.map((value, index) =>
+    `${index ? "L" : "M"}${(index / (points.length - 1) * width).toFixed(1)} ${(height - 3 - (value - least) / range * (height - 8)).toFixed(1)}`).join("");
+  const svg = shape("svg", {viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", class: "spark", "aria-hidden": "true"});
+  svg.append(shape("path", {class: "line", d: path}));
+  return svg;
+}
+
+function resourceBox(overview, ranking, trend, basis) {
+  const [good, bad] = [ranking.filter(row => !row.abnormal.length), ranking.filter(row => row.abnormal.length)];
+  const size = rows => quantity(ranking.length ? megawatts(rows) : "—", "MW");
+  const count = value => quantity(ranking.length ? rounded(value) : "—", "곳");
+  const capacity = sum(ranking, "capacity_kw");
+  const share = element("p", "용량 대비 출력 ", "note");
+  share.append(element("b", capacity && basis ? `${(Number(overview.total_power_kw) / capacity * 100).toFixed(1)}%` : "—"));
+  const points = trend?.filter(point => point.power_kw != null).map(point => Number(point.power_kw)) ?? [];
+  const head = element("p", "60분 출력 추이", "ends");
+  if (points.length) head.append(element("span", `${(Math.min(...points) / 1000).toFixed(1)} ~ ${(Math.max(...points) / 1000).toFixed(1)} MW`));
+  const foot = element("div", head, "foot");
+  foot.append(points.length > 1 ? spark(points) : element("p", "추이 없음", "note"));
+  return box("전체 자원", "", lines([
+    ["등록", quantity(rounded(overview.plant_count), "곳"), size(ranking)],
+    ["정상", count(good.length), size(good)], ["이상", count(bad.length), size(bad)],
+  ]), share, foot);
+}
+
+function outcomes(commands) {
+  const parts = {met: 0, acked: 0, waiting: 0, failed: 0};
+  for (const {status, verdict} of commands) {
+    if (verdict === "met") parts.met += 1;
+    else if (verdict === "not_met" || ["timeout", "error", "stale_epoch"].includes(status)) parts.failed += 1;
+    else if (status === "acked") parts.acked += 1;
+    else parts.waiting += 1;
+  }
+  return [["s-ok", "이행", parts.met], ["s-ack", "ACK만 받음", parts.acked], ["s-wait", "대기", parts.waiting], ["s-bad", "실패", parts.failed]];
+}
+
+function segments(parts, withLegend) {
+  const total = parts.reduce((all, [, , count]) => all + count, 0);
+  const bar = element("div", null, "segments");
+  for (const [className, name, count] of parts) {
+    if (!count) continue;
+    const part = element("i", null, className);
+    part.style.flexGrow = count;
+    part.title = `${name} ${count}`;
+    bar.append(part);
+  }
+  const node = document.createDocumentFragment();
+  node.append(bar);
+  if (!withLegend) return node;
+  const legend = element("ul", null, "keys");
+  for (const [className, name, count] of parts) {
+    const item = element("li", element("i", null, className));
+    item.append(name, " ", element("b", total ? rounded(count) : "—"));
+    legend.append(item);
+  }
+  node.append(legend);
+  return node;
+}
+
+function outcomeRow(detail, withLegend) {
+  const head = element("p", instructionLink(detail.instruction_id), "run");
+  head.append(element("span", `${clock.format(new Date(detail.valid_from))} · ${rounded(detail.commands.length)}곳`));
+  const node = document.createDocumentFragment();
+  node.append(head, segments(outcomes(detail.commands), withLegend));
+  return node;
+}
+
+function outcomeBox(overview, assigned, latest, previous) {
+  const received = Object.values(overview.instruction_counts).reduce((all, count) => all + count, 0);
+  const tabs = element("div", null, "tabs");
+  tabs.setAttribute("role", "tablist");
+  const body = element("div", null, "tab-body");
+  body.id = "outcome-body";
+  body.setAttribute("role", "tabpanel");
+  const fill = () => {
+    [...tabs.children].forEach((tab, index) => {
+      tab.setAttribute("aria-selected", String(index === resourceTab));
+      tab.tabIndex = index === resourceTab ? 0 : -1;
+    });
+    if (resourceTab) {
+      const counts = overview.instruction_counts;
+      body.replaceChildren(segments([
+        ["s-ok", "배정 완료", counts.dispatched ?? 0], ["s-part", "일부 배정", counts.partially_dispatched ?? 0],
+        ["s-ack", "전송 중", counts.dispatching ?? 0], ["s-wait", "접수", counts.accepted ?? 0], ["s-bad", "만료", counts.expired ?? 0],
+      ], true));
+    } else {
+      body.replaceChildren(...latest ? [outcomeRow(latest, true)] : [element("p", assigned ? "이행 내역을 불러오지 못했습니다." : "배정된 지시가 없습니다.", "note")],
+        ...previous ? [outcomeRow(previous)] : []);
+    }
+  };
+  ["최근 지시", `24시간 ${rounded(received)}건`].forEach((name, index) => {
+    const tab = element("button", name);
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", "outcome-body");
+    tab.addEventListener("click", () => { resourceTab = index; fill(); });
+    tab.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      resourceTab = 1 - resourceTab;
+      fill();
+      tabs.children[resourceTab].focus();
+    });
+    tabs.append(tab);
+  });
+  fill();
+  return box("감축 지시 이행", "", tabs, body);
+}
+
+function hourBars(incidents) {
+  const [width, height] = [240, 38];
+  const hours = Array(24).fill(0);
+  for (const row of incidents) {
+    const ago = Math.floor((Date.now() - Date.parse(row.window_end)) / (60 * minute));
+    if (ago >= 0 && ago < 24) hours[23 - ago] += 1;
+  }
+  const most = Math.max(...hours, 4);
+  const svg = shape("svg", {viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", class: "spark", "aria-hidden": "true"});
+  hours.forEach((count, index) => {
+    const size = count / most * height;
+    svg.append(shape("rect", {class: "base", x: index * 10 + 1, y: 0, width: 8, height}),
+      shape("rect", {class: "bar", x: index * 10 + 1, y: height - size, width: 8, height: size}));
+  });
+  return svg;
+}
+
+function troubleBox(overview, incidents) {
+  const count = (value, hash) => {
+    if (!value) return quantity("0", "곳");
+    const anchor = link("", hash);
+    anchor.replaceChildren(quantity(rounded(value), "곳"));
+    anchor.removeAttribute("title");
+    return anchor;
+  };
+  const foot = element("div", element("p", `24시간 사건 ${incidents ? `${rounded(incidents.length)}건` : "—"}`), "foot");
+  if (incidents) {
+    const ends = element("p", "24시간 전", "ends");
+    ends.append(element("span", "현재"));
+    foot.append(hourBars(incidents), ends);
+  }
+  return box("이상 사유 (중복 집계)", "trouble", lines(["no_telemetry", "command_failed", "drop", "over_capacity"].map(code =>
+    [abnormal[code], count(overview.abnormal_counts[code], `#/plants?abnormal=${code}`)])), foot);
+}
+
+function resultBox(row, detail) {
+  if (!row) return box("최근 지시 결과", "result", element("p", "배정된 지시가 없습니다.", "note"));
+  const target = Number(row.target_reduction_kw);
+  const ratio = value => (value == null || !target ? "—" : `${(Number(value) / target * 100).toFixed(1)}%`);
+  const goal = element("div", element("span", "목표"), "goal");
+  goal.append(quantity(rounded(target), "kW"), element("small", shortInterval(row)));
+  const parts = element("dl", null, "parts");
+  for (const [className, name, value] of [["info", "ACK", row.dispatched_kw], ["ok", "관측", row.observed_reduction_kw]]) {
+    const line = element("div", element("dt", name, `tag ${className}`));
+    line.append(element("dd", value == null ? "—" : quantity(rounded(value), "kW")), element("dd", ratio(value)));
+    parts.append(line);
+  }
+  const about = element("div", element("p", instructionLink(row.instruction_id)), "note");
+  if (detail?.instruction_id === row.instruction_id) about.append(element("p", `대상 ${rounded(detail.commands.length)}곳`));
+  if (row.observed_reduction_kw != null) {
+    const short = target - Number(row.observed_reduction_kw);
+    about.append(element("p", short > 0 ? `목표 미달 ${rounded(short)} kW` : "목표 달성"));
+  }
+  return box("최근 지시 결과", "result", about, goal, parts);
+}
+
+function runningBox(instructions) {
+  const running = active(instructions).sort((a, b) => Date.parse(a.valid_until) - Date.parse(b.valid_until));
+  const [first] = running;
+  const value = first ? link("", first && running.length === 1 ? `#/instructions/${encodeURIComponent(first.instruction_id)}` : "#/instructions") : element("span");
+  value.append(quantity(rounded(running.length), "건"));
+  value.className = "big";
+  if (!first) {
+    const waiting = instructions.filter(row => row.status === "accepted" && Date.parse(row.valid_until) > Date.now()).length;
+    const ended = instructions.filter(row => !["accepted", "expired"].includes(row.status)).map(row => Date.parse(row.valid_until));
+    return box("적용 중", "running", value, element("p", [`배정 대기 ${rounded(waiting)}건`,
+      ended.length && `마지막 종료 ${time(new Date(Math.max(...ended)).toISOString()).slice(0, -3)}`].filter(Boolean).join(" · "), "note end"));
+  }
+  const [from, until] = [Date.parse(first.valid_from), Date.parse(first.valid_until)];
+  const left = Math.max(0, until - Date.now());
+  const elapsed = element("div", element("i"), "elapsed");
+  elapsed.firstChild.style.width = `${Math.min(100, (Date.now() - from) / (until - from) * 100)}%`;
+  const foot = element("p", instructionLink(first.instruction_id), "run");
+  foot.append(element("span", `${clock.format(new Date(until))} 까지 · ${left < minute ? "1분 미만" : `${Math.floor(left / minute)}분 남음`}`));
+  return box("적용 중", "running", value, elapsed, foot);
+}
+
+function troubledTable(ranking) {
+  const troubled = ranking.filter(row => row.abnormal.length).sort((a, b) => urgency(a) - urgency(b));
+  const shown = troubled.slice(0, 6);
+  const node = element("section", element("h3", "이상 발전소"), "part");
+  node.append(table("이상 발전소", [["발전소", "id"], ["사유"], ["출력 kW", "num"]], shown.map(row => {
+    const code = row.abnormal.toSorted((a, b) => severe.has(b) - severe.has(a))[0];
+    const tag = indicator(severe.has(code) ? "bad" : "warn", label(brieflyAbnormal, code) + (row.abnormal.length > 1 ? ` +${row.abnormal.length - 1}` : ""));
+    tag.title = row.abnormal.map(item => label(abnormal, item)).join(", ");
+    return [plantLink(row.asset_id), tag, output(row)];
+  }), ranking.length ? "이상 발전소 없음" : "순번표 없음"));
+  if (troubled.length > shown.length) node.append(element("p", link(`외 ${rounded(troubled.length - shown.length)}곳`, "#/plants?abnormal=1"), "more"));
+  return node;
+}
+
+function timeline(incidents) {
+  const node = element("section", element("h3", "최근 사건"), "part timeline");
+  if (!incidents?.length) {
+    node.append(empty(incidents ? "24시간 내 사건 없음" : "사건을 불러오지 못했습니다."));
+    return node;
+  }
+  const list = element("ol");
+  for (const row of incidents.slice(0, 5)) {
+    const item = element("li", element("time", time(row.window_end).slice(0, -3)));
+    const what = element("p", plantLink(row.routing_key));
+    what.append(" ", label(brieflyAbnormal, row.kind));
+    const {window_mean: before, last_mean: after, power_kw: peak, capacity_kw: limit} = row.details;
+    const detail = before != null && after != null ? `${decimals(before, 1)} → ${decimals(after, 1)} kW`
+      : peak != null && limit != null ? `${decimals(peak, 1)} / 용량 ${decimals(limit, 1)} kW` : incidentText(row.details, true);
+    item.append(what, element("p", detail, "note"));
+    list.append(item);
+  }
+  node.append(list);
+  if (incidents.length > 5) node.append(element("p", link("이상 사건 보기", "#/incidents"), "more"));
+  return node;
+}
+
+function shareDonut(ranking) {
+  const tenants = Object.entries(Object.groupBy(ranking, row => row.tenant_id))
+    .map(([name, rows]) => [name, sum(rows, "capacity_kw")]).sort((a, b) => b[1] - a[1]);
+  const shown = tenants.length > 6 ? [...tenants.slice(0, 5), ["기타", tenants.slice(5).reduce((all, [, size]) => all + size, 0)]] : tenants;
+  const total = shown.reduce((all, [, size]) => all + size, 0);
+  const node = element("section", null, "part donut");
+  if (!total) {
+    node.append(empty("발전소 목록 없음"));
+    return node;
+  }
+  const round = 2 * Math.PI * 54;
+  const svg = shape("svg", {viewBox: "0 0 150 150", role: "img", "aria-label": "사업자별 설비 용량 비중"});
+  const list = element("ul", null, "shares");
+  let from = 0;
+  shown.forEach(([name, size], index) => {
+    const part = size / total;
+    svg.append(shape("circle", {class: `c${index}`, cx: 75, cy: 75, r: 54, transform: "rotate(-90 75 75)",
+      "stroke-dasharray": `${Math.max(0, part * round - 2)} ${round}`, "stroke-dashoffset": -from * round}));
+    from += part;
+    const item = element("li", element("i", null, `c${index}`));
+    item.append(element("span", name), element("b", `${(part * 100).toFixed(1)}%`));
+    list.append(item);
+  });
+  svg.append(shape("text", {x: 75, y: 76, "text-anchor": "middle"}, (total / 1000).toLocaleString("ko-KR", {maximumFractionDigits: 1})), shape("text", {class: "unit", x: 75, y: 92, "text-anchor": "middle"}, "MW"));
+  node.append(svg, list);
+  return node;
+}
+
+function onMap(lon, lat) {
+  return [(lon - 125.6) * 60, (38.7 - lat) * 74.4];
+}
+
+function plantPoints(ranking, sites) {
+  return ranking.filter(row => sites && Object.hasOwn(sites, row.asset_id)).map(row => ({
+    row, name: sites[row.asset_id].name, at: onMap(sites[row.asset_id].lon, sites[row.asset_id].lat), level: urgency(row),
+    kw: row.abnormal.includes("no_telemetry") ? null : Number(row.current_power_kw),
+  })).sort(byConcern);
+}
+
+function byConcern(a, b) {
+  return a.level - b.level || (b.kw ?? -1) - (a.kw ?? -1);
+}
+
+function gather(points) {
+  const reach = points.length > crowd ? 31 : 13;
+  const groups = [];
+  for (const point of points) {
+    const near = (point.level === 2 || points.length > crowd) && groups.find(({at, level}) =>
+      (level === 2 || points.length > crowd) && Math.hypot(at[0] - point.at[0], at[1] - point.at[1]) < reach);
+    if (near) near.points.push(point);
+    else groups.push({at: point.at, level: point.level, points: [point]});
+  }
+  return groups;
+}
+
+function plantMap(ranking, sites, [left, right], open) {
+  const points = plantPoints(ranking, sites);
+  if (!points.length) return null;
+  const troubled = points.filter(point => point.level < 2).length;
+  const groups = gather(points);
+  const largest = Math.max(...points.map(point => point.kw ?? 0)) || 1;
+  const svg = shape("svg", {viewBox: `${left} -6 ${right - left} 436`, tabindex: 0, role: "listbox",
+    "aria-label": `발전소 위치 지도. ${points.length}곳 중 이상 ${troubled}곳. 화살표로 고르고 Enter로 엽니다.`});
+  svg.append(shape("use", {class: "land", href: "/static/korea.svg#land"}));
+  const marks = groups.map(({at: [cx, cy], level, points: inside}, index) => {
+    const [{row, kw}] = inside;
+    const many = inside.length > 1;
+    const bad = inside.filter(item => item.level < 2).length;
+    const radius = many ? Math.min(15, 8 + Math.sqrt(inside.length)) : kw == null ? 4.5 : 5 + (points.length > crowd ? 8 : 13) * Math.sqrt(Math.max(0, kw) / largest);
+    const node = shape("g", {class: `mark s${many ? 2 : level}`, id: `mark-${index}`, role: "option", "aria-selected": "false",
+      "aria-label": many ? `${inside.length}곳 묶음, 이상 ${bad}곳` : `${row.asset_id} ${plantStatus(row)} ${kw == null ? "" : `${decimals(kw, 1)} kW`}`});
+    node.append(shape("circle", {class: !many && kw == null ? "area none" : "area", cx, cy, r: radius}));
+    if (many) node.append(shape("text", {x: cx, y: cy + 4, "text-anchor": "middle"}, inside.length));
+    else if (kw != null) node.append(shape("circle", {class: "pin", cx, cy, r: 2.5}));
+    if (many && bad) {
+      const [x, y] = [cx + radius * .75, cy - radius * .75];
+      const count = shape("g", {class: `count s${level}`});
+      count.append(shape("circle", {cx: x, cy: y, r: bad > 9 ? 8 : 6.5}), shape("text", {x, y: y + 3.2, "text-anchor": "middle"}, bad > 99 ? "99+" : bad));
+      node.append(count);
+    }
+    return {node, radius};
+  });
+  svg.append(...marks.map(({node}) => node).toReversed());
+  const taken = [];
+  if (points.length <= crowd && troubled <= 30) groups.forEach(({at: [cx, cy], level, points: [{row}]}, index) => {
+    if (level === 2) return;
+    const width = row.asset_id.length * 7.6;
+    const {radius} = marks[index];
+    const covered = ([x, y]) => groups.reduce((sum, {at: [a, b]}, other) => {
+      const reach = marks[other].radius;
+      const across = Math.min(x + width, a + reach) - Math.max(x, a - reach);
+      const down = Math.min(y + 3, b + reach) - Math.max(y - 12, b - reach);
+      return sum + Math.max(0, across) * Math.max(0, down);
+    }, 0);
+    const [spot] = [0, 14, 28].flatMap(gap => [[radius + 5 + gap, 5], [-radius - 5 - gap - width, 5], [radius + 4 + gap / 2, -radius - gap / 2], [-radius - 4 - gap / 2 - width, -radius - gap / 2],
+      [radius + gap / 2, radius + 12 + gap / 2], [-radius - gap / 2 - width, radius + 12 + gap / 2], [-width / 2, -radius - 5 - gap], [-width / 2, radius + 16 + gap]])
+      .map(([dx, dy], order) => [cx + dx, cy + dy, order])
+      .filter(([x, y]) => x > left + 4 && x + width < right - 4 && y > 8 && y < 424 && taken.every(([a, b, w]) => x > a + w || x + width < a || Math.abs(y - b) > 15))
+      .toSorted((a, b) => covered(a) + a[2] * 6 - covered(b) - b[2] * 6);
+    if (!spot) return;
+    taken.push([spot[0], spot[1], width]);
+    const edge = [Math.max(spot[0], Math.min(cx, spot[0] + width)), Math.max(spot[1] - 11, Math.min(cy, spot[1] + 2))];
+    const away = Math.hypot(edge[0] - cx, edge[1] - cy);
+    if (away > radius + 8) svg.append(shape("path", {class: "lead", d: `M${cx + (edge[0] - cx) * radius / away} ${cy + (edge[1] - cy) * radius / away}L${edge[0]} ${edge[1]}`}));
+    svg.append(shape("text", {class: "name", x: spot[0], y: spot[1]}, row.asset_id));
+  });
+  const tip = element("div", null, "tip");
+  tip.hidden = true;
+  const map = element("div", svg, "map");
+  map.append(tip);
+  let chosen = -1;
+  const choose = (index, only) => {
+    if (chosen >= 0) {
+      marks[chosen].node.setAttribute("aria-selected", "false");
+      svg.removeAttribute("aria-activedescendant");
+    }
+    chosen = index;
+    tip.hidden = index < 0;
+    if (index < 0) return;
+    const {node, radius} = marks[index];
+    node.setAttribute("aria-selected", "true");
+    svg.setAttribute("aria-activedescendant", node.id);
+    const {at: [cx, cy], points: inside} = groups[index];
+    const point = only ?? (inside.length === 1 ? inside[0] : null);
+    const bad = inside.filter(item => item.level < 2).length;
+    tip.replaceChildren(...(point ? [
+      element("b", [point.row.asset_id, point.name].filter(Boolean).join(" · ")), lines([
+        ["출력", point.kw == null ? "—" : `${brief(point.kw)} kW`], ["용량", `${brief(point.row.capacity_kw)} kW`], ["상태", plantStatus(point.row)],
+      ])] : [element("b", `${rounded(inside.length)}곳`), lines([
+      ["출력", `${rounded(inside.reduce((all, item) => all + (item.kw ?? 0), 0))} kW`], ["이상", `${rounded(bad)}곳`],
+    ])]));
+    const scale = svg.getBoundingClientRect().width / (right - left);
+    const [x, y] = [(cx - left) * scale, (cy + 6) * scale];
+    const space = radius * scale + 8;
+    tip.style.left = `${Math.max(4, Math.min(x - tip.offsetWidth / 2, map.clientWidth - tip.offsetWidth - 4))}px`;
+    tip.style.top = `${y > tip.offsetHeight + space ? y - tip.offsetHeight - space : y + space}px`;
+  };
+  const enter = index => {
+    const {points: inside} = groups[index];
+    if (inside.length > 1) open(inside.map(({row}) => row.asset_id));
+    else location.hash = `#/plants/${encodeURIComponent(inside[0].row.asset_id)}`;
+  };
+  const nearest = event => {
+    const frame = svg.getBoundingClientRect();
+    const scale = frame.width / (right - left);
+    const [x, y] = [(event.clientX - frame.left) / scale + left, (event.clientY - frame.top) / scale - 6];
+    let [best, found] = [0, -1];
+    groups.forEach(({at}, index) => {
+      const distance = Math.hypot(at[0] - x, at[1] - y) - Math.max(8, marks[index].radius);
+      if (distance <= best) [best, found] = [distance, index];
+    });
+    return found;
+  };
+  const point = event => {
+    const index = nearest(event);
+    svg.style.cursor = index < 0 ? "" : "pointer";
+    if (index !== chosen) highlight(index < 0 ? null : groups[index].points[0].row.asset_id, groups[index]?.points.length > 1);
+  };
+  const show = (id, whole) => {
+    const index = groups.findIndex(({points: inside}) => inside.some(({row}) => row.asset_id === id));
+    choose(index, whole ? null : groups[index]?.points.find(({row}) => row.asset_id === id));
+    const lit = new Set(whole ? groups[index].points.map(({row}) => row.asset_id) : [id]);
+    for (const item of places.querySelectorAll("[data-plant]")) item.className = lit.has(item.dataset.plant) ? "on" : "";
+  };
+  highlight = show;
+  svg.addEventListener("mousedown", event => event.preventDefault());
+  svg.addEventListener("pointermove", point);
+  svg.addEventListener("pointerleave", () => highlight(null));
+  svg.addEventListener("blur", () => highlight(null));
+  svg.addEventListener("click", event => {
+    const index = nearest(event);
+    if (index >= 0) enter(index);
+  });
+  svg.addEventListener("keydown", event => {
+    const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[event.key];
+    if (step) {
+      const index = (chosen + step + groups.length + (chosen < 0 && step < 0 ? 1 : 0)) % groups.length;
+      highlight(groups[index].points[0].row.asset_id, groups[index].points.length > 1);
+    } else if (event.key === "Enter" && chosen >= 0) enter(chosen);
+    else if (event.key === "Escape") highlight(null);
+    else return;
+    event.preventDefault();
+  });
+  return map;
+}
+
+function mapKeys(missing) {
+  const legend = element("ul", null, "keys");
+  legend.append(...["계량 없음·지시 실패", "출력 이상", "정상"].map((text, level) => {
+    const item = element("li", element("i", null, `s${level}`));
+    item.append(text);
+    return item;
+  }));
+  if (missing) legend.append(element("li", `위치 미등록 ${rounded(missing)}곳`));
+  return legend;
+}
+
+function missingSites(ranking, sites) {
+  return ranking.filter(row => !Object.hasOwn(sites, row.asset_id)).length;
+}
+
+function plantStatus(row) {
+  return row.abnormal.map(code => label(abnormal, code)).join(", ") || "정상";
+}
+
+function outputBox(overview, instructions, trend, basis) {
+  const node = box("총 출력 추이 (kW)", "output");
+  if (!trend) {
+    node.append(empty("추이를 불러오지 못했습니다. 자동으로 다시 시도합니다."));
+    return node;
+  }
+  const beside = window.innerWidth >= 1700 ? 414 : window.innerWidth >= 1360 ? 334 : 0;
+  const width = view.parentElement.clientWidth - beside;
+  node.append(...outputChart(trend, {
+    bands: instructions.filter(row => !["expired", "accepted"].includes(row.status)),
+    fleet: true, height: 172, width: width + 6, note: point => `${rounded(point.plant_count)}곳`,
+  }));
+  const points = trend.filter(point => point.power_kw != null).map(point => ({at: point.minute, kw: Number(point.power_kw)}));
+  if (!points.length) return node;
+  const highest = points.reduce((a, b) => (b.kw > a.kw ? b : a));
+  const lowest = points.reduce((a, b) => (b.kw < a.kw ? b : a));
+  const totals = element("dl", null, "totals");
+  for (const [name, value, detail] of [
+    ["현재", basis ? overview.total_power_kw : null, basis ? `${clockTime(new Date(basis))} 기준` : "최신 계량 없음"],
+    ["60분 평균", points.reduce((all, point) => all + point.kw, 0) / points.length, `${clock.format(new Date(points[0].at))} ~ ${clock.format(new Date(points.at(-1).at))}`],
+    ["최고", highest.kw, clock.format(new Date(highest.at))], ["최저", lowest.kw, clock.format(new Date(lowest.at))],
+  ]) {
+    const item = element("div", element("dt", name));
+    item.firstChild.append(element("span", detail));
+    item.append(element("dd", quantity(rounded(value), "kW")));
+    totals.append(item);
+  }
+  node.querySelector("details").before(totals);
   return node;
 }
 
@@ -272,140 +817,286 @@ function ackRate(row) {
   return target ? `${(Number(row.dispatched_kw) / target * 100).toFixed(1)}%` : "—";
 }
 
-function overviewPage([overview, instructions, ranking, anomalies, trend], basis) {
-  const bands = instructions.filter(row => !["expired", "accepted"].includes(row.status));
-  const top = element("div", summary(overview, instructions, ranking, basis), "top");
-  top.append(panel("총 출력 추이", "최근 60분 / 1분 평균 / kW", ...(trend ? outputChart(trend, {
-    bands, fleet: true, height: 318, width: view.clientWidth - (window.innerWidth > 1000 ? 292 : 0) - 26,
-    note: point => `${rounded(point.plant_count)}개소 집계`,
-  }) : [empty("추이를 불러오지 못했습니다. 자동으로 다시 시도합니다.")])));
-  const recent = panel("감축 지시", link("전체 보기", "#/instructions"), table("감축 지시",
-    [["지시 ID", "id"], ["상태"], ["적용 구간"], ["배분 방식", "minor"], ["목표 (kW)", "num"], ["ACK 감축량 (kW)", "num"],
-      ["목표 대비", "num"], ["관측 감축량 (kW)", "num"], ["접수 시각", "minor"]],
-    instructions.slice(0, 8).map(row => [
-      instructionLink(row.instruction_id), state(row.status), shortInterval(row), label(modes, row.allocation_mode),
-      number(row.target_reduction_kw), number(row.dispatched_kw), ackRate(row),
-      number(row.observed_reduction_kw), time(row.received_at),
-    ]), "접수된 지시가 없습니다."));
-  const troubled = ranking.filter(row => row.abnormal.length);
-  const plants = panel("이상 발전소", troubled.length ? link(`전체 ${troubled.length}개소`, "#/plants?abnormal=1") : null,
-    table("이상 발전소", [["발전소", "id"], ["사유", "wrap"], ["현재 출력 (kW)", "num"], ["설비 용량 (kW)", "num"]],
-      troubled.slice(0, 6).map(row => [
-        plantLink(row.asset_id), abnormalList(row.abnormal), number(row.current_power_kw), number(row.capacity_kw),
-      ]), "이상 상태인 발전소가 없습니다."));
-  const incidents = panel("최근 60분 사건", anomalies.length ? link(`전체 ${anomalies.length}건`, "#/incidents") : null,
-    table("최근 60분 사건", [["종료"], ["발전소", "id"], ["유형"], ["측정값", "wrap"]],
-      anomalies.slice(0, 6).map(row => [
-        clock.format(new Date(row.window_end)), plantLink(row.routing_key), label(abnormal, row.kind), incidentText(row.details),
-      ]), "최근 60분 동안 발생한 사건이 없습니다."));
-  const halves = element("div", plants, "halves");
-  halves.append(incidents);
-  return [top, recent, halves];
+const instructionColumns = [["지시 ID", "id"], ["접수"], ["적용 구간"], ["목표 kW", "num"], ["ACK kW", "num"],
+  ["ACK 비율", "num"], ["관측 kW", "num"], ["상태", "after"]];
+
+function instructionValues(row) {
+  const received = new Date(row.received_at);
+  const from = new Date(row.valid_from);
+  const until = new Date(row.valid_until);
+  const span = day(received) === day(from) && day(from) === day(until)
+    ? `${clock.format(from)}~${clock.format(until)}` : shortInterval(row);
+  return [instructionLink(row.instruction_id), `${day(received)} ${clock.format(received)}`, span,
+    compact(row.target_reduction_kw), compact(row.dispatched_kw), ackRate(row), compact(row.observed_reduction_kw), state(row.status)];
+}
+
+function overviewPage([overview, instructions, ranking, incidents, trend, sites, latest, previous], basis) {
+  const recent = box("최근 감축 지시", "recent", table("최근 감축 지시", instructionColumns,
+    instructions.slice(0, window.matchMedia(narrow).matches ? 4 : 5).map(instructionValues), "접수된 지시가 없습니다."));
+  recent.querySelector("h3").append(link("전체", "#/instructions"));
+  const map = plantMap(ranking, sites, [-90, 341], () => { location.hash = "#/plants"; });
+  if (map) map.append(mapKeys(missingSites(ranking, sites)));
+  const [assigned] = assignedInstructions(instructions);
+  const left = element("div", element("h2", "자원 현황", "unseen"), "left");
+  left.append(
+    grid("trio", resourceBox(overview, ranking, trend, basis), outcomeBox(overview, assigned, latest, previous), troubleBox(overview, incidents)),
+    grid("duo", resultBox(assigned, latest), runningBox(instructions)),
+    outputBox(overview, instructions, trend, basis), recent);
+  const joined = element("div", element("header", element("h3", map ? "발전소 위치 및 이상" : "사업자별 용량")), "joined");
+  joined.append(map ?? shareDonut(ranking), troubledTable(ranking), timeline(incidents));
+  const right = element("div", joined, "right");
+  return [grid("board", left, right)];
+}
+
+function assignedInstructions(instructions) {
+  return instructions.filter(row => ["dispatching", "dispatched", "partially_dispatched"].includes(row.status)).slice(0, 2);
+}
+
+function latestDispatched([, instructions]) {
+  return assignedInstructions(instructions).map(row => `/api/instructions/${encodeURIComponent(row.instruction_id)}`);
+}
+
+function parameters() {
+  return new URLSearchParams(location.hash.split("?", 2)[1]);
+}
+
+function remember(path, values) {
+  const query = new URLSearchParams(Object.entries(values).filter(([, value]) => value)).toString();
+  history.replaceState(null, "", `#${path}${query && `?${query}`}`);
+}
+
+function inPeriod(row, period) {
+  const received = Date.parse(row.received_at);
+  if (period === "24h") return received >= Date.now() - 1440 * minute;
+  return period !== "today" || received >= new Date().setHours(0, 0, 0, 0);
 }
 
 function instructionsPage([instructions]) {
-  return [panel("지시 목록", "최근 접수 순, 최대 50건", table("감축 지시",
-    [["지시 ID", "id"], ["상태"], ["배분 방식", "minor"], ["목표 (kW)", "num"], ["ACK 감축량 (kW)", "num"],
-      ["관측 감축량 (kW)", "num"], ["적용 구간"], ["접수 시각", "minor"]],
-    instructions.map(row => [
-      instructionLink(row.instruction_id), state(row.status), label(modes, row.allocation_mode),
-      number(row.target_reduction_kw), number(row.dispatched_kw), number(row.observed_reduction_kw),
-      interval(row), time(row.received_at),
-    ]), "접수된 지시가 없습니다."))];
+  const status = instructionTools.elements.status.value;
+  const period = instructionTools.elements.period.value;
+  const rows = instructions.filter(row => (!status || row.status === status) && inPeriod(row, period));
+  const summary = status || period ? `최근 접수 200건 안에서 ${rows.length}건` : `최근 접수 ${rows.length}건 (최대 50건)`;
+  if (instructionCount.textContent !== summary) instructionCount.textContent = summary;
+  return [element("section", table("감축 지시", instructionColumns, rows.map(instructionValues),
+    status || period ? "조건에 맞는 지시가 없습니다. 상태나 기간을 바꿔 보세요." : "접수된 지시가 없습니다."), "card flat")];
 }
 
-function plantsPage([ranking]) {
-  const text = plantTools.elements.text.value.trim().toLowerCase();
-  const onlyAbnormal = plantTools.elements.abnormal.checked;
-  const rows = ranking.filter(row => (!onlyAbnormal || row.abnormal.length)
-    && (row.asset_id.toLowerCase().includes(text) || row.tenant_id.toLowerCase().includes(text)));
+const plantColumns = [
+  ["발전소", "id", "id", row => row.asset_id], ["위치", "", "place", row => row.place], ["사업자", "", "tenant", row => row.tenant_id],
+  ["용량 kW", "num", "capacity", row => Number(row.capacity_kw), true],
+  ["현재 kW", "num", "power", row => (row.abnormal.includes("no_telemetry") ? null : Number(row.current_power_kw)), true],
+  ["상태", "after", "state", row => urgency(row)], ["감축 순번", "num", "rank", row => row.rank_order],
+  ["누적 감축 kW", "num", "reduction", row => Number(row.cumulative_reduction_kw), true],
+  ["마지막 감축 라운드", "after", "round", row => row.last_curtailed_round_at && Date.parse(row.last_curtailed_round_at), true],
+  ["마지막 ACK", "", "ack", row => row.last_acked_at && Date.parse(row.last_acked_at), true],
+];
+
+function plantRows([ranking, sites]) {
+  const {text, abnormal: choice, reason} = plantTools.elements;
+  const words = text.value.trim().toLowerCase();
+  const rows = ranking.map(row => ({...row, place: sites?.[row.asset_id]?.name}))
+    .filter(row => (!choice.value || (choice.value === "1") === row.abnormal.length > 0) && (!reason.value || row.abnormal.includes(reason.value))
+      && [row.asset_id, row.tenant_id, row.place ?? ""].some(value => value.toLowerCase().includes(words)));
+  const value = plantColumns.find(column => column[2] === plantOrder.key)[3];
+  const direction = plantOrder.descending ? -1 : 1;
+  return rows.toSorted((left, right) => {
+    const [a, b] = [value(left), value(right)];
+    if (a == null || b == null) return (a == null) - (b == null);
+    return a === b ? 0 : a < b ? -direction : direction;
+  });
+}
+
+function rememberPlants() {
+  const {key, descending} = plantOrder;
+  const {text, abnormal: choice, reason} = plantTools.elements;
+  remember("/plants", {
+    q: text.value.trim(), abnormal: reason.value || choice.value,
+    sort: key === "state" && !descending ? "" : key, desc: descending ? "1" : "",
+  });
+}
+
+function choosePlantOrder([, , key, , largestFirst]) {
+  plantOrder = {key, descending: plantOrder.key === key ? !plantOrder.descending : Boolean(largestFirst)};
+  plantPageNumber = 0;
+  rememberPlants();
+  render();
+}
+
+function meter(part) {
+  const bar = element("div", element("i"), "meter");
+  bar.firstChild.style.width = `${Math.max(0, Math.min(100, part * 100))}%`;
+  return bar;
+}
+
+function placesCard(ranking, sites) {
+  const map = plantMap(ranking, sites, [-8, 264], ids => {
+    group = new Set(ids);
+    render();
+  });
+  const measured = ranking.map(row => ({row, name: sites?.[row.asset_id]?.name, level: urgency(row),
+    kw: row.abnormal.includes("no_telemetry") ? null : Number(row.current_power_kw)})).sort(byConcern);
+  if (!map) {
+    const first = measured.filter(point => point.kw != null).sort((a, b) => b.kw - a.kw).slice(0, 8);
+    const bars = element("ul", null, "bars");
+    bars.append(...first.map(({row, kw}) => {
+      const item = element("li", plantLink(row.asset_id));
+      item.append(meter(kw / (first[0].kw || 1)), element("b", `${decimals(kw, 1)} kW`));
+      return item;
+    }));
+    return grid("half", panel("사업자별 용량", null, shareDonut(ranking)),
+      panel("발전소별 현재 출력", first.length ? `상위 ${first.length}곳` : null, first.length ? bars : empty("최신 계량이 없습니다.")));
+  }
+  const shown = group ? measured.filter(({row}) => group.has(row.asset_id)) : measured;
+  const list = element("ul", null, "scroll rows");
+  list.tabIndex = 0;
+  list.setAttribute("aria-label", "발전소 위치와 출력");
+  list.append(...shown.slice(0, 50).map(({row, name, kw}) => {
+    const item = element("li", plantLink(row.asset_id));
+    item.dataset.plant = row.asset_id;
+    const [reason] = row.abnormal.toSorted((a, b) => severe.has(b) - severe.has(a));
+    const status = element("span", reason && indicator(severe.has(reason) ? "bad" : "warn", brieflyAbnormal[reason]));
+    status.title = plantStatus(row);
+    item.append(element("span", `${name ?? "위치 미등록"} · ${row.tenant_id}`, "where"), status, element("b", kw == null ? "—" : `${decimals(kw, 1)} kW`));
+    return item;
+  }));
+  if (shown.length > 50) list.append(element("li", `외 ${rounded(shown.length - 50)}곳는 아래 표에 있습니다.`, "note"));
+  const head = element("header", element("h2", group ? `선택한 지점 ${rounded(shown.length)}곳` : "발전소 위치"));
+  if (group) {
+    const back = element("button", "전체 보기", "btn sm");
+    back.type = "button";
+    back.addEventListener("click", () => {
+      group = null;
+      render();
+    });
+    head.append(back);
+  }
+  const side = element("div", head, "side-list");
+  const keys = mapKeys(missingSites(ranking, sites));
+  keys.append(element("li", "원 크기는 현재 출력"));
+  side.append(keys, list);
+  const card = element("section", map, "card places");
+  card.append(side);
+  return card;
+}
+
+function plantsPage([ranking, sites]) {
+  places.replaceChildren(placesCard(ranking, sites));
+  const rows = plantRows([ranking, sites]);
   const plantsPerPage = window.matchMedia(narrow).matches ? 20 : 50;
   const pages = Math.max(1, Math.ceil(rows.length / plantsPerPage));
   plantPageNumber = Math.min(plantPageNumber, pages - 1);
   const first = plantPageNumber * plantsPerPage;
-  const summary = `전체 ${ranking.length}개소 중 ${rows.length}개소`;
+  const updated = Math.max(...ranking.map(row => Date.parse(row.updated_at)));
+  const summary = `전체 ${rounded(ranking.length)}곳 중 ${rounded(rows.length)}곳${ranking.length ? ` · 순번표 갱신 ${time(updated)}` : ""}`;
   if (plantCount.textContent !== summary) plantCount.textContent = summary;
-  const grid = table("발전소 순번표",
-    [["발전소", "id"], ["순번", "num"], ["사업자"], ["현재 출력 (kW)", "num"], ["설비 용량 (kW)", "num"],
-      ["누적 감축량 (kW)", "num"], ["이상 사유", "wrap"], ["마지막 감축 라운드"], ["마지막 ACK", "minor"], ["갱신 시각", "minor"]],
-    rows.slice(first, first + plantsPerPage).map(row => [
-      plantLink(row.asset_id), row.rank_order, row.tenant_id,
-      number(row.current_power_kw), number(row.capacity_kw), number(row.cumulative_reduction_kw), abnormalList(row.abnormal),
-      time(row.last_curtailed_round_at), time(row.last_acked_at), time(row.updated_at),
-    ]), ranking.length ? "조건에 맞는 발전소가 없습니다." : "저장된 순번표가 없습니다.");
-  const node = element("section", grid, "panel");
+  const plantState = row => {
+    const list = row.abnormal.length ? abnormalList(row.abnormal) : element("span", indicator("plain", "정상"), "tags");
+    if (updated - Date.parse(row.updated_at) > lateAfter) list.append(indicator("warn", `${clock.format(new Date(row.updated_at))} 이후 갱신 멈춤`));
+    return list;
+  };
+  const cell = {id: row => plantLink(row.asset_id), place: row => row.place ?? "—", tenant: row => row.tenant_id, state: plantState,
+    rank: row => row.rank_order, power: output, capacity: row => decimals(row.capacity_kw, 1), reduction: row => compact(row.cumulative_reduction_kw),
+    round: row => time(row.last_curtailed_round_at), ack: row => time(row.last_acked_at)};
+  const columns = plantColumns.filter(([, , key]) => key !== "place" || (sites && Object.keys(sites).length));
+  const listing = table("발전소 순번표", columns,
+    rows.slice(first, first + plantsPerPage).map(row => columns.map(([, , key]) => cell[key](row))),
+    ranking.length ? "조건에 맞는 발전소가 없습니다." : "순번표가 아직 만들어지지 않았습니다.",
+    {index: columns.findIndex(([, , key]) => key === plantOrder.key), descending: plantOrder.descending, choose: index => choosePlantOrder(columns[index])});
+  const node = element("section", listing, "card flat roomy");
   if (pages > 1) {
     const pager = element("div", null, "pager");
     const turn = (name, step, disabled) => {
-      const button = element("button", name, "secondary");
+      const button = element("button", name, "btn sm");
       button.type = "button";
       button.disabled = disabled;
       button.addEventListener("click", () => { plantPageNumber += step; render(); });
       return button;
     };
-    pager.append(`${first + 1}–${Math.min(first + plantsPerPage, rows.length)} / ${rows.length}`,
+    pager.append(`${first + 1}–${Math.min(first + plantsPerPage, rows.length)} / ${rounded(rows.length)}`,
       turn("이전", -1, plantPageNumber === 0), turn("다음", 1, plantPageNumber === pages - 1));
     node.append(pager);
   }
   return [node];
 }
 
+function savePlants() {
+  const quote = value => {
+    const text = String(value ?? "");
+    return `"${(typeof value === "string" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
+  };
+  const rows = plantRows(rendered.data).map(row => [row.asset_id, row.place, row.tenant_id, Number(row.capacity_kw),
+    row.abnormal.includes("no_telemetry") ? "" : Number(row.current_power_kw), plantStatus(row), row.rank_order,
+    Number(row.cumulative_reduction_kw), row.last_curtailed_round_at, row.last_acked_at]);
+  const text = [plantColumns.map(([name]) => name), ...rows].map(row => row.map(quote).join(",")).join("\r\n");
+  const now = new Date();
+  const file = element("a");
+  file.href = URL.createObjectURL(new Blob(["\ufeff", text], {type: "text/csv"}));
+  file.download = `plants-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+  file.click();
+  window.setTimeout(() => URL.revokeObjectURL(file.href), 10_000);
+}
+
 function incidentsPage([overview, anomalies]) {
   return [
-    panel("현재 이상 상태", "발전소 수, 사유가 여러 개면 중복 집계", counts(overview.abnormal_counts, abnormal)),
-    panel("최근 60분 사건", `${anomalies.length}건`, table("최근 60분 사건",
+    panel("사유별 이상 발전소", "한 발전소가 여러 사유에 들 수 있습니다", cells(["no_telemetry", "command_failed", "drop", "over_capacity"].map(code => {
+      const count = overview.abnormal_counts[code] ?? 0;
+      return [abnormal[code], count ? link(`${rounded(count)}곳`, `#/plants?abnormal=${code}`) : "0곳"];
+    }))),
+    panel("최근 24시간 사건", anomalies ? `${anomalies.length}건` : "", !anomalies ? empty("사건을 불러오지 못했습니다. 잠시 후 다시 시도합니다.") : table("최근 24시간 사건",
       [["발전소", "id"], ["유형"], ["시작"], ["종료"], ["측정값", "wrap"]],
       anomalies.map(row => [
         plantLink(row.routing_key), indicator("warn", label(abnormal, row.kind), row.kind), time(row.window_start),
         time(row.window_end), incidentText(row.details),
-      ]), "최근 60분 동안 발생한 사건이 없습니다.")),
+      ]), "최근 24시간 동안 발생한 사건이 없습니다.")),
   ];
 }
 
-const commandColumns = [["배정량 (kW)", "num"], ["전송 상태"], ["전송 시각"], ["ACK 시각"],
-  ["기대 감축량 (kW)", "num"], ["관측 감축량 (kW)", "num"], ["판정"]];
+const commandColumns = [["배정량 kW", "num"], ["전송 상태"], ["전송 시각"], ["ACK 시각"],
+  ["기대 감축량 kW", "num"], ["관측 감축량 kW", "num"], ["판정"]];
 
-function commandValues(row) {
+function commandValues(row, clockOnly) {
+  const when = value => (clockOnly && value ? clockTime(new Date(value)) : time(value));
   return [
-    number(row.reduction_kw), state(row.status), time(row.sent_at), time(row.acked_at),
+    number(row.reduction_kw), state(row.status), when(row.sent_at), when(row.acked_at),
     number(row.expected_kw), number(row.observed_reduction_kw), state(row.verdict),
   ];
 }
 
 function reductionBars(row) {
-  const entries = [["목표", row.target_reduction_kw, "#9aa1ab"], ["ACK 감축량", row.dispatched_kw, "#2b5797"],
-    ["관측 감축량", row.observed_reduction_kw, "#2b5797"]];
+  const entries = [["목표", row.target_reduction_kw], ["ACK 감축량", row.dispatched_kw], ["관측 감축량", row.observed_reduction_kw]];
   const largest = Math.max(...entries.map(([, value]) => Number(value)));
   const target = Number(row.target_reduction_kw);
-  const bars = element("div", null, "bars");
-  for (const [name, value, fill] of entries) {
-    const bar = shape("svg", {"aria-hidden": "true"});
-    const share = largest > 0 ? Math.max(0, Number(value)) / largest * 100 : 0;
-    bar.append(shape("rect", {width: `${share}%`, height: 12, fill}));
-    const ratio = value == null || !target ? "—" : `${(Number(value) / target * 100).toFixed(1)}%`;
-    bars.append(element("span", name), bar, element("b", power(value)), element("i", ratio));
-  }
+  const bars = element("div", null, "funnel amounts");
+  entries.forEach(([name, value], index) => {
+    const line = element("div", element("span", name));
+    const bar = element("i", null, index ? "" : "goal");
+    bar.style.width = `${largest > 0 ? Math.max(0, Number(value)) / largest * 100 : 0}%`;
+    line.append(bar, element("b", power(value)),
+      element("em", value == null || !target ? "—" : `${(Number(value) / target * 100).toFixed(1)}%`));
+    bars.append(line);
+  });
   return bars;
 }
 
 function verdictSummary(commands) {
   const names = [["met", "이행"], ["not_met", "미이행"], ["no_data", "계량 없음"], [null, "판정 없음"]];
-  return [`${commands.length}개소`, ...names.map(([code, name]) => [name, commands.filter(row => row.verdict === code).length])
+  return [`${commands.length}곳`, ...names.map(([code, name]) => [name, commands.filter(row => row.verdict === code).length])
     .filter(([, count]) => count).map(([name, count]) => `${name} ${count}`)].join(" · ");
 }
 
 function instructionPage([row]) {
+  const outcome = element("div", element("h3", `이행 결과 ${rounded(row.commands.length)}곳`));
+  outcome.append(row.commands.length ? segments(outcomes(row.commands), true) : empty("아직 전송된 명령이 없습니다."));
   return [
-    element("section", strip([
+    panel("목표 대비 감축량", null, cells([
       ["상태", state(row.status)], ["배분 방식", label(modes, row.allocation_mode)],
       ["적용 구간", interval(row)], ["접수 시각", time(row.received_at)],
-    ]), "panel"),
-    panel("목표 대비 감축량", null, reductionBars(row)),
+    ]), grid("wide apart", reductionBars(row), outcome)),
     panel("발전소별 전송 및 이행", row.commands.length ? verdictSummary(row.commands) : null, table("발전소별 전송 및 이행",
       [["발전소", "id"], ...commandColumns],
       row.commands.map(command => [plantLink(command.asset_id, row.instruction_id), ...commandValues(command)]),
       "아직 전송된 명령이 없습니다.")),
-    panel("배분에서 제외된 발전소", row.allocation_exclusions.length ? `${row.allocation_exclusions.length}개소` : null,
+    panel("배분에서 제외된 발전소", row.allocation_exclusions.length ? `${row.allocation_exclusions.length}곳` : null,
       table("배분에서 제외된 발전소", [["발전소", "id"], ["보류 사유", "wrap"]],
         row.allocation_exclusions.map(exclusion => [
           plantLink(exclusion.asset_id, row.instruction_id), abnormalList(exclusion.reasons),
@@ -422,8 +1113,8 @@ function outputChart(series, {measurement, bands = [], fleet, note, height = 260
   const points = series.filter(point => point.power_kw != null)
     .map(point => ({at: Date.parse(point.minute), kw: Number(point.power_kw), text: fleet ? `${rounded(point.power_kw)} kW` : power(point.power_kw), note: note?.(point)}));
   if (!points.length) return [empty("해당 구간의 계량이 없습니다.")];
-  const width = Math.max(280, available ?? view.clientWidth - 26);
-  const left = 60, right = width - 12, top = 24, bottom = height - 28;
+  const width = Math.max(280, (available ?? view.parentElement.clientWidth) - 38);
+  const left = 56, right = width - 12, top = 12, bottom = height - 28;
   const first = points[0].at;
   const span = points.at(-1).at - first || minute;
   const peak = Math.max(...points.map(point => point.kw)) || 1;
@@ -432,24 +1123,19 @@ function outputChart(series, {measurement, bands = [], fleet, note, height = 260
   const x = at => left + (right - left) * (at - first) / span;
   const y = kw => bottom - (bottom - top) * kw / ceiling;
   const svg = shape("svg", {viewBox: `0 0 ${width} ${height}`, height, tabindex: 0, role: "img",
-    "aria-label": `분 단위 평균 출력 그래프. 최대 ${amount.format(peak)} kW. 좌우 화살표로 분별 값을 볼 수 있습니다.`});
+    "aria-label": `1분 평균 출력 그래프. 최대 ${amount.format(peak)} kW. 좌우 화살표로 분별 값을 볼 수 있습니다.`});
 
-  let labelled = -Infinity;
+  const spans = [];
   for (const command of bands.toSorted((a, b) => Date.parse(a.valid_from) - Date.parse(b.valid_from))) {
     const from = Math.max(left, x(Date.parse(command.valid_from)));
     const until = Math.min(right, x(Date.parse(command.valid_until)));
-    if (until > from) {
-      svg.append(shape("rect", {class: "band", x: from, y: top, width: until - from, height: bottom - top}));
-      if (from >= labelled) {
-        const position = Math.min(from + 6, right - 84);
-        svg.append(shape("text", {x: position, y: top - 8}, "감축 적용 구간"));
-        labelled = position + 96;
-      }
-    }
+    if (until <= from) continue;
+    if (spans.length && from <= spans.at(-1)[1] + 1) spans.at(-1)[1] = Math.max(spans.at(-1)[1], until);
+    else spans.push([from, until]);
   }
-  for (let value = 0; value <= ceiling + step / 2; value += step) {
-    svg.append(shape("path", {class: value ? "grid" : "axis", d: `M${left} ${y(value)}H${right}`}),
-      shape("text", {x: left - 8, y: y(value) + 4, "text-anchor": "end"}, amount.format(value)));
+  for (const [from, until] of spans) {
+    svg.append(shape("rect", {class: "band", x: from, y: top, width: until - from, height: bottom - top}));
+    if (from === spans.find(([start, end]) => end - start > 56)?.[0]) svg.append(shape("text", {class: "band-label", x: from + 6, y: top + 14}, "감축 지시"));
   }
   const spacing = [1, 2, 5, 10, 15, 30, 60, 120, 240, 480, 1440]
     .find(size => span / (size * minute) <= width / 80) * minute || span;
@@ -458,16 +1144,31 @@ function outputChart(series, {measurement, bands = [], fleet, note, height = 260
   }
 
   let path = "";
+  let area = "";
   points.forEach((point, index) => {
     const joined = index && point.at - points[index - 1].at <= 1.5 * minute;
     path += `${joined ? "L" : "M"}${x(point.at).toFixed(1)} ${y(point.kw).toFixed(1)}`;
+    area += `${joined ? "L" : `M${x(point.at).toFixed(1)} ${bottom}L`}${x(point.at).toFixed(1)} ${y(point.kw).toFixed(1)}`;
     const next = points[index + 1];
     const last = !next || next.at - point.at > 1.5 * minute;
+    if (last) area += `V${bottom}Z`;
     if (!joined && last) {
       svg.append(shape("circle", {class: "dot", cx: x(point.at), cy: y(point.kw), r: 4}));
     }
   });
-  svg.append(shape("path", {class: "line", d: path}));
+  const fade = shape("linearGradient", {id: "fade", x1: 0, y1: 0, x2: 0, y2: 1});
+  fade.append(shape("stop", {class: "from", offset: 0}), shape("stop", {class: "to", offset: 1}));
+  svg.prepend(fade);
+  svg.append(shape("path", {class: "under", d: area}), shape("path", {class: "area", d: area}));
+  for (let value = 0; value <= ceiling + step / 2; value += step) {
+    svg.append(shape("path", {class: "grid", d: `M${left} ${y(value)}H${right}`}),
+      shape("text", {x: left - 8, y: y(value) + 4, "text-anchor": "end"}, amount.format(value)));
+  }
+  for (const [from, until] of spans) {
+    svg.append(shape("rect", {class: "span", x: from, y: bottom - 3, width: until - from, height: 3}));
+  }
+  svg.append(shape("path", {class: "line", d: path}),
+    shape("circle", {class: "dot", cx: x(points.at(-1).at), cy: y(points.at(-1).kw), r: 5}));
   if (measurement) {
     for (const [name, at, kw] of [["기준", measurement.baseline_at, measurement.baseline_power_kw],
       ["관측", measurement.observed_at, measurement.observed_power_kw]]) {
@@ -495,10 +1196,12 @@ function outputChart(series, {measurement, bands = [], fleet, note, height = 260
     dot.setAttribute("cx", x(point.at));
     dot.setAttribute("cy", y(point.kw));
     cross.style.display = dot.style.display = "";
-    tip.replaceChildren(element("b", point.text), [clock.format(point.at), point.note].filter(Boolean).join(" · "));
+    const applied = bands.some(row => Date.parse(row.valid_from) <= point.at && point.at < Date.parse(row.valid_until));
+    tip.replaceChildren(element("b", clock.format(point.at)), lines([["출력", point.text],
+      ...(point.note ? [["집계", point.note]] : []), ...(applied ? [["감축 지시", "적용 중"]] : [])]));
     tip.hidden = false;
-    const offset = x(point.at) + 16;
-    tip.style.left = `${offset + 12 + tip.offsetWidth > width ? offset - 12 - tip.offsetWidth : offset + 12}px`;
+    const position = x(point.at);
+    tip.style.left = `${position + 16 + tip.offsetWidth > width ? position - 16 - tip.offsetWidth : position + 16}px`;
   };
   const hide = () => {
     cross.style.display = dot.style.display = "none";
@@ -526,46 +1229,218 @@ function outputChart(series, {measurement, bands = [], fleet, note, height = 260
   const values = element("details");
   values.open = chartTableOpen;
   values.addEventListener("toggle", () => { chartTableOpen = values.open; });
-  values.append(element("summary", "수치 보기"), table("분별 평균 출력", [["시각"], ["평균 출력 (kW)", "num"]],
+  values.append(element("summary", "수치 보기"), table("분별 평균 출력", [["시각"], ["평균 출력 kW", "num"]],
     series.map(point => [time(point.minute), number(point.power_kw)]), ""));
-  return [chart, values];
+  if (spans.length < 2) return [chart, values];
+  const legend = element("ul", null, "keys center");
+  const item = element("li", element("i", null, "band"));
+  item.append("감축 지시 구간");
+  legend.append(item);
+  return [chart, legend, values];
 }
 
 function reasonState(reason) {
-  const kind = reason.code === "met" ? "ok" : label(reasons, reason.code).startsWith("미이행") ? "bad" : "idle";
-  const node = element("p", indicator(kind, label(reasons, reason.code), reason.code), "verdict states");
+  const kind = reason.code === "met" ? "ok" : label(reasons, reason.code).startsWith("미이행") ? "bad" : "mute";
+  const node = element("p", indicator(kind, label(reasons, reason.code), reason.code), "verdict row");
   if (reason.reasons) node.append(abnormalList(reason.reasons));
   return node;
 }
 
 function plantPage([row]) {
   const {ranking, measurement} = row;
-  const page = [element("section", strip([
-    ["현재 출력", power(row.current_power_kw)], ["설비 용량", power(row.capacity_kw)], ["사업자", row.tenant_id],
+  const command = measurement && row.commands.find(item => item.instruction_id === measurement.instruction_id);
+  const silent = ranking?.abnormal.includes("no_telemetry") || row.current_power_kw == null;
+  const title = element("h2", "현재 출력", "metric");
+  if (ranking) title.append(ranking.abnormal.length ? abnormalList(ranking.abnormal) : indicator("plain", "정상"));
+  const value = element("p", silent ? "—" : decimals(row.current_power_kw, 2), "figure");
+  if (!silent) value.append(element("small", "kW"));
+  const now = element("section", title, "card");
+  const room = view.parentElement.clientWidth;
+  now.append(value, element("p", `설비 용량 ${decimals(row.capacity_kw, 2)} kW${!silent && Number(row.capacity_kw) ? `의 ${(Number(row.current_power_kw) / Number(row.capacity_kw) * 100).toFixed(1)}%` : ""} · 그래프는 1분 평균`),
+    ...outputChart(row.series, {width: window.innerWidth > 860 ? (room - 14) * 2 / 3 : room, ...(measurement ? {measurement, bands: command ? [command] : []} : {})}));
+  const facts = cells([
+    ["사업자", row.tenant_id],
     ...(ranking ? [
       ["감축 순번", ranking.rank_order ?? "—"], ["누적 감축량", power(ranking.cumulative_reduction_kw)],
-      ["마지막 ACK", time(ranking.last_acked_at)], ["이상 사유", abnormalList(ranking.abnormal)],
+      ["마지막 감축 라운드", time(ranking.last_curtailed_round_at)], ["마지막 ACK", time(ranking.last_acked_at)],
     ] : [["감축 순번", "순번표에 없음"]]),
-  ]), "panel")];
+  ]);
+  facts.className = "facts";
+  const page = [grid("wide", now, panel("발전소 정보", null, facts))];
   if (measurement) {
-    const command = row.commands.find(item => item.instruction_id === measurement.instruction_id);
-    page.push(
-      panel("지시 이행 결과", instructionLink(measurement.instruction_id), reasonState(row.reason), strip([
-        ["기준 출력", power(measurement.baseline_power_kw)], ["기준 시각", time(measurement.baseline_at)],
-        ["관측 출력", power(measurement.observed_power_kw)], ["관측 시각", time(measurement.observed_at)],
-      ])),
-      panel("지시 전후 출력", "분 단위 평균, kW", ...outputChart(row.series, {measurement, bands: command ? [command] : []})),
-    );
-  } else {
-    page.push(panel("최근 60분 출력", "분 단위 평균, kW", ...outputChart(row.series)));
+    page.unshift(panel("지시 이행 결과", instructionLink(measurement.instruction_id), reasonState(row.reason), cells([
+      ["기준 출력", power(measurement.baseline_power_kw)], ["기준 시각", time(measurement.baseline_at)],
+      ["관측 출력", power(measurement.observed_power_kw)], ["관측 시각", time(measurement.observed_at)],
+    ])));
   }
   page.push(panel("지시 이력", "최근 50건까지", table("지시 이력",
     [["지시 ID", "id"], ["적용 구간"], ...commandColumns, ["그래프"]],
     row.commands.map(command => [
-      instructionLink(command.instruction_id), shortInterval(command), ...commandValues(command),
+      instructionLink(command.instruction_id), shortInterval(command), ...commandValues(command, true),
       plantLink(row.asset_id, command.instruction_id, "보기"),
     ]), "이 발전소에 전송된 지시가 없습니다.")));
   return page;
+}
+
+function elapsed(value, now) {
+  const seconds = Math.max(0, Math.floor((Date.parse(now) - Date.parse(value)) / 1000));
+  if (seconds < 60) return `${seconds}초 전`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}분 전`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}시간 전`;
+  return `${Math.floor(seconds / 86400)}일 전`;
+}
+
+function described(text, original) {
+  const node = element("span", text);
+  if (original) node.append(element("small", original, "original"));
+  return node;
+}
+
+function systemRow(name, at, now, status, ...details) {
+  const cell = element("div", null, "tags");
+  cell.append(...details);
+  return [name, status, at ? time(at) : "—", at ? elapsed(at, now) : "—", details.length ? cell : "—"];
+}
+
+function unknownRow(name, failed) {
+  return systemRow(name, null, null, indicator("mute", "정보 없음"), failed ? "조회하지 못했습니다" : "기록이 없습니다");
+}
+
+function receiving(at, now, fine = "수신 중") {
+  return Date.parse(now) - Date.parse(at) > lateAfter ? indicator("warn", "지연") : indicator("plain", fine);
+}
+
+function archivedHour(name) {
+  const [, year, month, date, hour] = name.match(/^raw_events_(\d{4})(\d{2})(\d{2})(\d{2})$/) ?? [];
+  return year ? `${time(`${year}-${month}-${date}T${hour}:00:00Z`).slice(0, -3)}부터 1시간 분량` : name;
+}
+
+function systemPage([system]) {
+  const {items, checked_at: now} = system;
+  const {metering, summary, dispatch, leases, archive, quarantine} = items;
+  const rows = [];
+  rows.push(metering?.last_event_at
+    ? systemRow("계량 수신", metering.last_event_at, now, receiving(metering.last_event_at, now),
+      metering.silent_count
+        ? link(`최근 계량 없는 발전소 ${rounded(metering.silent_count)}곳 / ${rounded(metering.plant_count)}곳`, "#/plants?abnormal=no_telemetry")
+        : `발전소 ${rounded(metering.plant_count)}곳 모두 최근 계량 있음`)
+    : unknownRow("계량 수신", !metering));
+  rows.push(summary?.last_minute
+    ? systemRow("1분 집계", summary.last_minute, now, receiving(summary.last_minute, now, "집계 중"), "마지막으로 집계된 분")
+    : unknownRow("1분 집계", !summary));
+  const waiting = dispatch ? `전송 대기 명령 ${rounded(dispatch.pending_commands)}건` : null;
+  if (dispatch?.leaders.length) {
+    for (const {holder, generation, acquired_at: at} of dispatch.leaders) {
+      rows.push(systemRow("감축 지시 처리", at, now, indicator("plain", "담당 지정"), described(`${waiting} · 기록은 담당이 정해진 시각`, `${holder}, generation ${generation}`)));
+    }
+  } else {
+    rows.push(dispatch ? systemRow("감축 지시 처리", null, now, indicator("mute", "정보 없음"), `담당 기록 없음 · ${waiting}`)
+      : unknownRow("감축 지시 처리", true));
+  }
+  if (leases?.length) {
+    for (const lease of leases) {
+      const status = lease.fenced ? indicator("bad", "차단됨") : lease.holder ? indicator("plain", "권한 보유") : indicator("mute", "권한 없음");
+      rows.push(systemRow("사이트 권한", lease.renewed_at, now, status, described(lease.fenced ? "이 사이트의 저장과 전송을 막은 상태" : lease.holder ? "이 사이트가 운영을 맡고 있음" : "다른 사이트가 운영을 맡고 있음", `${lease.site_id}, epoch ${lease.epoch}`)));
+    }
+  } else rows.push(unknownRow("사이트 권한", !leases));
+  rows.push(archive?.exported_at
+    ? systemRow("원본 보관", archive.exported_at, now, indicator("plain", "내보냄"), described(`${archivedHour(archive.partition_name)} · ${rounded(archive.rows)}행`, archive.partition_name))
+    : unknownRow("원본 보관", !archive));
+  if (quarantine) {
+    const count = quarantine.day_count;
+    rows.push(systemRow("격리된 입력", quarantine.last_received_at, now, count ? indicator("warn", "확인 필요") : indicator("plain", "없음"),
+      `최근 24시간 ${rounded(count)}건${quarantine.capped ? " 이상" : ""}`));
+  } else rows.push(unknownRow("격리된 입력", true));
+  return [element("section", table("시스템 상태", [["항목"], ["상태"], ["마지막 기록"], ["경과"], ["내용", "wrap"]], rows, ""), "card flat roomy"),
+    element("p", `DB 기록 기준 · 조회 ${clockTime(new Date(now))} · 서비스 실행 여부는 이 화면에서 확인할 수 없습니다`, "src")];
+}
+
+const auditKinds = {
+  instruction: "지시 접수", command: "감축 명령 전송", compliance: "이행 판정",
+  "instruction.allocated": "지시 배분", "instruction.status": "지시 상태 변경",
+};
+const auditOpened = new Set();
+const auditAmounts = {instruction: "목표", command: "배정", compliance: "관측"};
+
+function auditAmount(kind, value) {
+  const node = element("span", `${auditAmounts[kind]} `);
+  node.append(compact(value), " kW");
+  return node;
+}
+
+function auditResults(row) {
+  const results = Object.entries(row.results ?? {});
+  if (!results.length) return "—";
+  const node = element("span", null, "tags");
+  node.append(...results.map(([code, count]) => indicator(kinds[code] ?? "mute",
+    `${label(states, code)}${row.plant_count > 1 ? ` ${rounded(count)}곳` : ""}`, code)));
+  return node;
+}
+
+function auditPlants(row) {
+  if (!row.plant_count) return "—";
+  if (row.plant_count === 1) return plantLink(row.plants[0].asset_id, row.instruction_id);
+  const key = `${row.kind} ${row.instruction_id} ${row.occurred_at}`;
+  const node = element("details", element("summary", `${rounded(row.plant_count)}곳`), "each");
+  node.open = auditOpened.has(key);
+  node.addEventListener("toggle", () => { if (node.open) auditOpened.add(key); else auditOpened.delete(key); });
+  const list = element("ul");
+  for (const plant of row.plants) {
+    const item = element("li", plantLink(plant.asset_id, row.instruction_id));
+    item.append(state(plant.result), auditAmount(row.kind, plant.reduction_kw));
+    list.append(item);
+  }
+  node.append(list);
+  const rest = row.plant_count - row.plants.length;
+  if (rest > 0) node.append(link(`나머지 ${rounded(rest)}곳은 지시 상세에서 보기`, `#/instructions/${encodeURIComponent(row.instruction_id)}`));
+  return node;
+}
+
+function auditPath() {
+  const values = parameters();
+  const query = new URLSearchParams({minutes: values.get("minutes") ?? "1440"});
+  for (const name of ["kind", "page"]) if (values.get(name)) query.set(name, values.get(name));
+  if (values.get("id")) query.set("instruction_id", values.get("id"));
+  return `/api/audit?${query}`;
+}
+
+function auditPage([audit]) {
+  const number = Number(parameters().get("page") ?? 1);
+  const rows = audit.events.map(row => [
+    time(row.occurred_at), label(auditKinds, row.kind),
+    row.instruction_id ? instructionLink(row.instruction_id) : "—", auditPlants(row),
+    row.source ? row.source.toUpperCase() : "—", auditResults(row),
+    row.reduction_kw == null ? "—" : auditAmount(row.kind, row.reduction_kw),
+  ]);
+  const node = element("section", table("감사 기록",
+    [["시각"], ["한 일"], ["지시 ID", "id"], ["발전소", "wrap"], ["접수 경로"], ["현재 결과"], ["감축량", "num"]],
+    rows, number > 1 ? "이 페이지에는 기록이 없습니다." : "조건에 맞는 기록이 없습니다. 기간이나 종류를 바꿔 보세요."), "card flat roomy");
+  if (number > 1 || audit.more) {
+    const pager = element("div", null, "pager");
+    const turn = (name, step, disabled) => {
+      const button = element("button", name, "btn sm");
+      button.type = "button";
+      button.disabled = disabled;
+      button.addEventListener("click", () => openAudit(number + step));
+      return button;
+    };
+    pager.append(`${rounded(number)}페이지`, turn("이전", -1, number <= 1), turn("다음", 1, !audit.more || number >= 100));
+    node.append(pager);
+  }
+  const notes = [
+    audit.instructions_capped && "이 기간의 최근 지시 200건까지만 보여 줍니다. 더 오래된 지시는 ID로 찾으세요.",
+    !audit.control_available && "배분과 상태 변경 기록은 조회하지 못했습니다.",
+  ].filter(Boolean).map(text => element("p", text, "src"));
+  return [...notes, node];
+}
+
+function openAudit(number) {
+  const {id, minutes, kind} = auditTools.elements;
+  const query = new URLSearchParams({minutes: minutes.value});
+  if (kind.value) query.set("kind", kind.value);
+  if (id.value.trim()) query.set("id", id.value.trim());
+  if (number > 1) query.set("page", number);
+  location.hash = `#/audit?${query}`;
 }
 
 function currentRoute() {
@@ -578,11 +1453,14 @@ function currentRoute() {
       : {section: group, parent: "발전소", title: name, reads: [`/api${path}${query ? `?${query}` : ""}`], page: plantPage};
   }
   return {
-    "/": {section: "/", title: "운영 현황", reads: ["/api/overview", "/api/instructions", "/api/ranking", "/api/anomalies", "/api/trend"], page: overviewPage},
-    "/instructions": {section: "instructions", title: "감축 지시", reads: ["/api/instructions"], page: instructionsPage},
-    "/plants": {section: "plants", title: "발전소", reads: ["/api/ranking"], page: plantsPage, tools: true},
-    "/incidents": {section: "incidents", title: "이상 사건", reads: ["/api/overview", "/api/anomalies"], page: incidentsPage},
-  }[path] ?? {title: "화면을 찾을 수 없습니다", reads: [], page: () => [empty("주소를 확인하거나 메뉴에서 화면을 선택하세요.")]};
+    "/": {section: "/", title: "관제 개요", 
+      reads: ["/api/overview", "/api/instructions", "/api/ranking", dayIncidents, "/api/trend", "/api/sites"], follow: latestDispatched, page: overviewPage},
+    "/instructions": {section: "instructions", title: "감축 지시", reads: [query ? "/api/instructions?limit=200" : "/api/instructions"], page: instructionsPage, tools: instructionTools},
+    "/plants": {section: "plants", title: "발전소", reads: ["/api/ranking", "/api/sites"], page: plantsPage, tools: plantTools},
+    "/incidents": {section: "incidents", title: "이상 사건", reads: ["/api/overview", dayIncidents], page: incidentsPage},
+    "/system": {section: "system", title: "시스템 상태", reads: ["/api/system"], age: 10_000, page: systemPage},
+    "/audit": {section: "audit", title: "감사 기록", reads: [auditPath()], age: 10_000, page: auditPage, tools: auditTools},
+  }[path] ?? {title: "화면을 찾을 수 없습니다", reads: [], page: () => [element("p", "주소를 확인하거나 메뉴에서 화면을 선택하세요.", "card empty")]};
 }
 
 async function read(path, signal) {
@@ -592,18 +1470,72 @@ async function read(path, signal) {
   return {data: await response.json(), basis: response.headers.get("X-Jammy-As-Of")};
 }
 
+async function readKept(path, signal, age) {
+  const kept = cached.get(path);
+  if (kept && Date.now() - kept.at < age) return kept.result;
+  const result = await read(path, signal);
+  cached.set(path, {at: Date.now(), result});
+  return result;
+}
+
 function render() {
-  const focusable = "a, .table-wrap, button, summary, .chart > svg";
-  const focused = [...view.querySelectorAll(focusable)].indexOf(document.activeElement);
-  const scrolled = [...view.querySelectorAll(".table-wrap")].map(node => [node.scrollLeft, node.scrollTop]);
+  const areas = [places, view];
+  const all = selector => areas.flatMap(area => [...area.querySelectorAll(selector)]);
+  const focusable = "a, .scroll, button, summary, .chart > svg, .map > svg";
+  const focused = all(focusable).indexOf(document.activeElement);
+  const scrolled = all(".scroll").map(node => [node.scrollLeft, node.scrollTop]);
   view.replaceChildren(...rendered.route.page(rendered.data, rendered.basis));
-  view.querySelectorAll(".table-wrap").forEach((node, index) => node.scrollTo(...(scrolled[index] ?? [0, 0])));
-  if (focused >= 0) view.querySelectorAll(focusable)[focused]?.focus({preventScroll: true});
+  all(".scroll").forEach((node, index) => node.scrollTo(...(scrolled[index] ?? [0, 0])));
+  if (focused >= 0) all(focusable)[focused]?.focus({preventScroll: true});
+}
+
+function showFreshness() {
+  if (!fetchedAt) return;
+  const lag = measuredAt ? Date.now() - Date.parse(measuredAt) : Infinity;
+  const measured = measuredAt && clockTime(new Date(measuredAt));
+  const text = disconnected ? `연결 끊김 · 마지막 조회 ${clockTime(fetchedAt)}`
+    : !measuredAt ? "최신 계량 없음"
+      : lag > lateAfter ? `계량 ${Math.floor(lag / minute)}분 지연 · 기준 ${measured}` : `계량 기준 ${measured}`;
+  if (freshnessText.textContent !== text) freshnessText.textContent = text;
+  freshness.className = disconnected || lag > lateAfter ? "stale" : "";
+}
+
+function received({data, basis}) {
+  const count = data.abnormal_count ?? 0;
+  byId("alarm").hidden = !count;
+  byId("alarm-count").textContent = rounded(count);
+  byId("alarm").title = `이상 발전소 ${rounded(count)}곳`;
+  measuredAt = basis;
+  fetchedAt = new Date();
+  disconnected = false;
+  showFreshness();
+}
+
+async function readMeasured(signal) {
+  try {
+    const result = await read("/api/overview", signal);
+    if (!signal.aborted) received(result);
+  } catch {
+    return;
+  }
+}
+
+async function countIncidents(signal) {
+  try {
+    const {data} = await readKept(dayIncidents, signal, minute);
+    const badge = byId("incident-count");
+    badge.hidden = byId("incident-span").hidden = !data.length;
+    badge.textContent = rounded(data.length);
+    badge.title = `최근 24시간 사건 ${rounded(data.length)}건`;
+  } catch {
+    return;
+  }
 }
 
 function reading() {
   const selection = window.getSelection();
-  return view.querySelector(".chart > svg:hover, .chart > svg:focus")
+  const held = ".chart > svg:hover, .chart > svg:focus-visible, .map > svg:hover, .map > svg:focus-visible";
+  return view.querySelector(held) || places.querySelector(held)
     || (!selection.isCollapsed && view.contains(selection.anchorNode));
 }
 
@@ -612,11 +1544,17 @@ async function refresh() {
   const controller = new AbortController();
   activeRequest = controller;
   const route = currentRoute();
+  const withOverview = route.reads.includes("/api/overview");
+  if (!withOverview) void readMeasured(controller.signal);
+  void countIncidents(controller.signal);
   try {
     const results = await Promise.all(route.reads.map(path => {
-      const result = read(path, controller.signal);
-      return path === "/api/trend" ? result.catch(() => ({data: null})) : result;
+      const result = readKept(path, controller.signal, keepFor[path] ?? route.age ?? 0);
+      return optional.has(path) ? result.catch(() => ({data: null})) : result;
     }));
+    const next = route.follow?.(results.map(result => result.data)) ?? [];
+    results.push(...await Promise.all(next.map((path, index) =>
+      readKept(path, controller.signal, index * minute).catch(() => ({data: null})))));
     if (controller.signal.aborted) return;
     const first = !rendered;
     rendered = {route, data: results.map(result => result.data), basis: results[0]?.basis};
@@ -624,31 +1562,62 @@ async function refresh() {
     title.textContent = route.title;
     loadStatus.className = "";
     loadStatus.textContent = "";
-    freshnessText.textContent = `${clockTime(new Date())} 조회`;
-    freshness.className = "";
+    if (withOverview) received(results[0]);
   } catch (error) {
     if (controller.signal.aborted) return;
     if (error.missing && route.parent) {
       if (loadStatus.className === "failed missing") return;
       loadStatus.className = "failed missing";
       title.textContent = `${route.parent} 조회 결과 없음`;
+      copyId.hidden = true;
       loadStatus.replaceChildren(`ID "${route.title}"에 해당하는 항목이 없습니다. `, link(`${route.parent} 목록으로 이동`, `#/${route.section}`));
       return;
     }
     loadStatus.className = "failed";
     loadStatus.textContent = error instanceof TypeError ? "서버에 연결할 수 없습니다. 자동으로 다시 시도합니다." : error.message;
-    if (freshnessText.textContent) {
-      freshness.className = "stale";
-      freshnessText.textContent = `연결 끊김 (마지막 ${freshnessText.textContent.replace("연결 끊김 (마지막 ", "").replace(")", "")})`;
-    }
+    disconnected = true;
+    showFreshness();
   } finally {
     if (activeRequest === controller) activeRequest = null;
   }
 }
 
 function showClock() {
-  const now = new Date();
-  byId("now").textContent = `${today.format(now)} ${clockTime(now)}`;
+  showFreshness();
+  if (draftId && !timesEdited && !fields.hidden) defaultTimes();
+}
+
+function pick(options, value) {
+  const chosen = [...options].find(option => option.value === value) ?? options[0];
+  chosen.checked = true;
+}
+
+function restoreTools(tools) {
+  const values = parameters();
+  if (tools === instructionTools) {
+    const {status, period} = tools.elements;
+    pick(status, values.get("status"));
+    period.value = values.get("period") ?? "";
+    if (period.selectedIndex < 0) period.value = "";
+    return;
+  }
+  if (tools === auditTools) {
+    const {id, minutes, kind} = tools.elements;
+    id.value = values.get("id") ?? "";
+    minutes.value = values.get("minutes") ?? "1440";
+    if (minutes.selectedIndex < 0) minutes.value = "1440";
+    kind.value = values.get("kind") ?? "";
+    if (kind.selectedIndex < 0) kind.value = "";
+    return;
+  }
+  tools.elements.text.value = values.get("q") ?? "";
+  const {abnormal: choice, reason} = tools.elements;
+  const wanted = values.get("abnormal");
+  reason.value = Object.hasOwn(abnormal, wanted) ? wanted : "";
+  pick(choice, reason.value ? "1" : wanted);
+  const key = values.get("sort");
+  plantOrder = {key: plantColumns.some(column => column[2] === key) ? key : "state", descending: values.get("desc") === "1"};
+  plantPageNumber = 0;
 }
 
 function changePage() {
@@ -657,15 +1626,26 @@ function changePage() {
   rendered = null;
   const route = currentRoute();
   title.textContent = route.title;
-  document.title = `${route.title} | JAMMY 운영 포털`;
-  crumb.hidden = !route.parent;
-  crumb.replaceChildren(...(route.parent ? [link(route.parent, `#/${route.section}`)] : []));
+  document.title = `${route.title} | JAMMY 운영자 콘솔`;
+  page.dataset.section = route.section ?? "";
+  crumb.replaceChildren(element("span", "운영자 콘솔 ›"),
+    ...(route.parent ? [link(route.parent, `#/${route.section}`), element("span", "›"), element("b", "상세")] : [element("b", route.title)]));
+  toggleMenu(false);
+  csv.hidden = route.page !== plantsPage;
+  group = null;
+  highlight = () => {};
+  places.replaceChildren();
+  draft.hidden = route.tools !== instructionTools;
+  if (!draft.hidden && !draftId) startDraft();
   menu.forEach((item, index) => {
     if (index === sections[route.section]) item.setAttribute("aria-current", route.parent ? "true" : "page");
     else item.removeAttribute("aria-current");
   });
-  plantTools.hidden = !route.tools;
-  if (route.tools) plantTools.elements.abnormal.checked = location.hash.endsWith("?abnormal=1");
+  copyId.hidden = !(route.parent && route.section === "instructions");
+  plantTools.hidden = route.tools !== plantTools;
+  instructionTools.hidden = route.tools !== instructionTools;
+  auditTools.hidden = route.tools !== auditTools;
+  if (route.tools) restoreTools(route.tools);
   view.replaceChildren();
   loadStatus.className = "";
   loadStatus.textContent = "불러오는 중…";
@@ -682,7 +1662,7 @@ function editDraft() {
   review.hidden = true;
   submitButton.hidden = false;
   submitButton.textContent = "내용 확인";
-  closeDraft.textContent = "취소";
+  closeDraft.textContent = "초기화";
   byId("draft-title").textContent = "감축 지시 입력";
 }
 
@@ -697,7 +1677,7 @@ async function reviewDraft() {
   const start = new Date(form.elements.start.value);
   const end = new Date(form.elements.end.value);
   if (target === "0.000" || !(end > start)) {
-    report("목표는 0보다 커야 하며 종료 시각은 시작 시각보다 늦어야 합니다.");
+    report("감축량은 0보다 커야 하며 종료 시각은 시작 시각보다 늦어야 합니다.");
     return;
   }
   const routing = form.elements.routing.value.split(",").map(value => value.trim()).filter(Boolean);
@@ -762,7 +1742,7 @@ async function sendDraft() {
         link("지시 상세 보기", `#/instructions/${encodeURIComponent(receipt.instruction_id)}`)], "sent");
       byId("draft-title").textContent = result;
       submitButton.hidden = true;
-      closeDraft.textContent = "닫기";
+      closeDraft.textContent = "새 지시 작성";
       void refresh();
     } else {
       if (response.status < 500) {
@@ -779,35 +1759,44 @@ async function sendDraft() {
   }
 }
 
-byId("open-draft").addEventListener("click", () => {
-  if (closeDraft.disabled) {
-    dialog.showModal();
-    return;
-  }
+function defaultTimes() {
+  const start = new Date(Math.ceil(Date.now() / minute) * minute);
+  const [from, until] = [localMinute(start), localMinute(new Date(start.getTime() + 10 * minute))];
+  if (form.elements.start.value === from) return;
+  form.elements.start.value = from;
+  form.elements.end.value = until;
+}
+
+function startDraft() {
   draftId = crypto.randomUUID();
   retry = undefined;
+  timesEdited = false;
   form.reset();
-  const start = new Date(Math.ceil(Date.now() / minute) * minute);
-  form.elements.start.value = localMinute(start);
-  form.elements.end.value = localMinute(new Date(start.getTime() + 10 * minute));
+  defaultTimes();
   byId("draft-id").textContent = draftId;
   report("");
   editDraft();
-  dialog.showModal();
-  form.elements.target.focus();
+}
+
+byId("open-draft").addEventListener("click", () => {
+  if (!closeDraft.disabled) startDraft();
+  draft.className = "card open";
+  if (page.dataset.section === "instructions" && !draft.hidden) form.elements.target.focus();
+  else location.hash = "#/instructions";
 });
 
 closeDraft.addEventListener("click", () => {
   if (fields.hidden && !submitButton.hidden) {
     report("");
     editDraft();
-  } else {
-    dialog.close();
+    return;
   }
+  if (!submitButton.hidden) draft.className = "card";
+  startDraft();
 });
 
-dialog.addEventListener("cancel", event => {
-  if (closeDraft.disabled) event.preventDefault();
+form.addEventListener("input", event => {
+  if (["start", "end"].includes(event.target.name)) timesEdited = true;
 });
 
 form.addEventListener("submit", event => {
@@ -816,10 +1805,196 @@ form.addEventListener("submit", event => {
   else void reviewDraft();
 });
 
+function choose(step) {
+  const options = [...found.querySelectorAll("a")];
+  if (!options.length) return;
+  const current = options.findIndex(option => option.getAttribute("aria-selected") === "true");
+  const next = (current + step + options.length + (current < 0 && step < 0 ? 1 : 0)) % options.length;
+  options.forEach((option, index) => option.setAttribute("aria-selected", String(index === next)));
+  find.setAttribute("aria-activedescendant", options[next].id);
+}
+
+function closeSearch() {
+  found.hidden = true;
+  find.setAttribute("aria-expanded", "false");
+  find.removeAttribute("aria-activedescendant");
+}
+
+function showMatches() {
+  const text = find.value.trim().toLowerCase();
+  if (!text) {
+    closeSearch();
+    return;
+  }
+  find.removeAttribute("aria-activedescendant");
+  find.setAttribute("aria-expanded", "true");
+  found.hidden = false;
+  found.removeAttribute("role");
+  if (!searchable) {
+    found.replaceChildren(element("p", "검색할 목록을 불러오는 중…", "src"));
+    return;
+  }
+  const [plants, instructions] = searchable;
+  const options = [
+    ...plants.filter(row => row.asset_id.toLowerCase().includes(text) || row.tenant_id.toLowerCase().includes(text)).slice(0, 5)
+      .map(row => [row.asset_id, `발전소 · ${row.tenant_id} · ${row.abnormal.map(code => label(abnormal, code)).join(", ") || "정상"}`,
+        `#/plants/${encodeURIComponent(row.asset_id)}`]),
+    ...instructions.filter(row => row.instruction_id.toLowerCase().includes(text)).slice(0, 5)
+      .map(row => [row.instruction_id, `감축 지시 · ${label(states, row.status)} · 접수 ${time(row.received_at)}`,
+        `#/instructions/${encodeURIComponent(row.instruction_id)}`]),
+  ].map(([name, detail, hash], index) => {
+    const option = element("a", element("b", name));
+    option.append(element("small", detail));
+    option.href = hash;
+    option.id = `found-${index}`;
+    option.tabIndex = -1;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    return option;
+  });
+  if (options.length) {
+    found.setAttribute("role", "listbox");
+    found.replaceChildren(...options);
+  } else {
+    found.replaceChildren(element("p", "일치하는 항목이 없습니다. 지시는 최근 접수 200건에서 찾습니다.", "src"));
+  }
+}
+
+async function loadSearch() {
+  if (Date.now() - searchedAt < 30_000) return;
+  searchedAt = Date.now();
+  try {
+    searchable = (await Promise.all(["/api/ranking", "/api/instructions?limit=200"].map(path => read(path)))).map(result => result.data);
+  } catch {
+    searchedAt = 0;
+  }
+  if (document.activeElement === find && !find.getAttribute("aria-activedescendant")) showMatches();
+}
+
+find.addEventListener("focus", () => {
+  void loadSearch();
+  showMatches();
+});
+find.addEventListener("input", () => {
+  void loadSearch();
+  showMatches();
+});
+find.addEventListener("blur", closeSearch);
+find.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeSearch();
+  if (event.isComposing || !["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key !== "Enter") {
+    choose(event.key === "ArrowDown" ? 1 : -1);
+    return;
+  }
+  (found.querySelector('[aria-selected="true"]') ?? found.querySelector("a"))?.click();
+});
+found.addEventListener("mousedown", event => event.preventDefault());
+found.addEventListener("click", event => {
+  if (!event.target.closest("a")) return;
+  find.value = "";
+  closeSearch();
+});
+
+function isDark() {
+  return document.documentElement.dataset.theme === "dark";
+}
+
+themeToggle.addEventListener("click", () => {
+  const theme = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = theme;
+  themeToggle.setAttribute("aria-pressed", String(theme === "dark"));
+  try {
+    localStorage.setItem("jammy-portal-theme", theme);
+  } catch {
+    return;
+  }
+});
+
+function toggleMenu(open) {
+  shell.className = open ? "shell open" : "shell";
+  byId("menu-btn").setAttribute("aria-expanded", String(open));
+}
+
+byId("menu-btn").addEventListener("click", () => toggleMenu(shell.className === "shell"));
+byId("scrim").addEventListener("click", () => toggleMenu(false));
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || shell.className === "shell" || window.innerWidth > 1024) return;
+  toggleMenu(false);
+  byId("menu-btn").focus();
+});
+
+for (const menu of document.querySelectorAll(".switch")) {
+  const summary = menu.querySelector("summary");
+  document.addEventListener("click", event => { if (!event.target.closest(".switch summary")) menu.open = false; });
+  menu.addEventListener("focusout", event => { if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
+  menu.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !menu.open) return;
+    event.stopPropagation();
+    menu.open = false;
+    summary.focus();
+  });
+}
+
+async function showUser() {
+  try {
+    const {user, business_portal: portal} = (await read("/api/session")).data;
+    byId("uname").textContent = user;
+    byId("user").hidden = false;
+    if (!portal) return;
+    byId("to-business").href = `${portal}/`;
+    byId("to-home").href = byId("home-link").href = `${portal}/welcome`;
+    byId("logo").setAttribute("aria-label", "관제 개요");
+    byId("logo-name").hidden = true;
+    for (const id of ["switch", "public-group", "home-link"]) byId(id).hidden = false;
+  } catch {
+    return;
+  }
+}
+
 plantTools.addEventListener("submit", event => event.preventDefault());
-plantTools.addEventListener("input", () => {
+plantTools.addEventListener("input", event => {
+  const {abnormal: choice, reason} = plantTools.elements;
+  if (event.target === reason && reason.value) pick(choice, "1");
+  if (event.target.name === "abnormal" && choice.value !== "1") reason.value = "";
   plantPageNumber = 0;
+  rememberPlants();
   if (rendered) render();
+});
+
+instructionTools.addEventListener("submit", event => event.preventDefault());
+instructionTools.addEventListener("change", () => {
+  const {status, period} = instructionTools.elements;
+  remember("/instructions", {status: status.value, period: period.value});
+  if (rendered) render();
+  activeRequest?.abort();
+  activeRequest = null;
+  void refresh();
+});
+
+auditTools.addEventListener("submit", event => {
+  event.preventDefault();
+  openAudit(1);
+});
+auditTools.addEventListener("change", () => openAudit(1));
+
+places.addEventListener("pointerover", event => {
+  if (!event.target.closest(".map")) highlight(event.target.closest("[data-plant]")?.dataset.plant);
+});
+places.addEventListener("pointerleave", () => highlight(null));
+places.addEventListener("focusin", event => {
+  if (!event.target.closest(".map")) highlight(event.target.closest("[data-plant]")?.dataset.plant);
+});
+csv.addEventListener("click", () => { if (rendered) savePlants(); });
+
+copyId.addEventListener("click", () => {
+  const selection = window.getSelection();
+  selection.selectAllChildren(title);
+  const copied = document.execCommand("copy");
+  if (copied) selection.removeAllRanges();
+  copyId.textContent = copied ? "복사됨" : "선택됨";
+  window.setTimeout(() => { copyId.textContent = "ID 복사"; }, 2_000);
 });
 
 byId("skip").addEventListener("click", event => {
@@ -828,7 +2003,6 @@ byId("skip").addEventListener("click", event => {
 });
 
 window.addEventListener("hashchange", () => {
-  if (dialog.open && !closeDraft.disabled) dialog.close();
   changePage();
   window.scrollTo(0, 0);
   title.focus({preventScroll: true});
@@ -839,5 +2013,7 @@ window.addEventListener("resize", () => {
 window.setInterval(() => { if (!document.hidden) refresh(); }, 2_000);
 window.setInterval(showClock, 1_000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+window.addEventListener("load", () => themeToggle.setAttribute("aria-pressed", String(isDark())));
+void showUser();
 showClock();
 changePage();

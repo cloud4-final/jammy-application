@@ -31,13 +31,17 @@ pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const CACHE_TTL: Duration = Duration::from_secs(1);
 const TREND_CACHE_TTL: Duration = Duration::from_secs(30);
-const PAGES: [&str; 6] = [
+const PAGES: [&str; 10] = [
     "/",
     "/api/overview",
     "/api/instructions",
     "/api/ranking",
     "/api/anomalies",
     "/api/trend",
+    "/api/sites",
+    "/api/session",
+    "/api/system",
+    "/api/audit",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
 
@@ -47,11 +51,16 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 4] = [
+const ASSETS: [Asset; 11] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
         data: include_bytes!("../static/index.html"),
+    },
+    Asset {
+        name: "shared.css",
+        media: "text/css; charset=utf-8",
+        data: include_bytes!("../static/shared.css"),
     },
     Asset {
         name: "app.css",
@@ -67,6 +76,36 @@ const ASSETS: [Asset; 4] = [
         name: "favicon.svg",
         media: "image/svg+xml",
         data: include_bytes!("../static/favicon.svg"),
+    },
+    Asset {
+        name: "korea.svg",
+        media: "image/svg+xml",
+        data: include_bytes!("../static/korea.svg"),
+    },
+    Asset {
+        name: "theme.js",
+        media: "text/javascript; charset=utf-8",
+        data: include_bytes!("../static/theme.js"),
+    },
+    Asset {
+        name: "IBMPlexSansKR-Regular.woff2",
+        media: "font/woff2",
+        data: include_bytes!("../static/IBMPlexSansKR-Regular.woff2"),
+    },
+    Asset {
+        name: "IBMPlexSansKR-SemiBold.woff2",
+        media: "font/woff2",
+        data: include_bytes!("../static/IBMPlexSansKR-SemiBold.woff2"),
+    },
+    Asset {
+        name: "IBMPlexSansKR-Bold.woff2",
+        media: "font/woff2",
+        data: include_bytes!("../static/IBMPlexSansKR-Bold.woff2"),
+    },
+    Asset {
+        name: "IBMPlexSansKR-LICENSE.txt",
+        media: "text/plain; charset=utf-8",
+        data: include_bytes!("../static/IBMPlexSansKR-LICENSE.txt"),
     },
 ];
 
@@ -332,6 +371,11 @@ impl Inner {
         match matched {
             "/" => asset(parts, "index.html"),
             "/static/" => asset(parts, rest.trim_start_matches('/')),
+            "/api/session" => {
+                let portal = &self.settings.business_portal;
+                let session = json!({"user": user, "business_portal": portal});
+                json_response(200, "application/json", &session)
+            }
             _ => self.query(parts, matched, rest).await,
         }
     }
@@ -370,6 +414,7 @@ impl Inner {
             return detail(404, "Resource not found");
         }
         match matched {
+            "/api/sites" => json_response(200, "application/json", &self.settings.sites),
             "/api/overview" => {
                 let pool = pool.clone();
                 let query = async move {
@@ -409,6 +454,32 @@ impl Inner {
                 }
                 Err(response) => *response,
             },
+            "/api/system" => {
+                let pool = pool.clone();
+                let query =
+                    async move { Ok(Page::new(&queries::system(&pool, max_age).await?, None)) };
+                self.page("", matched, query).await
+            }
+            "/api/audit" => {
+                let kind = query::last(raw, "kind").unwrap_or_default();
+                let id = query::last(raw, "instruction_id").unwrap_or_default();
+                if nul(&id) || !queries::AUDIT_KINDS.contains(&kind.as_str()) {
+                    return detail(400, "Bad Request");
+                }
+                let minutes = query::integer(raw, "minutes", 1440, 10080);
+                let page = query::integer(raw, "page", 1, 100);
+                match (minutes, page) {
+                    (Ok(minutes), Ok(page)) => {
+                        let pool = pool.clone();
+                        let query = async move {
+                            let audit = queries::audit(&pool, minutes, page, &kind, &id).await?;
+                            Ok(Page::new(&audit, None))
+                        };
+                        self.page(raw, matched, query).await
+                    }
+                    (Err(response), _) | (_, Err(response)) => *response,
+                }
+            }
             "/api/instructions/" => answer(matched, queries::instruction_detail(pool, id)).await,
             _ => match selected {
                 Some(selected) => {

@@ -3,68 +3,130 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JAMMY 운영 포털</title>
+  <title>JAMMY 운영자 콘솔</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/shared.css">
   <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/theme.js"></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#title" id="skip">본문으로 건너뛰기</a>
-  <header class="shell">
-    <a href="#/" class="brand">JAMMY<span>운영 포털</span></a>
-    <p id="freshness"><span id="freshness-text"></span></p>
-    <p id="now"></p>
-  </header>
-  <nav class="side" aria-label="주 메뉴">
-    <a class="item" href="#/">운영 현황</a>
-    <a class="item" href="#/instructions">감축 지시</a>
-    <a class="item" href="#/plants">발전소</a>
-    <a class="item" href="#/incidents">이상 사건</a>
-  </nav>
-  <main>
-    <div class="page-head">
-      <div>
-        <p id="crumb" hidden></p>
-        <h1 id="title" tabindex="-1"></h1>
-      </div>
-      <button id="open-draft" type="button">감축 지시 입력</button>
-    </div>
-    <p id="load-status" role="status"></p>
-    <form id="plant-tools" class="toolbar" role="search" hidden>
-      <label class="search"><span>발전소·사업자 검색</span><input type="search" name="text" autocomplete="off" placeholder="발전소 ID 또는 사업자 ID"></label>
-      <label class="check"><input type="checkbox" name="abnormal"> 이상 발전소만</label>
-      <p id="plant-count" role="status"></p>
-    </form>
-    <div id="view"></div>
-  </main>
-  <dialog id="draft" aria-labelledby="draft-title">
-    <form id="instruction-form">
-      <header>
-        <h2 id="draft-title">감축 지시 입력</h2>
-        <p>지시 ID <code id="draft-id"></code></p>
-      </header>
-      <fieldset id="draft-fields">
-        <label>목표 감축량 (kW)
-          <input name="target" inputmode="decimal" autocomplete="off" pattern="(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?" title="소수점 아래 3자리까지의 숫자" required>
-        </label>
-        <div class="pair">
-          <label>시작 (현지 시각) <input type="datetime-local" name="start" required></label>
-          <label>종료 (현지 시각) <input type="datetime-local" name="end" aria-describedby="end-help" required>
-            <small id="end-help">현재 시각부터 15분 이내</small></label>
+  <div class="shell" id="shell">
+    <nav class="side" id="side" aria-label="주 메뉴">
+    <div class="brand"><a class="logo" id="logo" href="#/"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="logo-name">JAMMY 운영자 콘솔</span></a>
+    <details class="switch" id="switch" hidden><summary>JAMMY 운영자 콘솔<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="switch-menu"><a href="#/" aria-current="true">운영자 콘솔<small>현재</small></a><a id="to-business">사업자 포털</a><a id="to-home">홈</a></div></details></div>
+      <p class="nav-group">관제</p>
+      <a class="nav" href="#/"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>관제 개요</span></a>
+      <a class="nav" href="#/plants"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M12 2v1M5 8H4M20 8h-1M6.3 3.3l.7.7M17.7 3.3l-.7.7M4 21l3-8h10l3 8z"/></svg><span>발전소</span></a>
+      <a class="nav" href="#/instructions"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>감축 지시</span></a>
+      <p class="nav-group">장애 대응</p>
+      <a class="nav" href="#/incidents"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17v.5"/></svg><span>이상 사건</span><small id="incident-span" hidden>24시간</small><b id="incident-count" hidden></b></a>
+      <p class="nav-group">운영</p>
+      <a class="nav" href="#/system"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><span>시스템 상태</span></a>
+      <a class="nav" href="#/audit"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"/></svg><span>감사 기록</span></a>
+      <p class="nav-group" id="public-group" hidden>공개 화면</p>
+      <a class="nav" id="home-link" hidden><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>홈</span></a>
+    </nav>
+    <div class="scrim" id="scrim"></div>
+    <div class="appmain">
+  <header class="topbar">
+  <button class="icon-control menu-btn" id="menu-btn" type="button" aria-label="메뉴 열기" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <nav class="crumb" id="crumb" aria-label="현재 위치"></nav>
+  <div class="search" role="search"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" id="find" role="combobox" autocomplete="off" aria-label="발전소와 지시 검색" aria-autocomplete="list" aria-expanded="false" aria-controls="found" placeholder="발전소 · 지시 ID 검색"><div class="pop" id="found" hidden></div></div>
+  <a class="alarm" id="alarm" href="#/plants?abnormal=1" hidden><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17v.5"/></svg>이상 발전소 <b id="alarm-count"></b></a>
+  <button class="icon-control" id="theme-toggle" type="button" aria-label="어두운 화면" aria-pressed="false"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
+  <div class="user" id="user" hidden><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg><span class="uname" id="uname"></span> <span class="role">운영자</span></div>
+</header>
+      <main id="page">
+        <div class="ph">
+          <div>
+            <div class="row"><h1 id="title" tabindex="-1"></h1><button id="copy-id" type="button" class="btn sm" hidden>ID 복사</button></div>
+          </div>
+          <div class="row"><p id="freshness"><span id="freshness-text"></span></p><button id="csv" type="button" class="btn" hidden>CSV 내려받기</button><button id="open-draft" type="button" class="btn primary">감축 지시 입력</button></div>
         </div>
-        <label>대상 발전소 ID (선택)
-          <input name="routing" autocomplete="off" aria-describedby="routing-help" placeholder="예: plant-001, plant-002">
-          <small id="routing-help">쉼표로 구분합니다. 비워 두면 전체 발전소가 대상입니다.</small>
-        </label>
-      </fieldset>
-      <dl id="draft-review" class="facts" hidden></dl>
-      <p id="submit-result" role="status"></p>
-      <footer>
-        <button type="button" id="close-draft" class="secondary">취소</button>
-        <button type="submit">내용 확인</button>
-      </footer>
-    </form>
-  </dialog>
+        <div class="page">
+        <p id="load-status" role="status"></p>
+        <div id="places"></div>
+        <form id="plant-tools" class="toolbar" role="search" hidden>
+          <input type="search" name="text" autocomplete="off" aria-label="발전소, 위치, 사업자 검색" placeholder="발전소 · 위치 · 사업자 검색">
+          <div class="pills" role="radiogroup" aria-label="상태">
+            <label><input type="radio" name="abnormal" value="" checked><span>전체</span></label>
+            <label><input type="radio" name="abnormal" value="0"><span>정상</span></label>
+            <label><input type="radio" name="abnormal" value="1"><span>이상</span></label>
+          </div>
+          <select name="reason" aria-label="이상 사유">
+            <option value="">이상 사유 전체</option>
+            <option value="no_telemetry">최신 계량 없음</option>
+            <option value="command_failed">최근 지시 실패</option>
+            <option value="drop">출력 급락</option>
+            <option value="over_capacity">설비 용량 초과</option>
+          </select>
+          <p id="plant-count" class="src" role="status"></p>
+        </form>
+        <form id="audit-tools" class="toolbar" role="search" hidden>
+          <input type="search" name="id" autocomplete="off" aria-label="지시 ID 검색" placeholder="지시 ID 전체 입력">
+          <select name="minutes" aria-label="기간">
+            <option value="60">최근 1시간</option>
+            <option value="1440">최근 24시간</option>
+            <option value="10080">최근 7일</option>
+          </select>
+          <select name="kind" aria-label="종류">
+            <option value="">종류 전체</option>
+            <option value="instruction">지시 접수</option>
+            <option value="command">감축 명령 전송</option>
+            <option value="compliance">이행 판정</option>
+            <option value="control">배분과 상태 변경</option>
+          </select>
+        </form>
+        <div class="columns">
+          <div class="list">
+            <form id="instruction-tools" class="toolbar" hidden>
+          <div class="pills" role="radiogroup" aria-label="지시 상태">
+            <label><input type="radio" name="status" value="" checked><span>전체</span></label>
+            <label><input type="radio" name="status" value="accepted"><span>접수</span></label>
+            <label><input type="radio" name="status" value="dispatching"><span>전송 중</span></label>
+            <label><input type="radio" name="status" value="dispatched"><span>배정 완료</span></label>
+            <label><input type="radio" name="status" value="partially_dispatched"><span>일부 배정</span></label>
+            <label><input type="radio" name="status" value="expired"><span>만료</span></label>
+          </div>
+              <select name="period" aria-label="접수 기간">
+                <option value="">전체 기간</option>
+                <option value="today">오늘</option>
+                <option value="24h">최근 24시간</option>
+              </select>
+              <p id="instruction-count" class="src" role="status"></p>
+            </form>
+            <div id="view"></div>
+          </div>
+          <section class="card" id="draft" aria-labelledby="draft-title" hidden>
+            <form id="instruction-form">
+              <h2 id="draft-title">감축 지시 입력</h2>
+              <fieldset id="draft-fields">
+                <label>목표 감축량 (kW)
+                  <input name="target" inputmode="decimal" autocomplete="off" pattern="(0|[1-9][0-9]{0,10})(\.[0-9]{1,3})?" title="소수점 아래 3자리까지의 숫자" required>
+                </label>
+                <div class="pair">
+                  <label>시작 (현지 시각)<input type="datetime-local" name="start" required></label>
+                  <label>종료 (현지 시각)<input type="datetime-local" name="end" aria-describedby="end-help" required>
+                    <small id="end-help">현재 시각부터 15분 이내</small></label>
+                </div>
+                <label>대상 발전소 ID (선택)
+                  <input name="routing" autocomplete="off" aria-describedby="routing-help" placeholder="예: plant-001, plant-002">
+                  <small id="routing-help">쉼표로 구분합니다. 비워 두면 전체 발전소가 대상입니다.</small>
+                </label>
+              </fieldset>
+              <dl id="draft-review" class="kv" hidden></dl>
+              <p id="submit-result" role="status"></p>
+              <div class="row"><button type="submit" class="btn primary">내용 확인</button><button type="button" id="close-draft" class="btn">취소</button></div>
+              <p class="src">지시 ID <code id="draft-id"></code></p>
+            </form>
+          </section>
+        </div>
+        </div>
+      </main>
+    </div>
+  </div>
   <template id="svg"><svg></svg></template>
 </body>
 </html>
