@@ -1,6 +1,7 @@
 pub mod history;
 pub mod input;
 pub mod live;
+mod pages;
 pub mod portal;
 mod report_page;
 pub mod sites;

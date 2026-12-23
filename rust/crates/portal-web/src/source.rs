@@ -17,6 +17,13 @@ const MAX_STATUS: usize = 8 << 10;
 #[async_trait]
 pub trait Source: Send + Sync {
     async fn read(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>>;
+    async fn list_report_objects(
+        &self,
+        _bucket: &str,
+        _prefix: &str,
+    ) -> Result<(Vec<String>, bool)> {
+        bail!("report archive is not supported by this source");
+    }
 }
 
 #[async_trait]
@@ -44,6 +51,24 @@ impl Source for aws_sdk_s3::Client {
         tokio::time::timeout(READ_TIMEOUT, read)
             .await
             .context("object read timed out")?
+    }
+
+    async fn list_report_objects(&self, bucket: &str, prefix: &str) -> Result<(Vec<String>, bool)> {
+        let list = self
+            .list_objects_v2()
+            .bucket(bucket)
+            .prefix(prefix)
+            .max_keys(100)
+            .delimiter("/");
+        let result = tokio::time::timeout(READ_TIMEOUT, list.send())
+            .await
+            .context("report archive list timed out")??;
+        let keys = result
+            .contents()
+            .iter()
+            .filter_map(|item| item.key().map(str::to_owned))
+            .collect();
+        Ok((keys, result.is_truncated().unwrap_or(false)))
     }
 }
 

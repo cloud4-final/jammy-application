@@ -4,14 +4,17 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -213,8 +216,10 @@ func TestDeltaUpdatesTheScreenLikeACompleteView(t *testing.T) {
 
 func TestLiveStaleStateCoversRowsAndStaysStable(t *testing.T) {
 	var script bytes.Buffer
-	if err := page.ExecuteTemplate(&script, "live", nil); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"login", "live"} {
+		if err := page.ExecuteTemplate(&script, name, nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	document := `<!doctype html><meta charset="utf-8"><div id="metering-data"></div><p id="metering-message"></p>` +
 		`<p id="live-note"></p><b id="live-total"></b><table><tbody id="live-list"></tbody></table><pre id="out"></pre><script>
@@ -257,5 +262,63 @@ now = Date.parse("2026-12-22T11:00:00Z"); send(); log("recovered");
 		"recovered=" + basis + "|정상|갱신 지연\n"
 	if string(found[1]) != want {
 		t.Fatalf("live state\n got: %s\nwant: %s", found[1], want)
+	}
+}
+
+// The page keeps the last metering on a storage error, but removes it and stops
+// refreshing when the login is no longer valid.
+func TestPageTellsLoginExpiryFromDelay(t *testing.T) {
+	browser := chrome(t)
+	for _, tc := range []struct {
+		name       string
+		live       bool
+		code       int
+		want, lack string
+	}{
+		{"polling, login expired", false, http.StatusUnauthorized, "로그인이 만료되어", "solar-a"},
+		{"polling, storage error", false, http.StatusBadGateway, "solar-a", "로그인이 만료되어"},
+		{"live, login expired", true, http.StatusUnauthorized, "로그인이 만료되어", "solar-a"},
+		{"live, storage error", true, http.StatusBadGateway, "solar-a", "로그인이 만료되어"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p, hub := livePortal(t, &liveSource{body: minuteObject(t, 1, []meteringRow{{"solar-a", 100, 90, 110, 60}}), tag: "1"})
+			refresh(t, hub)
+			p.read = func(context.Context, string, string) ([]byte, error) {
+				return []byte(`{"tenant_id":"tenant-a","minute":"2026-12-22T11:00:00Z","assets":[{"asset_id":"solar-a","count":60,"avg_kw":100}]}`), nil
+			}
+			if !tc.live {
+				p.live = nil
+			}
+			handler := p.handler()
+			var failures atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/" {
+					failures.Add(1)
+					http.Error(w, "unavailable", tc.code)
+					return
+				}
+				r.SetBasicAuth("alice", "secret")
+				handler.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			out, err := exec.CommandContext(t.Context(), browser, "--headless=new", "--disable-gpu", "--no-sandbox",
+				"--user-data-dir="+t.TempDir(), "--virtual-time-budget=200000", "--dump-dom", server.URL).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := regexp.MustCompile(`(?s)<p id="metering-message".*?<section class="panel" id="trend-panel"`).Find(out)
+			if found == nil {
+				t.Fatalf("no metering block in %s", out)
+			}
+			if !strings.Contains(string(found), tc.want) || strings.Contains(string(found), tc.lack) {
+				t.Fatalf("metering block: %s", found)
+			}
+			if n := failures.Load(); tc.code == http.StatusUnauthorized && n > 4 {
+				t.Fatalf("%d requests after the login expired", n)
+			} else if tc.code != http.StatusUnauthorized && n < 5 {
+				t.Fatalf("stopped after %d failed requests", n)
+			}
+		})
 	}
 }
