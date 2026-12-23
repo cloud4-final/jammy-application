@@ -84,6 +84,24 @@ A hidden aggregation line retains the minute start and its offset for the
 existing probe.
 A historical `?minute=` view does not automatically switch to the latest meter.
 
+## Live values
+
+With `PORTAL_LIVE_KEY` set, the portal reads the publisher's live object with a
+conditional GET once a second and serves each signed-in tenant its own part.
+
+- `GET /events` is a server-sent event stream with `live`, `metering`, `status`
+  and `ping` events. The server sends `live` at least every 5 seconds, closes a
+  stream after about 15 minutes and accepts at most 3,000 streams.
+- `GET /now` returns the same data as one JSON document with an `ETag`. The page
+  uses it while the stream is unavailable.
+
+The first `metering` event of a page carries the complete HTML. Later events
+carry only the minute's numbers in asset order, and the page updates the table,
+totals and map from them. A changed asset list sends the complete HTML again.
+
+The page stops polling `/status`, reads `/history` only when it opens or finds a
+gap, and closes its stream in a hidden tab.
+
 ## Tailnet access
 
 On a tailnet client with SSH access to `jammy-main`, open both forwards.
@@ -143,12 +161,13 @@ The "최근 30분 출력" chart calls `GET /history?minutes=30` once a minute.
 `${S3_PREFIX}portal/<tenant>/1m/<YYYYMMDDHHMM>.json` for each whole UTC minute
 before the current one, up to 60 minutes, with at most 6 reads at a time and a
 4 second limit for the request. It returns the authenticated tenant's
-`total_kw` and per-asset `avg_kw` for each minute, oldest first. A missing,
+`total_kw` for each minute, oldest first. A missing,
 unreadable or mislabeled minute is counted in `missing` and left as a gap.
 A missing object for the newest closed minute is retried on the next poll and
 excluded from the gap count while the publisher finishes. Successful validated
-minutes are cached for 75 seconds per tenant and UTC minute (at most 2,048
-entries per process). Errors and missing objects are always retried, and
+minutes are cached for 61 minutes per tenant and UTC minute (at most 61
+entries per configured account, and at least 2,048, per process). Hidden browser
+tabs pause polling. Errors and missing objects are always retried, and
 responses remain private. `minutes` outside 1 to 60 returns HTTP 400.
 
 Set `PORTAL_ASSET_SITES_FILE` to a JSON file that maps asset IDs to a place

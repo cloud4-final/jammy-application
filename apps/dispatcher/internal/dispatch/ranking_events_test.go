@@ -416,7 +416,7 @@ func TestResumedDispatchReusesCommandWithoutSecondAllocation(t *testing.T) {
 	pool := setup(t)
 	insertInstruction(t, pool, "25.000", []byte("{}"))
 	ld := acquire(t, pool, "a")
-	_, pending, _, err := newDispatcher(t, eventOptions(ld, "", true)).claim(ctx, ld.Generation(), 0)
+	_, pending, _, _, err := newDispatcher(t, eventOptions(ld, "", true)).claim(ctx, ld.Generation(), 0, nil)
 	if err != nil || len(pending) != 1 {
 		t.Fatalf("claim %v %v", pending, err)
 	}
@@ -511,5 +511,33 @@ func TestExpireEvents(t *testing.T) {
 				t.Fatalf("events %v", got)
 			}
 		})
+	}
+}
+
+func TestBlockedInstructionCanBeSkippedForTheRestOfTheCycle(t *testing.T) {
+	ctx := t.Context()
+	pool := setup(t)
+	setupRankedPlants(t, pool)
+	insertInstruction(t, pool, "25.000", routingBody(t, []string{"solar-1"}))
+	waiting := insertInstruction(t, pool, "25.000", routingBody(t, []string{"solar-1"}))
+	ready := insertInstruction(t, pool, "5.000", routingBody(t, []string{"solar-2"}))
+	server := gateway(t, func(body sent, _ http.Header) int { return http.StatusOK })
+	d := newDispatcher(t, rankingOptions(acquire(t, pool, "a"), server.URL))
+	if claimed, err := d.DispatchOne(ctx, ctx, ctx); !claimed || err != nil {
+		t.Fatalf("dispatch first: %v, %v", claimed, err)
+	}
+	var seen []string
+	for _, want := range []string{waiting, ready} {
+		id, err := d.DispatchNext(ctx, ctx, ctx, seen)
+		if id != want || err != nil {
+			t.Fatalf("dispatch next = %q, %v, want %q", id, err, want)
+		}
+		seen = append(seen, id)
+	}
+	if _, status := statuses(t, pool, waiting); status != "accepted" {
+		t.Fatalf("blocked instruction status = %s", status)
+	}
+	if _, status := statuses(t, pool, ready); status != "dispatched" {
+		t.Fatalf("ready instruction status = %s", status)
 	}
 }

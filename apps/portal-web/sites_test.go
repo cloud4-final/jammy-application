@@ -9,7 +9,7 @@ import (
 )
 
 func TestLoadAssetSites(t *testing.T) {
-	if sites, err := loadAssetSites(""); sites != nil || err != nil {
+	if sites, err := loadAssetSites(t.Context(), ""); sites != nil || err != nil {
 		t.Fatalf("unset: %v %v", sites, err)
 	}
 	dir := t.TempDir()
@@ -25,7 +25,7 @@ func TestLoadAssetSites(t *testing.T) {
 		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadAssetSites(path); (err == nil) != tc.ok {
+		if _, err := loadAssetSites(t.Context(), path); (err == nil) != tc.ok {
 			t.Fatalf("%s: err=%v", tc.body, err)
 		}
 	}

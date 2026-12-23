@@ -199,7 +199,8 @@ func TestRolesAnywhereImagesBundleSigningHelper(t *testing.T) {
 	for _, marker := range []string{"/releases/1.8.7/", "sha256sum --check --strict",
 		"COPY --from=signing-helper /out/aws_signing_helper /usr/local/bin/aws_signing_helper",
 		"COPY --from=credential-process-shell /usr/bin/dash /bin/sh",
-		"FROM aws AS image-dispatcher\n", "FROM aws AS image-archiver-go\n", "FROM aws AS image-replayer-go\n"} {
+		"FROM aws AS image-dispatcher\n", "FROM aws AS image-archiver-go\n", "FROM aws AS image-replayer-go\n",
+		"FROM aws AS image-portal-publisher\n"} {
 		contains(t, body, marker)
 	}
 }

@@ -18,6 +18,8 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // instrument records http.server.request.duration (same instrument and unit as
 // ingest-go). The route comes from a fixed set so paths never become labels.
 func instrument(meter metric.Meter, next http.Handler) (http.Handler, error) {
@@ -38,7 +40,9 @@ func instrument(meter metric.Meter, next http.Handler) (http.Handler, error) {
 		}
 		route := "unmatched"
 		switch r.URL.Path {
-		case "/", "/healthz", "/status", "/history", "/public/status", "/reports/latest":
+		case "/events":
+			return
+		case "/", "/healthz", "/status", "/history", "/public/status", "/reports/latest", "/now":
 			route = r.URL.Path
 		}
 		duration.Record(r.Context(), time.Since(started).Seconds(), metric.WithAttributes(

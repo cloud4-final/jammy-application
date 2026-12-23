@@ -610,7 +610,7 @@ func TestLoadQueryOrdersByTenantAsset(t *testing.T) {
 	counter, _ := newCounter(t)
 	store := newStore()
 	publisher := New(PoolQuerier{Pool: pool}, store, bucket, "", "portal", counter)
-	tenants, err := publisher.load(t.Context(), minute, minute.Add(time.Minute))
+	tenants, err := loadMinute(t.Context(), publisher.db, minute, minute.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

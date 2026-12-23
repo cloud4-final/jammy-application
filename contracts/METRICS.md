@@ -7,7 +7,7 @@ Services expose metrics at `/metrics` on the admin port. Site, instance and serv
 The OTel instrument `http.server.request.duration` is exposed as `http_server_request_duration_seconds`. Every `*_duration_seconds` histogram uses the same explicit boundaries in seconds: `0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10`.
 
 It carries the OTel semantic-convention attributes, exposed as labels `http_request_method` (e.g. `POST`, `GET`), `http_route` (the route template such as `/v1/instructions/{id}`, never the raw path) and `http_response_status_code` (e.g. `202`). The instruction receipt SLO uses `http_route="/v1/instructions", http_request_method="POST"`.
-Portal web and operator dashboard record the same instrument with a fixed route set: portal web uses `/`, `/healthz`, `/status`, `/history`, `/public/status`, `/reports/latest` and `unmatched`, operator dashboard uses its matched route group or `unmatched`. Portal web exposes it on admin port `9090` (`ADMIN_PORT`).
+Portal web and operator dashboard record the same instrument with a fixed route set: portal web uses `/`, `/healthz`, `/status`, `/history`, `/public/status`, `/reports/latest`, `/now` and `unmatched` and leaves out the long-lived `/events` stream, operator dashboard uses its matched route group or `unmatched`. Portal web exposes it on admin port `9090` (`ADMIN_PORT`).
 The retired collector metric `http_requests_total` is not emitted; `http_server_request_duration_seconds` replaces it.
 
 ## Service metrics
@@ -49,15 +49,18 @@ Custom metric names follow `jammy_<service>_<name>`.
 | Dispatcher | `jammy_dispatcher_is_leader` | — |
 | Dispatcher | `jammy_dispatcher_lease_active` | — |
 | Dispatcher | `jammy_dispatcher_commands_total` | `result` (`acked`, `stale_epoch`, `timeout`, `error`), `reason` (`4xx`, `5xx`, `transport`; absent when `result="acked"`) |
-| Dispatcher | `jammy_dispatcher_cycle_errors_total` | `stage` (`acquire`, `dispatch`, `expire`, `ranking`, `compliance`; one per failed cycle) |
+| Dispatcher | `jammy_dispatcher_cycle_errors_total` | `stage` (`acquire`, `dispatch`, `expire`, `pending`, `ranking`, `compliance`; one per failed cycle) |
 | Dispatcher | `jammy_dispatcher_leader_transitions_total` | `kind` (`acquired`, `lost`, `lease_acquired`, `lease_lost`, `lease_fenced`) |
 | Dispatcher | `jammy_dispatcher_compliance_total` | `result` (`met`, `not_met`, `no_data`); every series starts at 0 |
 | Dispatcher | `jammy_dispatcher_dispatch_duration_seconds` | — |
+| Dispatcher | `jammy_dispatcher_pending_instructions` | — (due and unexpired accepted or dispatching instructions on the active leader) |
+| Dispatcher | `jammy_dispatcher_oldest_pending_seconds` | — (age since receipt of the oldest eligible instruction, 0 when empty) |
 | Dispatcher | `jammy_dispatcher_sqs_total` | `result` (`inserted`, `duplicate`, `expired`, `conflict`, `invalid`, `error`); every series starts at 0 when `SQS_QUEUE_URL` is set. `invalid` includes messages whose router signature fails |
 | Dispatcher | `jammy_dispatcher_control_events_total` | `result` (`published` for events, `error` for failed relay cycles); present when control events are enabled |
 | Dispatcher | `jammy_dispatcher_control_events_backlog` | — (unpublished outbox rows at the last relay cycle) |
 | Portal publisher | `jammy_portal_publish_total` | `result` (`ok`, `skipped`, `error`); every series starts at 0 |
 | Portal publisher | `jammy_portal_publish_last_minute_seconds` | — (gauge, Unix time of the last published minute, updated only on `ok`; absent before the first publish) |
+| Portal publisher | `jammy_portal_aws_publish_total` | `result` (`ok`, `skipped`, `error`); one per AWS upload attempt |
 | Shared libs | `jammy_nats_connection_events_total` | `kind` (`disconnect`, `reconnect`, `closed`, `error`); every series starts at 0 |
 | Shared libs | `go_*`, `process_*` | — (standard Prometheus Go and process collectors on every service; `process_*` on Linux only) |
 | Plantsim | `jammy_plantsim_commands_total` | `result` (`acked`, `stale_epoch`, `error`) |

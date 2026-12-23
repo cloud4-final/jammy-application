@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,6 +124,7 @@ func TestDashboardReconnectsAfterStandbyPromotion(t *testing.T) {
 	}
 	pool := testDashboardPool(t, dsn)
 	h := newApp(pool, testSettings(), nil)
+	h.(*app).cache.ttl = 0
 	probe := adminProbe(0, func(ctx context.Context) bool { return pool.Ping(ctx) == nil })
 	assertStatus(t, get(h, "/api/overview"), 200)
 	assertReadiness(t, probe, 200, "ok")
@@ -139,4 +142,89 @@ func TestDashboardReconnectsAfterStandbyPromotion(t *testing.T) {
 		t.Fatalf("unexpected database failure response: %v", data)
 	}
 	assertReadiness(t, probe, 503, "fail")
+}
+
+func TestSubmissionTargetBasisIsCappedAt900Seconds(t *testing.T) {
+	id := startPostgres(t, postgresImage)
+	pool := testDatabase(t, "postgres://postgres:test@"+published(t, id)+"/postgres?sslmode=disable")
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100), ('solar-b','tenant-a','solar',100);
+		INSERT INTO jammy.latest_state VALUES ('solar-a','solar',40,now() - interval '1000 seconds',now()),
+			('solar-b','solar',40,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testSettings()
+	cfg.stateMaxAge = 1800
+	basis := newApp(pool, cfg, nil).(*app).post.basis
+	request := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", nil)
+	if at, err := basis(request, []string{"solar-a", "solar-b"}); err != nil || !at.IsZero() {
+		t.Fatalf("stale target accepted: %v, %v", at, err)
+	}
+	if at, err := basis(request, []string{"solar-b"}); err != nil || at.IsZero() {
+		t.Fatalf("fresh target rejected: %v, %v", at, err)
+	}
+}
+
+func TestDefaultQueriesAreCachedBehindAuthentication(t *testing.T) {
+	id := startPostgres(t, postgresImage)
+	pool := testDatabase(t, "postgres://postgres:test@"+published(t, id)+"/postgres?sslmode=disable")
+	h := newApp(pool, testSettings(), nil).(*app)
+	get := func(target string, auth bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		if auth {
+			r.SetBasicAuth("operator", "password")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	plants := func(target string) string {
+		w := get(target, true)
+		assertStatus(t, w, 200)
+		return w.Body.String()
+	}
+	before, detail := plants("/api/overview"), plants("/api/overview?other=1")
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100);
+		INSERT INTO jammy.latest_state VALUES ('solar-a','solar',40,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	if plants("/api/overview") != before {
+		t.Fatal("default query was not cached")
+	}
+	if plants("/api/overview?other=1") == detail {
+		t.Fatal("non-default query was cached")
+	}
+	assertStatus(t, get("/api/overview", false), 401)
+	h.cache.ttl = 0
+	h.cache.entries = nil
+	if plants("/api/overview") == before {
+		t.Fatal("cache did not refresh")
+	}
+}
+
+func TestSubmissionBasisBypassesReadCache(t *testing.T) {
+	id := startPostgres(t, postgresImage)
+	pool := testDatabase(t, "postgres://postgres:test@"+published(t, id)+"/postgres?sslmode=disable")
+	if _, err := pool.Exec(t.Context(), `
+		INSERT INTO jammy.assets VALUES ('solar-a','tenant-a','solar',100), ('solar-b','tenant-a','solar',100);
+		INSERT INTO jammy.latest_state VALUES ('solar-a','solar',40,now(),now()), ('solar-b','solar',40,now(),now())`); err != nil {
+		t.Fatal(err)
+	}
+	h := newApp(pool, testSettings(), nil).(*app)
+	h.cache.ttl = time.Minute
+	assertStatus(t, get(h, "/api/overview"), 200)
+	if _, err := pool.Exec(t.Context(), `UPDATE jammy.latest_state SET event_time = now() - interval '1000 seconds' WHERE routing_key = 'solar-a'`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	body := fmt.Sprintf(`{"instruction_id":"draft","target_reduction_kw":"1.000","basis_as_of":%q,"valid_from":%q,"valid_until":%q,"routing_keys":["solar-a","solar-b"]}`,
+		now.Format(time.RFC3339), now.Format(time.RFC3339), now.Add(10*time.Minute).Format(time.RFC3339))
+	r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "http://dashboard")
+	r.SetBasicAuth("operator", "password")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	assertStatus(t, w, 422)
 }

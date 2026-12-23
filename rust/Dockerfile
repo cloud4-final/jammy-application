@@ -77,6 +77,7 @@ COPY --from=credential-process-shell /usr/bin/dash /bin/sh
 
 FROM aws AS image-archiver-go
 FROM aws AS image-dispatcher
+FROM aws AS image-portal-publisher
 
 FROM aws AS image-replayer-go
 COPY --from=commands /out/replayer/ /
@@ -89,7 +90,6 @@ FROM runtime AS image-ingest-go
 FROM runtime AS image-processor-go
 FROM runtime AS image-instruction-api
 FROM runtime AS image-operator-dashboard
-FROM runtime AS image-portal-publisher
 FROM runtime AS image-portal-web
 FROM runtime AS image-plantsim
 

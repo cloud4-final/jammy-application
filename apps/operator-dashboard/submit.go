@@ -28,6 +28,8 @@ type submitProxy struct {
 	secret   []byte
 	client   *http.Client
 	now      func() time.Time
+	maxAge   time.Duration
+	basis    func(*http.Request, []string) (time.Time, error)
 }
 
 func newUpstreamClient() *http.Client {
@@ -80,18 +82,31 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "bad_request", "The request could not be processed", "")
 		return
 	}
-	if err := instruction.ValidateDashboard(body); err != nil {
+	draft, err := instruction.ParseDashboard(body)
+	if err != nil {
 		problem(w, 422, "invalid_body", "The body does not match the instruction contract", "")
 		return
 	}
 	user, _, _ := r.BasicAuth()
-	var draft struct {
-		InstructionID string `json:"instruction_id"`
+	now := p.now()
+	if !draft.ValidUntil.After(now) ||
+		draft.ValidUntil.After(now.Add(900*time.Second)) || !p.freshBasis(draft.BasisAsOf, now) {
+		problem(w, 422, "invalid_submission_time", "The validity or measurement time is outside the allowed window", "")
+		return
 	}
-	_ = json.Unmarshal(body, &draft)
+	basis, err := p.basis(r, draft.RoutingKeys)
+	now = p.now()
+	if !draft.ValidUntil.After(now) {
+		problem(w, 422, "invalid_submission_time", "The validity or measurement time is outside the allowed window", "")
+		return
+	}
+	if err != nil || !p.freshBasis(draft.BasisAsOf, now) || !p.freshBasis(basis, now) || draft.BasisAsOf.After(basis) {
+		problem(w, 422, "invalid_basis", "The measurement basis could not be verified", "")
+		return
+	}
 	status, data, err := p.forward(r.Context(), body)
 	if data == nil {
-		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.InstructionID,
+		slog.Warn("instruction submit upstream failed", "user", user, "instruction_id", draft.ID,
 			"error", err)
 		problem(w, 502, "upstream_unavailable", "Instruction API unavailable", "")
 		return
@@ -100,7 +115,7 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	if status >= 500 {
 		level = slog.LevelWarn
 	}
-	slog.Log(r.Context(), level, "instruction submitted", "user", user, "instruction_id", draft.InstructionID,
+	slog.Log(r.Context(), level, "instruction submitted", "user", user, "instruction_id", draft.ID,
 		"upstream_status", status)
 	contentType := "application/json"
 	if status >= 400 {
@@ -109,6 +124,10 @@ func (p submitProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
+}
+
+func (p submitProxy) freshBasis(basis, now time.Time) bool {
+	return !basis.IsZero() && !basis.Before(now.Add(-min(p.maxAge, 900*time.Second))) && !basis.After(now.Add(300*time.Second))
 }
 
 func (p submitProxy) forward(ctx context.Context, body []byte) (int, []byte, error) {

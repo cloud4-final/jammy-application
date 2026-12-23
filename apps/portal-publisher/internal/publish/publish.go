@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -23,6 +24,7 @@ import (
 const (
 	uploadTimeout  = 5 * time.Second
 	queryTimeout   = 10 * time.Second
+	awsBacklog     = 60
 	acquireTimeout = 2 * time.Second
 	uploadWorkers  = 8
 )
@@ -100,7 +102,14 @@ type Publisher struct {
 	queryTimeout  time.Duration
 	retryMinute   *time.Time
 	LastMinute    *time.Time
+	aws           *AWSTarget
+	awsPending    []closedMinute
 	lastPublished atomic.Int64 // unix seconds of the last minute written, 0 before the first
+}
+
+type closedMinute struct {
+	minute  time.Time
+	tenants []TenantView
 }
 
 // New joins the S3 prefix and the portal prefix, skipping empty parts.
@@ -116,6 +125,8 @@ func New(db Querier, store Store, bucket, s3Prefix, portalPrefix string, counter
 		counter: counter, uploadTimeout: uploadTimeout, queryTimeout: queryTimeout,
 	}
 }
+
+func (p *Publisher) WithAWS(target *AWSTarget) { p.aws = target }
 
 // InitCounters adds 0 to every result so each series exists before its first event.
 func (p *Publisher) InitCounters(ctx context.Context) {
@@ -169,10 +180,23 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 
 	result := "ok"
 	loadCtx, cancel := context.WithTimeout(ctx, p.queryTimeout)
-	tenants, err := p.load(loadCtx, minute, now)
+	tenants, err := loadMinute(loadCtx, p.db, minute, now)
 	cancel()
 	if err == nil && len(tenants) > 0 {
-		err = p.upload(ctx, tenants, minute)
+		if p.bucket != "" {
+			err = p.upload(ctx, tenants, minute)
+		}
+		switch {
+		case p.aws == nil:
+		case p.bucket == "":
+			var awsResult string
+			awsResult, err = p.queueAWS(ctx, closedMinute{minute, tenants})
+			if awsResult != "" {
+				result = awsResult
+			}
+		default:
+			_, _ = p.queueAWS(ctx, closedMinute{minute, tenants})
+		}
 	}
 	switch {
 	case err != nil:
@@ -185,7 +209,7 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 		if len(tenants) == 0 {
 			result = "skipped"
 			slog.InfoContext(ctx, "portal minute skipped", "minute", isoformat(minute), "reason", "no summary rows")
-		} else {
+		} else if result == "ok" {
 			p.lastPublished.Store(minute.Unix())
 			slog.InfoContext(ctx, "portal minute published", "minute", isoformat(minute),
 				"tenants", len(tenants), "objects", 2*len(tenants))
@@ -195,8 +219,74 @@ func (p *Publisher) PublishOnce(ctx context.Context, now time.Time) string {
 	return result
 }
 
-func (p *Publisher) load(ctx context.Context, minute, now time.Time) ([]TenantView, error) {
-	rows, err := p.db.Query(ctx, loadSQL, minute)
+func (p *Publisher) publishAWS(ctx context.Context, next closedMinute) (string, error) {
+	result, err := p.aws.upload(ctx, next.tenants, next.minute)
+	p.aws.counter.Add(context.WithoutCancel(ctx), 1, metric.WithAttributes(attribute.String("result", result)))
+	if err != nil {
+		slog.WarnContext(ctx, "AWS portal publication failed", "minute", isoformat(next.minute), "error", err)
+	}
+	return result, err
+}
+
+func (p *Publisher) queueAWS(ctx context.Context, next closedMinute) (result string, err error) {
+	if n := len(p.awsPending); n > 0 && p.awsPending[n-1].minute.Equal(next.minute) {
+		p.awsPending[n-1] = next
+	} else {
+		p.awsPending = append(p.awsPending, next)
+	}
+	p.awsPending = p.awsPending[max(len(p.awsPending)-awsBacklog, 0):]
+	ctx, cancel := context.WithTimeout(ctx, awsUploadTimeout)
+	defer cancel()
+	blocked := map[string]bool{}
+	remaining := p.awsPending[:0]
+	for i, pending := range p.awsPending {
+		var send, held []TenantView
+		for _, tenant := range pending.tenants {
+			if blocked[tenant.TenantID] {
+				held = append(held, tenant)
+			} else {
+				send = append(send, tenant)
+			}
+		}
+		newest := i == len(p.awsPending)-1
+		if ctx.Err() != nil {
+			p.awsPending = append(remaining, p.awsPending[i:]...)
+			return "error", ctx.Err()
+		}
+		if len(send) > 0 {
+			sent, sendErr := p.publishAWS(ctx, closedMinute{pending.minute, send})
+			var partial *tenantErrors
+			switch {
+			case errors.As(sendErr, &partial):
+				for _, tenant := range send {
+					if partial.failed[tenant.TenantID] {
+						blocked[tenant.TenantID] = true
+						held = append(held, tenant)
+					}
+				}
+				if newest && len(held) == len(pending.tenants) {
+					err = sendErr
+				}
+			case sendErr != nil:
+				p.awsPending = append(remaining, p.awsPending[i:]...)
+				return sent, sendErr
+			case newest:
+				result = sent
+			}
+		}
+		if len(held) > 0 {
+			if newest {
+				result = "error"
+			}
+			remaining = append(remaining, closedMinute{pending.minute, held})
+		}
+	}
+	p.awsPending = remaining
+	return result, err
+}
+
+func loadMinute(ctx context.Context, db Querier, minute, now time.Time) ([]TenantView, error) {
+	rows, err := db.Query(ctx, loadSQL, minute)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +370,7 @@ func (p *Publisher) put(ctx context.Context, objects []object) error {
 	return firstErr
 }
 
-func encode(view TenantView) ([]byte, error) {
+func encode(view any) ([]byte, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)

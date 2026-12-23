@@ -118,7 +118,7 @@ func groupedCounts(ctx context.Context, tx pgx.Tx, sql string, keys ...string) (
 func overview(ctx context.Context, pool *pgxpool.Pool, maxAge int64) (any, error) {
 	return readSnapshot(ctx, pool, func(tx pgx.Tx) (any, error) {
 		var result Overview
-		if err := tx.QueryRow(ctx, overviewSQL, float64(maxAge)).Scan(&result.TotalPowerKW, &result.PlantCount); err != nil {
+		if err := tx.QueryRow(ctx, overviewSQL, float64(maxAge)).Scan(&result.TotalPowerKW, &result.PlantCount, &result.BasisAsOf); err != nil {
 			return nil, err
 		}
 		if err := tx.QueryRow(ctx, rankingCountsSQL).Scan(&result.NormalCount, &result.AbnormalCount); err != nil {

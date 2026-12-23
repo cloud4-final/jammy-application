@@ -183,3 +183,8 @@ The Python service was replaced by this Go service. Each Python test maps to Go 
 | `test_control_events.py::test_dispatcher_process_with_control_events` | `TestRunWithControlEventsAndUnreachableNATS` |
 | `test_control_events.py::test_contract_examples_match_published_envelopes` | `controlevents.TestContractExamplesMatchPublishedEnvelopes` |
 | `test_control_events.py::test_relay_stops_batch_when_lease_is_lost` | `controlevents.TestRelayStopsBatchWhenLeaseIsLost` |
+
+Each cycle skips instructions already considered in that cycle. An instruction
+waiting for active curtailment stays eligible for a later cycle while other
+instructions can proceed. Pending gauges track due, unexpired instructions on
+the active leader. Filter the gauges by the active leader and lease gauges.

@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	"github.com/cloud4-final/jammy-application/libs/go/admin"
+	"github.com/cloud4-final/jammy-application/libs/go/awsinput"
 	"github.com/cloud4-final/jammy-application/libs/go/config"
 	"github.com/cloud4-final/jammy-application/libs/go/lifecycle"
 	"github.com/cloud4-final/jammy-application/libs/go/logx"
@@ -43,8 +44,8 @@ const (
 	historyMaxMinutes     = 60
 	historyReadWorkers    = 6
 	historyTimeout        = 4 * time.Second
-	historyCacheTTL       = 75 * time.Second
-	historyCacheLimit     = 2048
+	historyCacheTTL       = (historyMaxMinutes + 1) * time.Minute
+	historyCacheMinLimit  = 2048
 )
 
 var portalKST = time.FixedZone("KST", 9*60*60)
@@ -71,6 +72,7 @@ type statusView struct {
 	RefreshMetering     bool                 `json:"-"`
 	MeteringUnavailable bool                 `json:"-"`
 	Sites               map[string]assetSite `json:"-"`
+	Live                bool                 `json:"-"`
 }
 
 // MinuteKST preserves the machine-readable offset for the status probe.
@@ -140,6 +142,7 @@ type portal struct {
 	// sites holds registered asset locations for the map. nil hides it.
 	sites        map[string]assetSite
 	historyCache *minuteCache
+	live         *liveHub
 }
 
 func (p portal) clock() time.Time {
@@ -215,7 +218,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
 <noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>
 </section>{{end}}
-<section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
+{{if .Live}}<section class="panel" id="now"><h2>현재 출력</h2><p class="muted" id="live-note" role="status">현재값을 불러오는 중입니다.</p><div class="kpis"><div><span>현재 합계</span><b id="live-total">-</b><small>ESS 충전 시 차감</small></div></div><div style="overflow-x:auto"><table><thead><tr><th>발전소</th><th>현재 kW</th><th>상태</th></tr></thead><tbody id="live-list"></tbody></table></div></section>{{end}}<section class="panel" id="plants"><h2>발전소 상태</h2><p id="metering-message" class="muted" role="status">{{if .MeteringUnavailable}}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{{end}}</p>
 <div id="metering-data">{{if not .MeteringUnavailable}}{{template "metering" .}}{{end}}</div>
 {{if .RefreshMetering}}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{{end}}</section>
 <section class="panel" id="trend-panel"><h2>최근 30분 순평균 출력</h2><p class="muted" id="trend-note">ESS 충전 시 차감됩니다. 1분마다 갱신합니다.</p>
@@ -223,6 +226,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
 <p class="muted" id="trend-live" aria-live="polite"></p></section>
 <section class="panel" id="reports"><h2>B1 확정 정산 리포트</h2>{{if .Reports}}<p class="muted">B1이 마감한 최신 리포트입니다. 방금 반영된 계량은 이후 마감본에서 확인할 수 있습니다.</p><a class="btn" href="/reports/latest">최근 확정 리포트 열기</a>{{else}}<p>B1 확정 리포트 연동 대기 중입니다.</p>{{end}}</section></main></div>
 <script>
+const later = fn => setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", fn, {once: true}) : fn(), 60000);
 (() => {
   const svg = document.getElementById("trend"), tip = document.getElementById("trend-tip");
   const note = document.getElementById("trend-note"), live = document.getElementById("trend-live");
@@ -269,7 +273,10 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     const i = sel < 0 ? pts.length - 1 : sel;
     show(e.key === "Home" ? 0 : e.key === "End" ? pts.length - 1 : Math.max(0, Math.min(pts.length - 1, i + (e.key === "ArrowLeft" ? -1 : 1))));
   });
+  let loading = false;
   async function load() {
+    if (loading) return;
+    loading = true;
     try {
       const r = await fetch("/history?minutes=30", {cache: "no-store", signal: AbortSignal.timeout(6000)});
       if (!r.ok) throw new Error("history " + r.status);
@@ -280,9 +287,19 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
     } catch {
       note.textContent = pts.length ? "출력 추이 갱신이 지연되고 있습니다. 마지막으로 받은 추이를 표시합니다." : "출력 추이를 불러올 수 없습니다. 1분 뒤 다시 시도합니다.";
     } finally {
-      setTimeout(load, 60000);
+      loading = false;
+      {{if not .Live}}later(load);{{end}}
     }
   }
+  {{if .Live}}document.addEventListener("jammy:metering", e => {
+    const t = Date.parse(e.detail.minute) + 60000, kw = Number(e.detail.total_kw), last = pts.at(-1);
+    if (!Number.isFinite(t) || !Number.isFinite(kw)) return;
+    if (!last || t - last.t > 90000) { load(); return; }
+    if (t <= last.t) return;
+    pts = pts.concat({t, kw}).filter(p => p.t > t - 1800000);
+    sel = -1; tip.hidden = true; draw();
+    note.textContent = "ESS 충전 시 차감됩니다. 마지막 집계는 " + fmt.format(t) + " KST까지이며, 1분마다 갱신합니다.";
+  });{{end}}
   const links = document.querySelectorAll("nav.side a");
   const mark = () => { const ids = ["reports", "trend-panel", "plants"]; let cur = "content"; for (const id of ids) { const e = document.getElementById(id); if (e && e.getBoundingClientRect().top < 140) { cur = id; break; } } links.forEach(a => a.setAttribute("aria-current", a.getAttribute("href") === "#" + cur ? "page" : "false")); };
   addEventListener("scroll", mark, {passive: true});
@@ -290,7 +307,7 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
   load();
 })();
 </script>
-{{if .RefreshMetering}}<script>
+{{if and .RefreshMetering (not .Live)}}<script>
 (() => {
   const data = document.getElementById("metering-data");
   const message = document.getElementById("metering-message");
@@ -306,10 +323,10 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
         ? "계량 갱신이 지연되고 있습니다. 마지막으로 확인한 계량을 표시합니다."
         : "계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.";
     } finally {
-      setTimeout(refreshMetering, 60000);
+      later(refreshMetering);
     }
   }
-  setTimeout(refreshMetering, message.textContent ? 0 : 60000);
+  message.textContent ? refreshMetering() : later(refreshMetering);
 })();
 </script>{{end}}
 {{if .StatusCard}}<script>
@@ -359,19 +376,23 @@ a{color:var(--blue)}.muted{color:var(--sub);font-size:.9rem}
       render("unavailable", "상태를 조회할 수 없습니다", "상태 정보를 받지 못했습니다. 서비스 이용 여부는 알 수 없습니다. 1분 뒤 다시 시도합니다.", null);
     } finally {
       el("status-refresh").disabled = false;
-      next = Date.now() + 60000;
-      timer = setTimeout(refresh, 60000);
+      {{if not .Live}}next = Date.now() + 60000;
+      timer = later(refresh);{{end}}
     }
   }
   setInterval(() => { const s = Math.max(0, Math.round((next - Date.now()) / 1000)); el("status-next").textContent = next ? "다음 자동 확인까지 " + s + "초" : ""; }, 1000);
   el("status-refresh").addEventListener("click", refresh);
-  refresh();
+  {{if .Live}}document.addEventListener("jammy:status", e => {
+    const s = e.detail;
+    if (s) render(...classify(s), s); else render("unavailable", "상태를 조회할 수 없습니다", "상태 정보를 받지 못했습니다. 서비스 이용 여부는 알 수 없습니다.", null);
+  });{{else}}refresh();{{end}}
 })();
-</script>{{end}}
+</script>{{end}}{{if .Live}}{{template "live"}}{{end}}
 </html>`))
 
 func (p portal) handler() http.Handler {
-	p.historyCache = &minuteCache{entries: make(map[string]cachedMinute)}
+	p.historyCache = &minuteCache{limit: max(historyCacheMinLimit, len(p.users)*(historyMaxMinutes+1)),
+		entries: make(map[string]cachedMinute)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /{$}", p.auth(p.home))
@@ -380,6 +401,10 @@ func (p portal) handler() http.Handler {
 	mux.HandleFunc("GET /history", p.auth(p.history))
 	if p.publicStatus != nil {
 		mux.HandleFunc("GET /public/status", p.publicStatusHandler)
+	}
+	if p.live != nil {
+		mux.HandleFunc("GET /events", p.auth(p.events))
+		mux.HandleFunc("GET /now", p.auth(p.nowView))
 	}
 	return mux
 }
@@ -432,6 +457,7 @@ func (p portal) home(w http.ResponseWriter, r *http.Request, tenant string) {
 	view.Reports = p.reportPrefix != ""
 	view.StatusCard = p.publicStatus != nil
 	view.RefreshMetering = minute == ""
+	view.Live = p.live != nil && minute == ""
 	view.MeteringUnavailable = err != nil
 	p.render(w, "portal", view)
 }
@@ -451,9 +477,8 @@ func (p portal) status(w http.ResponseWriter, r *http.Request, tenant string) {
 }
 
 type historyPoint struct {
-	Minute  string             `json:"minute"`
-	TotalKW float64            `json:"total_kw"`
-	Assets  map[string]float64 `json:"assets"`
+	Minute  string  `json:"minute"`
+	TotalKW float64 `json:"total_kw"`
 }
 
 type historyView struct {
@@ -519,6 +544,7 @@ type cachedMinute struct {
 }
 
 type minuteCache struct {
+	limit   int
 	mu      sync.Mutex
 	entries map[string]cachedMinute
 }
@@ -537,14 +563,14 @@ func (c *minuteCache) get(key string, now time.Time) *historyPoint {
 func (c *minuteCache) put(key string, now time.Time, point *historyPoint) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.entries) >= historyCacheLimit {
+	if len(c.entries) >= c.limit {
 		for key, entry := range c.entries {
 			if !now.Before(entry.expires) {
 				delete(c.entries, key)
 			}
 		}
 	}
-	if len(c.entries) < historyCacheLimit {
+	if len(c.entries) < c.limit {
 		c.entries[key] = cachedMinute{point: point, expires: now.Add(historyCacheTTL)}
 	}
 }
@@ -564,10 +590,7 @@ func (p portal) readHistoryMinute(ctx context.Context, tenant, key string, minut
 		warnReadFailed(tenant, key, err)
 		return nil, err
 	}
-	point := &historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW(), Assets: make(map[string]float64, len(view.Assets))}
-	for _, a := range view.Assets {
-		point.Assets[a.ID] = a.Avg
-	}
+	point := &historyPoint{Minute: minute.Format(time.RFC3339), TotalKW: view.TotalKW()}
 	p.historyCache.put(key, p.clock(), point)
 	return point, nil
 }
@@ -801,7 +824,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if err := logx.Setup(service, cfg.common); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(os.Getenv("PORTAL_USERS_FILE"))
+	data, err := awsinput.ReadFile(ctx, os.Getenv("PORTAL_USERS_FILE"))
 	if err != nil {
 		return fmt.Errorf("read portal accounts: %w", err)
 	}
@@ -848,7 +871,7 @@ func (cfg settings) run(ctx context.Context) error {
 	if reportPrefix != "" && reportBucket == "" {
 		return errors.New("PORTAL_REPORTS_BUCKET is required when reports are configured")
 	}
-	sites, err := loadAssetSites(os.Getenv("PORTAL_ASSET_SITES_FILE"))
+	sites, err := loadAssetSites(ctx, os.Getenv("PORTAL_ASSET_SITES_FILE"))
 	if err != nil {
 		slog.Warn("portal site map disabled", "error", err)
 	}
@@ -858,6 +881,13 @@ func (cfg settings) run(ctx context.Context) error {
 			return errors.New("PUBLIC_STATUS_URL must be an http(s) URL")
 		}
 		p.publicStatus = newPublicStatusReader(url)
+	}
+	if key := os.Getenv("PORTAL_PUBLIC_STATUS_KEY"); key != "" {
+		p.publicStatus = func(ctx context.Context) ([]byte, error) { return read(ctx, bucket, key) }
+	}
+	if key := os.Getenv("PORTAL_LIVE_KEY"); key != "" {
+		p.live = newLiveHub(newLiveFetcher(client, bucket, key), p.publicStatus, sites)
+		go p.live.run(ctx)
 	}
 	handler, err := instrument(meter, p.handler())
 	if err != nil {
@@ -875,6 +905,9 @@ func (cfg settings) run(ctx context.Context) error {
 	stopDraining := context.AfterFunc(ctx, probe.SetDraining)
 	defer stopDraining()
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	if p.live != nil {
+		server.RegisterOnShutdown(p.live.close)
+	}
 	listener, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
 		return err

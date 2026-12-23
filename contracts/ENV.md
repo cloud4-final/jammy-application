@@ -232,6 +232,7 @@ evt-relay always requires `DATABASE_URL` and `NATS_URL`. It does not read `PIPEL
 | --- | --- | --- | --- |
 | `PORTAL_INTERVAL_SECONDS` | `60` | No | Publish interval. |
 | `PORTAL_PREFIX` | `portal` | No | Prefix for tenant JSON views. |
+| `PORTAL_LIVE_INTERVAL_SECONDS` | `0` | No | `0` disables. Otherwise the leader writes current values and the last closed minute of all tenants to `<PORTAL_PREFIX>/_live/now.json.gz` in `PORTAL_AWS_BUCKET` at this interval. Requires `PORTAL_AWS_BUCKET`. |
 
 ## portal-web
 
@@ -245,6 +246,8 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | `PORTAL_REPORTS_BUCKET` | — | With `PORTAL_REPORTS_PREFIX` | Bucket for confirmed reports. |
 | `PORTAL_REPORTS_PREFIX` | Empty | No | Empty disables confirmed reports. |
 | `PUBLIC_STATUS_URL` | Empty | No | Status receiver URL proxied at `GET /public/status` (http/https only). Empty disables the route (404) and hides the status card. |
+| `PORTAL_LIVE_KEY` | Empty | No | Key in `S3_BUCKET` of the live object, normally `<PORTAL_PREFIX>/_live/now.json.gz`. Empty disables `GET /events`, `GET /now` and the current output panel. |
+| `PORTAL_PUBLIC_STATUS_KEY` | Empty | No | Key in `S3_BUCKET` of the public status object, for example `public/status.json`. Takes precedence over `PUBLIC_STATUS_URL`. |
 | `PORTAL_ASSET_SITES_FILE` | Empty | No | JSON file mapping asset IDs to `name`, `lat` and `lon` inside South Korea. Empty hides the site map. An unreadable file or a site outside the map also hides it, with a warning. |
 
 ## ssh-login
@@ -260,3 +263,18 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | --- | --- | --- | --- |
 | `PLANTSIM_DELAY_MS` | `0` | No | Simulated command response delay. |
 | `PLANTSIM_FAIL_RATIO` | `0` | No | Simulated command failure ratio. |
+
+### AWS Portal
+
+| Variable | Service | Default / behavior |
+| --- | --- | --- |
+| `PORTAL_AWS_BUCKET` | portal-publisher | Unset disables AWS publication. When set, `S3_BUCKET` may be omitted for AWS-only mode. AWS keys use `PORTAL_PREFIX` and omit `S3_PREFIX`. |
+| `PORTAL_AWS_REGION` | portal-publisher | `ap-northeast-2` |
+| `PORTAL_AWS_PROFILE` | portal-publisher | Required with AWS publication. Configure `AWS_CONFIG_FILE` with a Roles Anywhere credential process and clear `AWS_CA_BUNDLE` in that process. |
+| `PORTAL_AWS_LEASE_TABLE` | portal-publisher | `jammy-lease`. The publisher consistently reads the `db-primary` lease. |
+| `PORTAL_AWS_LEASE_HOLDER` | portal-publisher | Required with AWS publication. `A` or `B`. |
+| `PORTAL_USERS_FILE`, `PORTAL_ASSET_SITES_FILE` | portal-web | Local file path or `secretsmanager://<secret-name>` SecretString with the same JSON format. |
+
+AWS publication fencing: the publisher checks the `db-primary` lease before each S3 write, and S3 writes are conditional. The first publication cycle of a new holder writes its epoch into `latest.json`, even when its minute is older than the stored one. After that write, S3 rejects a writer of an older epoch. The fencing is not complete, because the lease check and the S3 PUT are not one atomic operation. A PUT that passed the check just before the lease moved can still succeed until the new holder writes that key. This applies to `latest.json` and to a `1m/` object, and a `1m/` object written this way is never overwritten. The old writer's upload is canceled after 4 seconds. The new holder writes the key in its next publication cycle (`PORTAL_INTERVAL_SECONDS`), or later while it is down, AWS calls fail, or the tenant has no summary rows.
+
+In dual publication each cycle writes Garage before AWS, so an AWS failure does not hold back the current minute in Garage. The AWS attempt runs in the same loop and is limited to 20 seconds, so at the shortest interval the next cycle can start a few seconds late. The publisher keeps up to 60 failed minutes in memory and retries them oldest first. A failing tenant keeps its own later minutes queued, and the other tenants continue. In AWS-only publication such a cycle counts as `error`. A restart drops them.
