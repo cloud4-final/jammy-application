@@ -1,0 +1,22 @@
+[package]
+name = "ssh-login"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+hex.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+jammy-common.workspace = true
+rand.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

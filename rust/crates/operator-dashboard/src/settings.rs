@@ -1,0 +1,150 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use jammy_common::config::{Common, duration, required};
+use jammy_common::dbx;
+use subtle::ConstantTimeEq;
+use url::Url;
+
+const STATEMENT_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub struct Users(pub HashMap<String, String>);
+
+pub struct Settings {
+    pub users: Users,
+    pub secret: Vec<u8>,
+    pub upstream: String,
+    pub state_max_age: Duration,
+    pub grace: Duration,
+}
+
+impl Users {
+    pub fn load(path: &str) -> Result<Self> {
+        let users: Option<HashMap<String, String>> = std::fs::read(path)
+            .ok()
+            .and_then(|data| serde_json::from_slice(&data).ok());
+        let valid = |(name, password): (&String, &String)| {
+            !name.is_empty() && !name.contains(':') && !password.is_empty()
+        };
+        match users {
+            Some(users) if !users.is_empty() && users.iter().all(valid) => Ok(Self(users)),
+            _ => {
+                bail!("DASHBOARD_USERS_FILE must contain a non-empty username-to-password mapping")
+            }
+        }
+    }
+
+    pub fn accepts(&self, name: &str, password: &[u8]) -> bool {
+        let expected = self.0.get(name);
+        let compared = expected.map_or("jammy-dashboard-unknown-user", String::as_str);
+        let matched = bool::from(password.ct_eq(compared.as_bytes()));
+        matched && expected.is_some()
+    }
+}
+
+fn origin(text: &str) -> Result<String> {
+    match Url::parse(text) {
+        Ok(url)
+            if matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().unwrap_or_default().is_empty() =>
+        {
+            Ok(url.origin().ascii_serialization())
+        }
+        _ => bail!("INSTRUCTION_API_URL must be an HTTP(S) origin"),
+    }
+}
+
+impl Settings {
+    pub fn load() -> Result<Self> {
+        Ok(Self {
+            users: Users::load(&required("DASHBOARD_USERS_FILE")?)?,
+            secret: required("DASHBOARD_HMAC_SECRET")?.into_bytes(),
+            upstream: origin(&required("INSTRUCTION_API_URL")?)?,
+            state_max_age: duration("ALLOCATION_STATE_MAX_AGE", "900s")?,
+            grace: duration("COMPLIANCE_GRACE_SECONDS", "120")?,
+        })
+    }
+
+    pub fn log(&self, common: &Common) {
+        tracing::info!(
+            http_port = common.http_port,
+            admin_port = common.admin_port,
+            users = self.users.0.len(),
+            upstream = self.upstream,
+            state_max_age_s = self.state_max_age.as_secs(),
+            grace_s = self.grace.as_secs(),
+            "operator-dashboard started"
+        );
+    }
+}
+
+pub fn database(settings: dbx::Settings) -> dbx::Settings {
+    settings.read_only(STATEMENT_TIMEOUT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_only_origins() {
+        for (text, want) in [
+            ("http://instruction-api:8080", "http://instruction-api:8080"),
+            ("https://api.example/", "https://api.example"),
+            ("http://[::1]:80#", "http://[::1]"),
+        ] {
+            assert_eq!(origin(text).unwrap(), want);
+        }
+        for text in [
+            "ftp://a",
+            "http://",
+            "a:8080",
+            "http://u@a",
+            "http://u:p@a",
+            "http://a/v1",
+            "http://a?",
+            "http://a#x",
+        ] {
+            assert!(origin(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_user_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("users");
+        let load = |data: &str| {
+            std::fs::write(&path, data).unwrap();
+            Users::load(path.to_str().unwrap())
+        };
+        for data in [
+            "{}",
+            "[1]",
+            "invalid JSON",
+            r#"{"name":""}"#,
+            r#"{"a:b":"p"}"#,
+            r#"{"":"p"}"#,
+            r#"{"user":123}"#,
+            r#"{"user":null}"#,
+            r#"{"\ud800":"p"}"#,
+        ] {
+            assert!(load(data).is_err(), "{data}");
+        }
+        assert!(Users::load("/missing").is_err());
+        let users = load(r#"{"a":"old","a":"p"}"#).unwrap();
+        assert!(users.accepts("a", b"p"));
+        for (name, password) in [
+            ("a", "old"),
+            ("a", ""),
+            ("b", "p"),
+            ("b", "jammy-dashboard-unknown-user"),
+        ] {
+            assert!(!users.accepts(name, password.as_bytes()));
+        }
+    }
+}

@@ -35,6 +35,23 @@ Trivy로 `0.1.0-secfix` 이미지의 `linux/arm64` Debian 13.8 런타임을 검�
 | CVE-2026-119379 | `libsqlite3-0` |
 | CVE-2026-124709 | `libssl3t64`, `openssl`, `openssl-provider-legacy` |
 
+## Rust
+
+2026-12-22에 추가했다. 정확한 버전은 `rust/Cargo.lock`이 고정하고 CI는 `--locked`로 build한다. **아래 버전은 위의 60일·패치 규칙으로 아직 검토하지 않았다.** Trivy로 `Cargo.lock`을 검사한 결과 취약점은 0건이다.
+
+| component | version | 비고 |
+|---|---|---|
+| Rust toolchain | `1.100.1`, edition 2024 | `rust:1.100.1-trixie` digest 고정 |
+| Distroless cc nonroot | `gcr.io/distroless/cc-debian13:nonroot` digest 고정 | glibc 동적 link. Go의 static image 대신 쓴다 |
+| cargo-auditable | `0.7.8` | binary에 의존성 목록을 넣어 Trivy와 SBOM이 crate를 보게 한다 |
+| tokio / axum / hyper | `1.55.0` / `0.8.9` / `1.13.1` | |
+| async-nats | `0.53.0` | |
+| tokio-postgres / deadpool-postgres | `0.7.19` / `0.15.0` | |
+| parquet | `60.2.0` | |
+| aws-sdk-s3 / aws-sdk-dynamodb | `1.166.0` / `1.144.0` | |
+| rustls | `0.23.49` | crypto는 aws-lc-rs |
+| opentelemetry | `0.33.1` | |
+
 ## Go 라이브러리·린터
 
 | component | chosen version (exact) | newest available | chosen release date | why (rule clause) | compatibility notes | source URL |

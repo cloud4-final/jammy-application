@@ -1,0 +1,29 @@
+[package]
+name = "processor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-nats.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+deadpool-postgres.workspace = true
+futures.workspace = true
+jammy-common.workspace = true
+opentelemetry.workspace = true
+prometheus.workspace = true
+prost.workspace = true
+rand.workspace = true
+tokio.workspace = true
+tokio-postgres.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
+
+[dev-dependencies]
+reqwest = { version = "0.13", default-features = false }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util", "process"] }

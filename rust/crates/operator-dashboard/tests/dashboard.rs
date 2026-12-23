@@ -1,0 +1,821 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::State;
+use axum::response::IntoResponse;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use chrono::{TimeDelta, Timelike, Utc};
+use deadpool_postgres::Pool;
+use http::{HeaderMap, Request, StatusCode};
+use jammy_common::dbx;
+use jammy_common::hmacauth::sign;
+use jammy_common::httpserver::{self, Limits};
+use jammy_common::obs::Metrics;
+use operator_dashboard::app::{App, query_response};
+use operator_dashboard::queries::StoredInstruction;
+use operator_dashboard::settings::{Settings, Users, database};
+use serde_json::{Value, json};
+use testkit::{Container, Database, docker, eventually, migrate};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio_util::sync::CancellationToken;
+use tower::ServiceExt;
+
+const SECRET: &[u8] = b"dashboard-test-secret";
+const DRAFT: &str = "{ \"instruction_id\": \"draft/one\", \"target_reduction_kw\": \"12.500\", \"valid_from\": \"2026-11-30T04:00:00Z\", \"valid_until\": \"2026-11-30T04:10:00Z\" }\n";
+const RECEIPT: &str = "{ \"status\": \"fixture\", \"instruction_id\": \"draft/one\" }\n";
+const DOWN: &str = "http://127.0.0.1:1";
+
+struct Reply {
+    status: u16,
+    headers: HeaderMap,
+    body: String,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> &str {
+        self.headers
+            .get(name)
+            .map_or("", |value| value.to_str().unwrap())
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap()
+    }
+}
+
+async fn reply(response: axum::response::Response) -> Reply {
+    let (parts, body) = response.into_parts();
+    let body = to_bytes(body, 1 << 24).await.unwrap();
+    Reply {
+        status: parts.status.as_u16(),
+        headers: parts.headers,
+        body: String::from_utf8(body.into()).unwrap(),
+    }
+}
+
+#[derive(Clone)]
+struct Client {
+    router: Router,
+    metrics: Metrics,
+}
+
+fn readonly(url: &str) -> Pool {
+    let settings = dbx::Settings::parse(url, 2).unwrap();
+    database(settings).open().unwrap()
+}
+
+impl Client {
+    fn new(pool: Pool, upstream: &str, grace: u64) -> Self {
+        let users = HashMap::from([("operator".to_owned(), "password".to_owned())]);
+        let settings = Settings {
+            users: Users(users),
+            secret: SECRET.to_vec(),
+            upstream: upstream.to_owned(),
+            state_max_age: Duration::from_secs(60),
+            grace: Duration::from_secs(grace),
+        };
+        let metrics = Metrics::new("operator-dashboard", "one", "test").unwrap();
+        let router = App::new(pool, settings, &metrics).unwrap().router();
+        Self { router, metrics }
+    }
+
+    fn offline() -> Self {
+        Self::new(readonly("postgres://a@127.0.0.1:1/a"), DOWN, 120)
+    }
+
+    async fn send(&self, request: Request<Body>) -> Reply {
+        reply(self.router.clone().oneshot(request).await.unwrap()).await
+    }
+
+    async fn call(&self, method: &str, path: &str) -> Reply {
+        self.send(request(method, path, "operator", "password"))
+            .await
+    }
+
+    async fn get(&self, path: &str) -> Reply {
+        self.call("GET", path).await
+    }
+
+    async fn submit(&self, body: impl Into<Body>, media: &str, origin: &str) -> Reply {
+        let mut request = request("POST", "/api/instructions", "operator", "password");
+        *request.body_mut() = body.into();
+        request
+            .headers_mut()
+            .insert("content-type", media.parse().unwrap());
+        if !origin.is_empty() {
+            request
+                .headers_mut()
+                .insert("origin", origin.parse().unwrap());
+        }
+        self.send(request).await
+    }
+}
+
+fn request(method: &str, path: &str, user: &str, password: &str) -> Request<Body> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "example.com");
+    if !user.is_empty() {
+        let token = STANDARD.encode(format!("{user}:{password}"));
+        request = request.header("authorization", format!("Basic {token}"));
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+#[tokio::test]
+async fn error_bodies_match_the_go_golden_file() {
+    let client = Client::offline();
+    let upstream = Router::new().fallback(|| async {
+        let body = "{\"type\":\"https://jammy.dev/problems/conflict\",\"title\":\"Conflict\",\"status\":409}\n";
+        (StatusCode::CONFLICT, body)
+    });
+    let conflicting = Client::new(
+        readonly("postgres://a@127.0.0.1:1/a"),
+        &listen(upstream).await,
+        120,
+    );
+    let json = "application/json";
+    let origin = "http://example.com";
+    let unavailable = query_response::<()>("/api/overview", Err(anyhow::anyhow!("refused")));
+    let replies = [
+        (
+            "401 no credentials",
+            client.send(request("GET", "/api/overview", "", "")).await,
+        ),
+        (
+            "401 wrong password",
+            client
+                .send(request("GET", "/api/overview", "operator", "wrong"))
+                .await,
+        ),
+        ("404 unknown route", client.get("/nope").await),
+        ("404 missing static", client.get("/static/missing.js").await),
+        (
+            "404 NUL instruction id",
+            client.get("/api/instructions/a%00b").await,
+        ),
+        ("404 NUL plant id", client.get("/api/plants/a%00b").await),
+        ("405 api method", client.call("POST", "/api/overview").await),
+        (
+            "405 static method",
+            client.call("POST", "/static/app.js").await,
+        ),
+        ("307 trailing slash", client.get("/api/overview/").await),
+        (
+            "422 invalid limit",
+            client.get("/api/instructions?limit=x").await,
+        ),
+        ("503 database unavailable", reply(unavailable).await),
+        (
+            "404 resource not found",
+            reply(query_response::<()>("/", Ok(None))).await,
+        ),
+        (
+            "500 stored instruction",
+            reply(query_response::<()>("/", Err(StoredInstruction.into()))).await,
+        ),
+        (
+            "submit 415",
+            client.submit(DRAFT, "text/plain", origin).await,
+        ),
+        (
+            "submit 403",
+            client.submit(DRAFT, json, "http://other").await,
+        ),
+        (
+            "submit 413",
+            client.submit(padded(65537), json, origin).await,
+        ),
+        ("submit 422", client.submit("{}", json, origin).await),
+        ("submit 502", client.submit(DRAFT, json, origin).await),
+        (
+            "submit upstream 409",
+            conflicting.submit(DRAFT, json, origin).await,
+        ),
+    ];
+    let golden =
+        include_str!("../../../../apps/operator-dashboard/testdata/error_bodies_golden.json");
+    let golden: Vec<Value> = serde_json::from_str(golden).unwrap();
+    let mut golden: HashMap<_, _> = golden
+        .iter()
+        .map(|case| (case["name"].as_str().unwrap(), case))
+        .filter(|(name, _)| !name.starts_with("admin"))
+        .collect();
+    for (name, reply) in replies {
+        let got = json!({
+            "name": name, "status": reply.status, "body": reply.body,
+            "content_type": reply.header("content-type"), "allow": reply.header("allow"),
+            "www_authenticate": reply.header("www-authenticate"),
+        });
+        assert_eq!(&got, golden.remove(name).unwrap());
+    }
+    assert!(golden.is_empty(), "{golden:?}");
+}
+
+#[tokio::test]
+async fn every_public_route_requires_authentication() {
+    let client = Client::offline();
+    for path in ["/", "/static/app.js", "/api/overview"] {
+        for (user, password) in [("", ""), ("unknown", "password"), ("operator", "wrong")] {
+            let reply = client.send(request("GET", path, user, password)).await;
+            assert_eq!(reply.status, 401);
+            let policy = "default-src 'self'; frame-ancestors 'none'";
+            assert_eq!(reply.header("content-security-policy"), policy);
+            assert_eq!(reply.header("x-content-type-options"), "nosniff");
+            let cache = if path.starts_with("/api/") {
+                "no-store"
+            } else {
+                ""
+            };
+            assert_eq!(reply.header("cache-control"), cache);
+        }
+    }
+    client
+        .send(request("GET", "/api/instructions/some/id", "", ""))
+        .await;
+    let metrics = client.metrics.render().unwrap();
+    let labels = r#"http_request_method="GET",http_response_status_code="401",http_route="/api/instructions/""#;
+    assert!(metrics.contains(labels), "{metrics}");
+}
+
+#[tokio::test]
+async fn serves_embedded_assets() {
+    let client = Client::offline();
+    for (path, media, file) in [
+        ("/", "text/html; charset=utf-8", "index.html"),
+        ("/static/app.js", "text/javascript; charset=utf-8", "app.js"),
+        ("/static//app.css", "text/css; charset=utf-8", "app.css"),
+    ] {
+        let reply = client.get(path).await;
+        assert_eq!((reply.status, reply.header("content-type")), (200, media));
+        let go = format!(
+            "{}/../../../apps/operator-dashboard/static/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        assert_eq!(reply.body, std::fs::read_to_string(go).unwrap());
+        for forbidden in ["http://", "https://", "innerHTML"] {
+            assert!(!reply.body.contains(forbidden), "{path}");
+        }
+        let mut again = request("GET", path, "operator", "password");
+        again
+            .headers_mut()
+            .insert("if-none-match", reply.headers["etag"].clone());
+        assert_eq!(client.send(again).await.status, 304);
+    }
+}
+
+async fn listen(router: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{address}")
+}
+
+type Upstream = Arc<std::sync::Mutex<(u16, String, Vec<(HeaderMap, String)>)>>;
+
+async fn receive(State(state): State<Upstream>, request: Request<Body>) -> impl IntoResponse {
+    let target = request.uri().to_string();
+    assert_eq!(
+        (request.method().as_str(), target.as_str()),
+        ("POST", "/v1/instructions")
+    );
+    let (parts, body) = request.into_parts();
+    let body = to_bytes(body, 1 << 20).await.unwrap();
+    let mut state = state.lock().unwrap();
+    state
+        .2
+        .push((parts.headers, String::from_utf8(body.into()).unwrap()));
+    let headers = [("x-jammy-internal", "private"), ("location", "/elsewhere")];
+    (
+        StatusCode::from_u16(state.0).unwrap(),
+        headers,
+        state.1.clone(),
+    )
+}
+
+#[tokio::test]
+async fn submissions_are_signed_and_forwarded_untouched() {
+    let state = Upstream::default();
+    let upstream = listen(Router::new().fallback(receive).with_state(state.clone())).await;
+    let client = Client::new(readonly("postgres://a@127.0.0.1:1/a"), &upstream, 120);
+    let origin = "http://example.com";
+    let padded = padded(65536);
+    for (status, body) in [
+        (202, DRAFT),
+        (200, DRAFT),
+        (307, DRAFT),
+        (409, DRAFT),
+        (422, DRAFT),
+        (500, DRAFT),
+        (202, &padded),
+    ] {
+        *state.lock().unwrap() = (status, RECEIPT.into(), Vec::new());
+        let reply = client
+            .submit(body.to_owned(), "application/json; charset=utf-8", origin)
+            .await;
+        assert_eq!((reply.status, reply.body.as_str()), (status, RECEIPT));
+        let media = if status >= 400 {
+            "application/problem+json"
+        } else {
+            "application/json"
+        };
+        assert_eq!(reply.header("content-type"), media);
+        assert_eq!(reply.header("cache-control"), "no-store");
+        assert_eq!(reply.header("x-jammy-internal"), "");
+        let requests = std::mem::take(&mut state.lock().unwrap().2);
+        let [(headers, received)] = &requests[..] else {
+            panic!("{requests:?}")
+        };
+        assert_eq!(received, body);
+        let timestamp: i64 = headers["x-jammy-timestamp"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((Utc::now().timestamp() - timestamp).abs() < 5);
+        assert_eq!(headers["x-jammy-key-id"], "dashboard");
+        assert_eq!(
+            headers["x-jammy-signature"],
+            sign(
+                SECRET,
+                timestamp,
+                "POST",
+                "/v1/instructions",
+                body.as_bytes()
+            )
+        );
+        assert_eq!(headers["content-type"], "application/json");
+        assert!(!headers.contains_key("authorization"));
+    }
+    *state.lock().unwrap() = (200, "<html>unexpected</html>".into(), Vec::new());
+    let reply = client.submit(DRAFT, "application/json", origin).await;
+    assert_eq!(reply.status, 502);
+    state.lock().unwrap().2.clear();
+    let nul = DRAFT.replace("draft/one", "bad\\u0000id");
+    for (body, origin, status) in [
+        (nul.as_str(), "http://example.com", 422),
+        (DRAFT, "null", 403),
+        (DRAFT, "", 403),
+        (DRAFT, "http://example.com:444", 403),
+        (DRAFT, "http://u@example.com", 403),
+        (DRAFT, "ftp://example.com", 403),
+    ] {
+        let reply = client
+            .submit(body.to_owned(), "application/json", origin)
+            .await;
+        assert_eq!(reply.status, status, "{origin}");
+    }
+    assert!(state.lock().unwrap().2.is_empty());
+}
+
+#[tokio::test]
+async fn an_unauthorized_request_with_a_stalled_body_is_closed() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let limit = Duration::from_secs(5);
+    let limits = Limits {
+        header: limit,
+        idle: limit,
+    };
+    let stop = CancellationToken::new();
+    tokio::spawn(httpserver::serve(
+        listener,
+        Client::offline().router,
+        limits,
+        stop,
+        limit,
+    ));
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let head = "POST /api/instructions HTTP/1.1\r\nHost: dashboard\r\nContent-Length: 100\r\n\r\n";
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    let read = stream.read_to_string(&mut response);
+    tokio::time::timeout(Duration::from_secs(10), read)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(response.starts_with("HTTP/1.1 401 "), "{response}");
+}
+
+fn mask_windows(body: &str) -> String {
+    let mut masked = body.to_owned();
+    for name in ["window_start", "window_end"] {
+        let field = format!("\"{name}\":\"");
+        let parts: Vec<_> = masked.split(&field).map(str::to_owned).collect();
+        let rest = parts[1..].iter().map(|part| {
+            let (time, rest) = part.split_once('"').unwrap();
+            assert!(time.ends_with('Z') && time.parse::<chrono::DateTime<Utc>>().is_ok());
+            format!("{field}<timestamp>\"{rest}")
+        });
+        masked = parts[0].clone() + &rest.collect::<String>();
+    }
+    masked
+}
+
+async fn check_golden(client: &Client, cases: &[(&str, String, u16)]) {
+    let root = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/operator-dashboard/testdata/api_golden"
+    );
+    for (name, path, status) in cases {
+        let reply = client.get(path).await;
+        let want = std::fs::read_to_string(format!("{root}/{name}.json")).unwrap();
+        assert_eq!(
+            (reply.status, mask_windows(&reply.body)),
+            (*status, want),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn responses_match_the_go_golden_files() {
+    let database = Database::migrated().await;
+    let client = Client::new(readonly(&database.url), DOWN, 120);
+    let case = |name, path: &str, status| (name, path.to_owned(), status);
+    let empty = [
+        case("empty_overview", "/api/overview", 200),
+        case("empty_ranking", "/api/ranking", 200),
+        case("empty_instructions", "/api/instructions", 200),
+        case("empty_anomalies", "/api/anomalies", 200),
+        case(
+            "empty_instruction_detail",
+            "/api/instructions/round%2Fone",
+            404,
+        ),
+        case("empty_plant", "/api/plants/plant-a", 404),
+    ];
+    check_golden(&client, &empty).await;
+    let long = "long-id-".repeat(25);
+    let seed = include_str!("golden.sql").replace("{long}", &format!("round/{long}"));
+    database.execute(&seed).await;
+    let plant = |plant: &str, id: &str| format!("/api/plants/{plant}?instruction_id={id}");
+    let long = format!("round%2F{long}");
+    let cases = [
+        case("overview", "/api/overview", 200),
+        case("ranking", "/api/ranking", 200),
+        case("instructions", "/api/instructions", 200),
+        case("instructions_limit_one", "/api/instructions?limit=1", 200),
+        case("instruction_detail", "/api/instructions/round%2Fone", 200),
+        case("instruction_detail", "/api/instructions/round/one", 200),
+        case(
+            "instruction_detail_long_id",
+            &format!("/api/instructions/{long}"),
+            200,
+        ),
+        case(
+            "instruction_detail_without_commands",
+            "/api/instructions/targeted",
+            200,
+        ),
+        case("anomalies", "/api/anomalies", 200),
+        case("anomalies_narrow_window", "/api/anomalies?minutes=1", 200),
+        case("plant_recent", "/api/plants/plant-a", 200),
+        case("plant_without_ranking", "/api/plants/plant-zero", 200),
+        case("plant_stale_state", "/api/plants/plant-idle", 200),
+        case(
+            "plant_selected_measured",
+            &plant("plant-a", "round%2Fone"),
+            200,
+        ),
+        case(
+            "plant_selected_unmeasured",
+            &plant("plant-b", "round%2Fone"),
+            200,
+        ),
+        case(
+            "plant_selected_pending",
+            &plant("plant-zero", "round%2Fone"),
+            200,
+        ),
+        case(
+            "plant_selected_no_data",
+            &plant("plant-idle", "round%2Fone"),
+            200,
+        ),
+        case(
+            "plant_selected_targeted",
+            &plant("plant-a", "targeted"),
+            200,
+        ),
+        case(
+            "plant_selected_not_targeted",
+            &plant("plant-b", "targeted"),
+            200,
+        ),
+        case("plant_selected_long_id", &plant("plant-a", &long), 200),
+        case("instruction_unknown", "/api/instructions/unknown", 404),
+        case("plant_unknown", "/api/plants/unknown", 404),
+        case("plant_other_profile", "/api/plants/wind-x", 404),
+        case(
+            "plant_unknown_instruction",
+            &plant("plant-a", "unknown"),
+            404,
+        ),
+    ];
+    check_golden(&client, &cases).await;
+    routes_are_unchanged(&client).await;
+
+    let pool = readonly(&database.url);
+    let connection = pool.get().await.unwrap();
+    let write = connection.batch_execute("DELETE FROM jammy.assets").await;
+    assert_eq!(write.unwrap_err().code().unwrap().code(), "25006");
+    let slow = connection.batch_execute("SELECT pg_sleep(6)").await;
+    assert_eq!(slow.unwrap_err().code().unwrap().code(), "57014");
+    database
+        .execute(
+            "INSERT INTO jammy.incidents (routing_key, profile, kind, window_start, window_end, details)
+             VALUES ('plant-a', 'solar', 'drop', '-infinity', 'infinity', '{}');
+             UPDATE jammy.instructions SET valid_until = 'infinity', body = 'null' WHERE instruction_id = 'targeted'",
+        )
+        .await;
+    let anomalies = client.get("/api/anomalies?minutes=1440").await.json();
+    assert_eq!(
+        (&anomalies[0]["window_start"], &anomalies[0]["window_end"]),
+        (&json!(-1), &json!(1))
+    );
+    let detail = client.get("/api/instructions/targeted").await.json();
+    assert_eq!(detail["valid_until"], 1);
+    assert_eq!(client.get(&plant("plant-a", "targeted")).await.status, 500);
+    database
+        .execute("UPDATE jammy.instructions SET body = '{}' WHERE instruction_id = 'targeted'")
+        .await;
+    assert_eq!(client.get(&plant("plant-a", "targeted")).await.status, 200);
+}
+
+async fn routes_are_unchanged(client: &Client) {
+    for (method, path, status, location, allow) in [
+        (
+            "GET",
+            "/api/overview/",
+            307,
+            "http://example.com/api/overview",
+            "",
+        ),
+        (
+            "GET",
+            "/api/anomalies/?minutes=5",
+            307,
+            "http://example.com/api/anomalies?minutes=5",
+            "",
+        ),
+        ("GET", "/static", 307, "http://example.com/static/", ""),
+        ("GET", "/api/instructions//", 404, "", ""),
+        ("GET", "/api/instructions/", 404, "", ""),
+        ("GET", "/nope/", 404, "", ""),
+        ("HEAD", "/", 405, "", "GET"),
+        ("HEAD", "/static/app.js", 200, "", ""),
+        ("DELETE", "/static/app.js", 405, "", ""),
+        ("HEAD", "/api/overview", 405, "", "GET"),
+        ("PUT", "/api/instructions", 405, "", "GET"),
+        ("POST", "/api/instructions/round%2Fone", 405, "", "GET"),
+        ("DELETE", "/api/plants/plant-a", 405, "", "GET"),
+        ("GET", "/api/instructions/..", 404, "", ""),
+        ("GET", "/api/instructions/../round/one", 404, "", ""),
+        ("GET", "/api/plants/", 404, "", ""),
+        ("GET", "/api/plants/plant-a/", 404, "", ""),
+        ("GET", "/api/plants/%zz", 400, "", ""),
+        ("GET", "/api/instructions?limit=0", 422, "", ""),
+        ("GET", "/api/instructions?limit=201&limit=1.0", 200, "", ""),
+        ("GET", "/api/anomalies?minutes=1441", 422, "", ""),
+    ] {
+        let reply = client.call(method, path).await;
+        let got = (
+            reply.status,
+            reply.header("location"),
+            reply.header("allow"),
+        );
+        assert_eq!(got, (status, location, allow), "{method} {path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn explains_every_allocation_reason() {
+    let database = Database::migrated().await;
+    database
+        .execute("SELECT jammy.ensure_partitions('3 hours', '24 hours')")
+        .await;
+    let now = Utc::now()
+        .with_second(0)
+        .unwrap()
+        .with_nanosecond(0)
+        .unwrap();
+    let start = now - TimeDelta::minutes(45) + TimeDelta::seconds(30);
+    let seed = include_str!("reasons.sql")
+        .replace("{now}", &now.to_rfc3339())
+        .replace("{start}", &start.to_rfc3339())
+        .replace("{end}", &(now - TimeDelta::minutes(30)).to_rfc3339())
+        .replace("{old}", &(now - TimeDelta::hours(48)).to_rfc3339());
+    database.execute(&seed).await;
+    let client = Client::new(readonly(&database.url), DOWN, 120);
+    let plant = async |client: &Client, asset: &str, id: &str| {
+        client
+            .get(&format!("/api/plants/{asset}?instruction_id={id}"))
+            .await
+            .json()
+    };
+    for (asset, code) in [
+        ("pending", "pending"),
+        ("stale_epoch", "stale_epoch"),
+        ("timeout", "timeout"),
+        ("error", "error"),
+        ("not_met", "not_met"),
+        ("no_data", "no_data"),
+        ("awaiting_compliance", "awaiting_compliance"),
+        ("met", "met"),
+        ("no_command", "not_reached"),
+    ] {
+        assert_eq!(
+            plant(&client, asset, "round/one").await["reason"],
+            json!({"code": code})
+        );
+    }
+    let excluded = plant(&client, "excluded", "round/one").await;
+    assert_eq!(
+        excluded["reason"],
+        json!({"code": "excluded", "reasons": ["drop"]})
+    );
+    assert_eq!(
+        plant(&client, "met", "old").await["reason"],
+        json!({"code": "no_allocation"})
+    );
+    let text = |minutes| {
+        (now - TimeDelta::minutes(minutes))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string()
+    };
+    let exact = Client::new(readonly(&database.url), DOWN, 150);
+    for client in [&client, &exact] {
+        let selected = plant(client, "met", "round/one").await;
+        assert_eq!(selected["measurement"]["baseline_at"], text(46));
+        assert_eq!(selected["measurement"]["observed_at"], text(42));
+        assert_eq!(selected["measurement"]["observed_power_kw"], "10.500");
+        assert_eq!(selected["series"].as_array().unwrap().len(), 2);
+    }
+    let recent = client.get("/api/plants/met").await.json();
+    assert_eq!(recent["series"].as_array().unwrap().len(), 4);
+    let overview = client.get("/api/overview").await.json();
+    assert_eq!(
+        (&overview["total_power_kw"], &overview["plant_count"]),
+        (&json!("18.500"), &json!(10))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn follows_the_promoted_standby() {
+    let network = format!("jammy-dash-failover-{}", std::process::id());
+    let _network = Network::new(&network);
+    let (first, second) = (format!("{network}-a"), format!("{network}-b"));
+    let image = "postgres:17.12-trixie";
+    let common = [
+        "--network",
+        &network,
+        "-p",
+        "127.0.0.1::5432",
+        "-e",
+        "POSTGRES_PASSWORD=test",
+    ];
+    let primary = Container::run(&[&common[..], &["--name", &first, image]].concat());
+    let a = primary.address("5432");
+    let url = |hosts: &str| {
+        format!(
+            "postgres://postgres:test@{hosts}/postgres?target_session_attrs=read-write&connect_timeout=3&sslmode=disable"
+        )
+    };
+    let writable = dbx::Settings::parse(&url(&a), 1).unwrap().open().unwrap();
+    let up = async |pool: &Pool| dbx::ping(pool, Duration::from_secs(1)).await;
+    eventually("primary", async || up(&writable).await).await;
+    migrate(&writable).await;
+    primary.exec(&[
+        "sh",
+        "-c",
+        "echo 'host replication all all scram-sha-256' >> \"$PGDATA/pg_hba.conf\"",
+    ]);
+    primary.exec(&["psql", "-qAtc", "SELECT pg_reload_conf()"]);
+    let copy = format!(
+        "pg_basebackup -d 'host={first} user=postgres password=test' -D \"$PGDATA\" -R -X stream && chmod 700 \"$PGDATA\" && exec postgres"
+    );
+    let start = [
+        "--name",
+        &second,
+        "--user",
+        "postgres",
+        "--entrypoint",
+        "sh",
+        image,
+        "-c",
+        &copy,
+    ];
+    let standby = Container::run(&[&common[..], &start].concat());
+    let b = standby.address("5432");
+    let replica = dbx::Settings::parse(
+        &format!("postgres://postgres:test@{b}/postgres?sslmode=disable"),
+        1,
+    );
+    let replica = replica.unwrap().open().unwrap();
+    eventually("standby", async || up(&replica).await).await;
+
+    let standby_first = readonly(&url(&format!("{b},{a}")));
+    let connection = standby_first.get().await.unwrap();
+    let row = connection
+        .query_one("SELECT pg_is_in_recovery()", &[])
+        .await
+        .unwrap();
+    assert!(!row.get::<_, bool>(0));
+
+    let pool = readonly(&url(&format!("{a},{b}")));
+    let client = Client::new(pool.clone(), DOWN, 120);
+    assert_eq!(client.get("/api/overview").await.status, 200);
+    standby.exec(&["psql", "-qAtc", "SELECT pg_promote()"]);
+    primary.stop();
+    assert_eq!(client.get("/api/overview").await.status, 200);
+    assert!(up(&pool).await);
+    standby.stop();
+    assert_eq!(client.get("/api/overview").await.status, 503);
+    assert!(!up(&pool).await);
+}
+
+struct Network(String);
+
+impl Network {
+    fn new(name: &str) -> Self {
+        docker(&["network", "create", name]);
+        Self(name.to_owned())
+    }
+}
+
+impl Drop for Network {
+    fn drop(&mut self) {
+        let arguments = ["network", "rm", "-f", &self.0];
+        let _ = std::process::Command::new("docker")
+            .args(arguments)
+            .output();
+    }
+}
+
+#[test]
+fn rejects_invalid_environment() {
+    let users = format!(
+        "{}/users-{}",
+        std::env::temp_dir().display(),
+        std::process::id()
+    );
+    std::fs::write(&users, r#"{"operator":"password"}"#).unwrap();
+    for (name, value, want) in [
+        ("SITE_ID", "", "SITE_ID is required"),
+        (
+            "DASHBOARD_USERS_FILE",
+            "",
+            "DASHBOARD_USERS_FILE is required",
+        ),
+        (
+            "DASHBOARD_USERS_FILE",
+            "/missing",
+            "DASHBOARD_USERS_FILE must contain",
+        ),
+        (
+            "DASHBOARD_HMAC_SECRET",
+            "",
+            "DASHBOARD_HMAC_SECRET is required",
+        ),
+        ("INSTRUCTION_API_URL", "", "INSTRUCTION_API_URL is required"),
+        (
+            "INSTRUCTION_API_URL",
+            "http://a/b",
+            "INSTRUCTION_API_URL must be an HTTP(S) origin",
+        ),
+        ("ALLOCATION_STATE_MAX_AGE", "1", "invalid duration unit"),
+        ("DATABASE_URL", "", "DATABASE_URL is required"),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_operator-dashboard"))
+            .env_clear()
+            .envs([
+                ("SITE_ID", "a"),
+                ("INSTANCE_ID", "i"),
+                ("DASHBOARD_USERS_FILE", &users),
+            ])
+            .envs([
+                ("DASHBOARD_HMAC_SECRET", "s"),
+                ("INSTRUCTION_API_URL", "http://a"),
+            ])
+            .env("DATABASE_URL", "postgres://a@127.0.0.1:1/a")
+            .env(name, value)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.starts_with(want),
+            "{name}: {error}"
+        );
+    }
+    std::fs::remove_file(users).unwrap();
+}
+
+fn padded(size: usize) -> String {
+    DRAFT.to_owned() + &" ".repeat(size - DRAFT.len())
+}

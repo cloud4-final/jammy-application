@@ -4,7 +4,8 @@ JAMMY의 데이터 수집, 처리, 보관과 제어 서비스를 담은 저장�
 
 | 경로 | 내용 |
 | --- | --- |
-| `apps/`, `libs/`, `tools/` | 애플리케이션, 공통 라이브러리, 개발 도구 |
+| `rust/` | 배포하는 서비스와 도구의 Rust 코드. 설계는 [docs/design/rust](docs/design/rust/00-overview.md) |
+| `apps/`, `libs/`, `tools/` | 같은 서비스의 Go 코드. 되돌리기용으로 운영 검증이 끝날 때까지 유지 |
 | `contracts/` | 환경 변수, API, DB, 메트릭 및 데이터 계약 |
 | `deploy/compose/` | 로컬 개발용 Docker Compose 구성 |
 | `tests/` | E2E 테스트 |
@@ -12,11 +13,13 @@ JAMMY의 데이터 수집, 처리, 보관과 제어 서비스를 담은 저장�
 
 ## 빌드와 테스트
 
-Go 1.27.5와 Docker를 준비합니다.
+Rust 1.100.1, Go 1.27.5와 Docker를 준비합니다. Go는 E2E와 계약 검사에 씁니다.
 
 ```sh
 go build ./...
 go test -race ./...
+(cd rust && cargo test --workspace)
+docker build -f rust/Dockerfile --build-arg SERVICE=ingest-go .
 ```
 
 ## 설치

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[title] 로그인</title>
+<style>
+body{margin:0;background:#f2f5f2;color:#20302a;font:1rem system-ui,sans-serif}
+main{margin:12vh auto 2rem;box-sizing:border-box;max-width:26rem;width:calc(100% - 2rem);padding:2rem;background:#fff;border:1px solid #ccd8d0;border-radius:12px}
+h1{margin:0 0 1.5rem;font-size:1.5rem}
+label{display:block;margin-top:1rem}
+input,button{box-sizing:border-box;width:100%;font:inherit;padding:.7rem;border:1px solid #72867a;border-radius:6px}
+input{margin-top:.35rem}button{margin-top:1.25rem;color:#fff;background:#184d39;border-color:#184d39;cursor:pointer}
+[role=alert]{color:#9b241a}
+</style></head>
+<body><main><h1>[title] 로그인</h1>
+[error]
+<form action="/__ssh_login" method="post">
+<label>사용자 이름<input name="username" autocomplete="username" maxlength="256" required></label>
+<label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="submit">로그인</button>
+</form></main></body></html>

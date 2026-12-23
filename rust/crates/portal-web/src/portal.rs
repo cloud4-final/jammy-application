@@ -1,0 +1,385 @@
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use askama::Template;
+use axum::Router;
+use axum::extract::{ConnectInfo, Request, State};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use chrono::{DateTime, DurationRound, NaiveDateTime, TimeDelta, Utc};
+use futures::{StreamExt, stream};
+use http::request::Parts;
+use http::{HeaderMap, HeaderValue, StatusCode, header};
+use jammy_common::basicauth;
+use jammy_common::httpserver::method_label;
+use jammy_common::obs::Metrics;
+use jammy_common::problem::go_json;
+use prometheus::HistogramVec;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+use url::form_urlencoded;
+
+use crate::history::{Cache, DEFAULT_MINUTES, History, MAX_MINUTES, Point};
+use crate::sites::{self, Sites};
+use crate::source::{PublicStatus, Source};
+use crate::status::Status;
+use crate::view::{HomePage, Metering, MeteringPage};
+
+const METERING_TIMEOUT: Duration = Duration::from_secs(2);
+const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
+const HISTORY_READS: usize = 6;
+const JSON: &str = "application/json";
+const HTML: &str = "text/html; charset=utf-8";
+const ROUTES: [&str; 6] = [
+    "/",
+    "/healthz",
+    "/status",
+    "/history",
+    "/public/status",
+    "/reports/latest",
+];
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Account {
+    pub tenant_id: String,
+    pub password: String,
+}
+
+pub struct Portal {
+    pub users: HashMap<String, Account>,
+    pub source: Arc<dyn Source>,
+    pub status_bucket: String,
+    pub status_prefix: String,
+    pub report_bucket: String,
+    pub report_prefix: String,
+    pub public_status: Option<Box<dyn PublicStatus>>,
+    pub sites: Sites,
+    pub now: fn() -> DateTime<Utc>,
+    pub history: Cache,
+}
+
+#[derive(Deserialize)]
+struct Report<'a> {
+    #[serde(default)]
+    tenant_id: String,
+    #[serde(borrow)]
+    report: Option<&'a RawValue>,
+}
+
+type Shared = State<Arc<Portal>>;
+
+fn text(status: StatusCode, message: &str) -> Response {
+    (status, format!("{message}\n")).into_response()
+}
+
+fn html(page: &impl Template) -> Response {
+    match page.render() {
+        Ok(body) => ([(header::CONTENT_TYPE, HTML)], body).into_response(),
+        Err(error) => {
+            tracing::error!(error = %error, "portal template failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+fn json<T: Serialize>(value: &T) -> Response {
+    ([(header::CONTENT_TYPE, JSON)], go_json(value) + "\n").into_response()
+}
+
+fn parameter(parts: &Parts, name: &str) -> String {
+    form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default()
+}
+
+fn is_minute(text: &str) -> bool {
+    text.len() == 12
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && NaiveDateTime::parse_from_str(text, "%Y%m%d%H%M").is_ok()
+}
+
+fn read_failed(tenant: &str, key: &str, error: &anyhow::Error) {
+    tracing::warn!(
+        tenant,
+        key,
+        error = format!("{error:#}"),
+        "portal read failed"
+    );
+}
+
+fn unavailable() -> Response {
+    text(StatusCode::BAD_GATEWAY, "계량 정보를 조회할 수 없습니다.")
+}
+
+impl Portal {
+    pub fn router(self, metrics: &Metrics) -> Result<Router> {
+        let status = self.public_status.is_some();
+        let portal = Arc::new(self);
+        let private = Router::new()
+            .route("/", get(home))
+            .route("/status", get(metering))
+            .route("/history", get(history))
+            .route("/reports/latest", get(report))
+            .route_layer(from_fn_with_state(portal.clone(), authenticate));
+        let mut router = private.route("/healthz", get(StatusCode::OK));
+        if status {
+            router = router.route("/public/status", get(public_status));
+        }
+        let not_found = || async { text(StatusCode::NOT_FOUND, "404 page not found") };
+        Ok(router
+            .fallback(not_found)
+            .layer(from_fn_with_state(metrics.http_duration()?, measure))
+            .with_state(portal))
+    }
+
+    fn tenant(&self, parts: &Parts) -> Option<&str> {
+        let (name, password) = basicauth::credentials(&parts.headers)?;
+        let account = self.users.get(&name);
+        let expected = account.map_or("", |account| &account.password);
+        let matched = Sha256::digest(&password).ct_eq(&Sha256::digest(expected));
+        match account {
+            Some(account) if bool::from(matched) => Some(&account.tenant_id),
+            _ => {
+                let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+                tracing::warn!(
+                    remote_addr = peer.map(|ConnectInfo(peer)| peer.to_string()),
+                    user_known = account.is_some(),
+                    user = account.map(|_| name.as_str()),
+                    "portal login failed"
+                );
+                None
+            }
+        }
+    }
+
+    async fn metering(&self, tenant: &str, key: &str) -> Result<Option<Metering>> {
+        let read = async {
+            let read = self.source.read(&self.status_bucket, key);
+            let data = tokio::time::timeout(METERING_TIMEOUT, read)
+                .await
+                .context("metering read timed out")??;
+            let Some(data) = data else {
+                return Ok(None);
+            };
+            let view: Metering = serde_json::from_slice(&data)?;
+            if view.tenant_id != tenant {
+                bail!("metering tenant does not match authenticated tenant");
+            }
+            Ok(Some(view))
+        };
+        read.await
+            .inspect_err(|error| read_failed(tenant, key, error))
+    }
+
+    async fn point(&self, tenant: &str, minute: DateTime<Utc>) -> Result<Option<Arc<Point>>> {
+        let name = minute.format("%Y%m%d%H%M");
+        let key = format!("{}{tenant}/1m/{name}.json", self.status_prefix);
+        if let Some(point) = self.history.get(&key, (self.now)()) {
+            return Ok(Some(point));
+        }
+        let Some(view) = self.metering(tenant, &key).await? else {
+            return Ok(None);
+        };
+        if DateTime::parse_from_rfc3339(&view.minute).ok() != Some(minute.fixed_offset()) {
+            let error = anyhow!("metering minute does not match history object key");
+            read_failed(tenant, &key, &error);
+            return Err(error);
+        }
+        let point = Arc::new(Point {
+            minute: minute.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+            total_kw: view.total_kw(),
+            assets: view
+                .assets
+                .into_iter()
+                .map(|asset| (asset.asset_id, asset.avg_kw))
+                .collect(),
+        });
+        self.history.put(key, (self.now)(), &point);
+        Ok(Some(point))
+    }
+}
+
+async fn measure(State(duration): State<HistogramVec>, request: Request, next: Next) -> Response {
+    let started = Instant::now();
+    let method = request.method().clone();
+    let path = request.uri().path();
+    let route = ROUTES.into_iter().find(|route| *route == path);
+    let response = next.run(request).await;
+    duration
+        .with_label_values(&[
+            method_label(&method),
+            route.unwrap_or("unmatched"),
+            response.status().as_str(),
+        ])
+        .observe(started.elapsed().as_secs_f64());
+    response
+}
+
+fn secure(headers: &mut HeaderMap, cache: &'static str) {
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+}
+
+#[derive(Clone)]
+struct Tenant(String);
+
+async fn authenticate(State(portal): Shared, request: Request, next: Next) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let mut response = if let Some(tenant) = portal.tenant(&parts) {
+        parts.extensions.insert(Tenant(tenant.to_owned()));
+        next.run(Request::from_parts(parts, body)).await
+    } else {
+        let mut response = text(StatusCode::UNAUTHORIZED, "로그인이 필요합니다.");
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static(r#"Basic realm="jammy-portal", charset="UTF-8""#),
+        );
+        response
+    };
+    secure(response.headers_mut(), "private, no-store");
+    response
+}
+
+type User = axum::Extension<Tenant>;
+
+async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let tenant = &tenant.0.0;
+    let minute = parameter(&parts, "minute");
+    if !minute.is_empty() && !is_minute(&minute) {
+        let message = "집계 시각 형식이 올바르지 않습니다.";
+        return text(StatusCode::BAD_REQUEST, message);
+    }
+    let name = if minute.is_empty() {
+        "latest".to_owned()
+    } else {
+        format!("1m/{minute}")
+    };
+    let key = format!("{}{tenant}/{name}.json", portal.status_prefix);
+    let result = portal.metering(tenant, &key).await;
+    if result.is_err() && !minute.is_empty() {
+        return unavailable();
+    }
+    let unavailable = result.is_err();
+    let view = result
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| Metering::empty(tenant));
+    html(&HomePage {
+        map: sites::place(&view, &portal.sites),
+        view: &view,
+        reports: !portal.report_prefix.is_empty(),
+        status_card: portal.public_status.is_some(),
+        refresh: minute.is_empty(),
+        unavailable,
+    })
+}
+
+async fn metering(State(portal): Shared, tenant: User) -> Response {
+    let tenant = &tenant.0.0;
+    let key = format!("{}{tenant}/latest.json", portal.status_prefix);
+    match portal.metering(tenant, &key).await {
+        Ok(Some(view)) => html(&MeteringPage {
+            map: sites::place(&view, &portal.sites),
+            view: &view,
+        }),
+        Ok(None) => text(StatusCode::NOT_FOUND, "표시할 계량이 없습니다."),
+        Err(_) => unavailable(),
+    }
+}
+
+async fn history(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+    let tenant = &tenant.0.0;
+    let minutes = match parameter(&parts, "minutes").as_str() {
+        "" => DEFAULT_MINUTES,
+        text => text.parse().unwrap_or_default(),
+    };
+    if !(1..=MAX_MINUTES).contains(&minutes) {
+        let message = "minutes는 1에서 60 사이여야 합니다.";
+        return text(StatusCode::BAD_REQUEST, message);
+    }
+    let now = (portal.now)();
+    let current = now.duration_trunc(TimeDelta::minutes(1)).unwrap_or(now);
+    let deadline = tokio::time::Instant::now() + HISTORY_TIMEOUT;
+    let mut points: Vec<_> = stream::iter((1..=minutes).rev())
+        .map(|age| {
+            let minute = current - TimeDelta::minutes(age);
+            tokio::time::timeout_at(deadline, portal.point(tenant, minute))
+        })
+        .buffered(HISTORY_READS)
+        .collect()
+        .await;
+    points.pop_if(|newest| matches!(newest, Ok(Ok(None))));
+    let total = points.len();
+    let points: Vec<_> = points
+        .into_iter()
+        .filter_map(|point| point.ok()?.ok()?)
+        .collect();
+    json(&History {
+        tenant_id: tenant,
+        missing: total - points.len(),
+        points: points.iter().map(Arc::as_ref).collect(),
+    })
+}
+
+async fn report(State(portal): Shared, tenant: User) -> Response {
+    let tenant = &tenant.0.0;
+    if portal.report_prefix.is_empty() {
+        let message = "B1 확정 리포트 연동 대기 중입니다.";
+        return text(StatusCode::NOT_FOUND, message);
+    }
+    let key = format!("{}{tenant}/latest.json", portal.report_prefix);
+    let data = match portal.source.read(&portal.report_bucket, &key).await {
+        Ok(None) => {
+            let message = "게시된 확정 리포트가 없습니다.";
+            return text(StatusCode::NOT_FOUND, message);
+        }
+        Ok(Some(data)) => Ok(data),
+        Err(error) => Err(error),
+    };
+    let report = data.and_then(|data| {
+        serde_json::from_slice::<Report<'_>>(&data)
+            .ok()
+            .filter(|document| document.tenant_id == *tenant)
+            .and_then(|document| document.report)
+            .map(|report| report.get().to_owned())
+            .context("object is not valid JSON or belongs to another tenant")
+    });
+    match report {
+        Ok(report) => ([(header::CONTENT_TYPE, JSON)], report).into_response(),
+        Err(error) => {
+            read_failed(tenant, &key, &error);
+            let message = "확정 리포트를 조회할 수 없습니다.";
+            text(StatusCode::BAD_GATEWAY, message)
+        }
+    }
+}
+
+async fn public_status(State(portal): Shared) -> Response {
+    let status = match &portal.public_status {
+        Some(upstream) => upstream.fetch().await,
+        None => Err(anyhow!("public status is not configured")),
+    };
+    let status = status.and_then(|raw| Status::parse(&raw, (portal.now)()));
+    let mut response = match status {
+        Ok(status) => json(&status),
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "public status unavailable");
+            let body = r#"{"error":"public status unavailable"}"#;
+            let headers = [(header::CONTENT_TYPE, JSON)];
+            (StatusCode::SERVICE_UNAVAILABLE, headers, body).into_response()
+        }
+    };
+    secure(response.headers_mut(), "no-store");
+    response
+}

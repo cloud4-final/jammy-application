@@ -1,0 +1,14 @@
+WITH target AS (
+    SELECT instruction_id, status FROM jammy.instructions
+    WHERE instruction_id = $1 AND status IN ('accepted', 'dispatching')
+      AND valid_until <= clock_timestamp()
+    FOR UPDATE
+), updated AS (
+    UPDATE jammy.instructions AS i SET status = 'expired'
+    FROM target WHERE i.instruction_id = target.instruction_id
+    RETURNING i.instruction_id, target.status AS previous_status
+)
+INSERT INTO jammy.control_events (event_type, site_id, instruction_id, data)
+SELECT 'instruction.status', $2, instruction_id,
+    jsonb_build_object('status', 'expired', 'previous_status', previous_status)
+FROM updated WHERE $3

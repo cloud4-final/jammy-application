@@ -154,7 +154,9 @@ services:
     profiles: [mvp, split]
     build:
       context: ../..
-      dockerfile: apps/migrate/Dockerfile
+      dockerfile: rust/Dockerfile
+      args:
+        SERVICE: migrate
     image: ghcr.io/cloud4-final/jammy-application/migrate:${TAG:-${JAMMY_LOCAL_TAG:-0.1.0}}
     depends_on:
       pg-primary:
@@ -273,7 +275,9 @@ services:
     profiles: [mvp, split]
     build:
       context: ../..
-      dockerfile: tools/plantsim/Dockerfile
+      dockerfile: rust/Dockerfile
+      args:
+        SERVICE: plantsim
     image: jammy-local/plantsim:${JAMMY_LOCAL_TAG:-0.1.0}
     pull_policy: build
     environment:
