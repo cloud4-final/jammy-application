@@ -275,10 +275,10 @@ function ackRate(row) {
 function overviewPage([overview, instructions, ranking, anomalies, trend], basis) {
   const bands = instructions.filter(row => !["expired", "accepted"].includes(row.status));
   const top = element("div", summary(overview, instructions, ranking, basis), "top");
-  top.append(panel("총 출력 추이", "최근 60분 / 1분 평균 / kW", ...outputChart(trend, {
+  top.append(panel("총 출력 추이", "최근 60분 / 1분 평균 / kW", ...(trend ? outputChart(trend, {
     bands, fleet: true, height: 318, width: view.clientWidth - (window.innerWidth > 1000 ? 292 : 0) - 26,
     note: point => `${rounded(point.plant_count)}개소 집계`,
-  })));
+  }) : [empty("추이를 불러오지 못했습니다. 자동으로 다시 시도합니다.")])));
   const recent = panel("감축 지시", link("전체 보기", "#/instructions"), table("감축 지시",
     [["지시 ID", "id"], ["상태"], ["적용 구간"], ["배분 방식", "minor"], ["목표 (kW)", "num"], ["ACK 감축량 (kW)", "num"],
       ["목표 대비", "num"], ["관측 감축량 (kW)", "num"], ["접수 시각", "minor"]],
@@ -613,12 +613,16 @@ async function refresh() {
   activeRequest = controller;
   const route = currentRoute();
   try {
-    const results = await Promise.all(route.reads.map(path => read(path, controller.signal)));
+    const results = await Promise.all(route.reads.map(path => {
+      const result = read(path, controller.signal);
+      return path === "/api/trend" ? result.catch(() => ({data: null})) : result;
+    }));
     if (controller.signal.aborted) return;
     const first = !rendered;
     rendered = {route, data: results.map(result => result.data), basis: results[0]?.basis};
     if (first || !reading()) render();
     title.textContent = route.title;
+    loadStatus.className = "";
     loadStatus.textContent = "";
     freshnessText.textContent = `${clockTime(new Date())} 조회`;
     freshness.className = "";
@@ -776,6 +780,10 @@ async function sendDraft() {
 }
 
 byId("open-draft").addEventListener("click", () => {
+  if (closeDraft.disabled) {
+    dialog.showModal();
+    return;
+  }
   draftId = crypto.randomUUID();
   retry = undefined;
   form.reset();
@@ -820,7 +828,7 @@ byId("skip").addEventListener("click", event => {
 });
 
 window.addEventListener("hashchange", () => {
-  if (dialog.open) dialog.close();
+  if (dialog.open && !closeDraft.disabled) dialog.close();
   changePage();
   window.scrollTo(0, 0);
   title.focus({preventScroll: true});

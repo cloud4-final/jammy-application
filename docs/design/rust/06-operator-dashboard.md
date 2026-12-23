@@ -34,7 +34,7 @@ Rust는 같은 connection에 query를 연달아 보낸다(pipelining). Transacti
 
 개요, 명령 목록, 순위, 이상 목록은 query string이 없을 때만 결과를 1초 동안 함께 쓴다. 같은 화면을 동시에 열어도 DB query는 한 번이다. 먼저 요청한 사용자가 끊어도 query는 끝까지 돌고 뒤의 사용자가 결과를 받는다. 실패는 저장하지 않는다. 명령 제출 확인은 cache를 쓰지 않는다.
 
-`/api/trend`는 발전소별 1분 평균 출력을 더한 값을 완료된 최근 60분만큼 돌려준다. 읽는 row가 많아 결과를 30초 동안 함께 쓰고, query string이 있어도 cache를 쓴다.
+`/api/trend`는 발전소별 1분 평균 출력을 더한 값을 60분만큼 돌려준다. 늦게 도착한 계량이 아직 더해질 수 있는 바로 앞 1분과 진행 중인 1분은 뺀다. 읽는 row가 많아 결과를 30초 동안 함께 쓰고, query string이 있어도 cache를 쓴다.
 
 ## DB connection
 

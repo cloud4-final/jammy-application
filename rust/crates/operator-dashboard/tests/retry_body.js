@@ -73,7 +73,9 @@ async function submit(response) {
   respond = response;
   if (!fields.hidden) await press();
   assert.equal(fields.hidden, true, "review is shown before sending");
+  const before = posted.length;
   await press();
+  assert.equal(posted.length, before + 1, "one request is sent");
   return posted.at(-1);
 }
 
@@ -104,6 +106,15 @@ async function submit(response) {
   form.elements.target.value = "20";
   const redrafted = await submit(unknown);
   assert.equal(redrafted.instruction_id, "draft-2", "new draft builds a new body");
+
+  let finish;
+  respond = () => new Promise(resolve => { finish = resolve; });
+  await press();
+  open.handlers.click();
+  assert.equal(drafts, 2, "no new draft while a request is pending");
+  finish(status(503)());
+  await settle();
+  assert.deepEqual(await submit(unknown), redrafted, "the pending draft is kept");
 
   const sent = posted.length;
   open.handlers.click();

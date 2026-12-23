@@ -13,7 +13,7 @@ JAMMY의 데이터 수집, 처리, 보관과 제어 서비스를 담은 저장�
 
 ## 빌드와 테스트
 
-Rust 1.100.1, Go 1.27.5와 Docker를 준비합니다. Go는 E2E와 계약 검사에 씁니다.
+Rust 1.100.1, Go 1.27.5, Node.js와 Docker를 준비합니다. Go는 E2E와 계약 검사에, `node`는 운영자 화면 test에 씁니다.
 
 ```sh
 go build ./...
