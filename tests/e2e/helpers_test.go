@@ -63,7 +63,7 @@ func loadConfig(t *testing.T) config {
 		instruction: strings.TrimRight(env("http://127.0.0.1:18080", "E2E_INSTRUCTION_API_URL"), "/"),
 		plantsim:    strings.TrimRight(env("http://127.0.0.1:18090", "E2E_PLANTSIM_URL"), "/"),
 		database:    env("postgresql://jammy:jammy@127.0.0.1:5432/jammy", "E2E_DATABASE_URL", "DATABASE_URL"),
-		nats:        env("nats://127.0.0.1:4222", "E2E_NATS_URL", "NATS_URL"),
+		nats:        env("nats://jammy:jammy@127.0.0.1:4222", "E2E_NATS_URL", "NATS_URL"),
 		bucket:      env("jammy-local", "E2E_S3_BUCKET", "S3_BUCKET"),
 		s3Endpoint:  env("http://127.0.0.1:8333", "E2E_S3_ENDPOINT", "S3_ENDPOINT"),
 		region:      env("ap-northeast-2", "E2E_S3_REGION", "S3_REGION"),

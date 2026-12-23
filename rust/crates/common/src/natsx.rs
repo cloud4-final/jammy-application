@@ -4,6 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, anyhow, bail};
 use async_nats::{Client, ConnectOptions, Event, ServerAddr};
+use percent_encoding::percent_decode_str;
 
 use crate::config::{lookup, parse_bool};
 use crate::obs::count_nats_event;
@@ -34,6 +35,22 @@ pub fn validate_url(endpoint: &str) -> Result<Vec<ServerAddr>> {
         servers.push(raw.trim().parse().map_err(|_| invalid())?);
     }
     Ok(servers)
+}
+
+fn authenticate(options: ConnectOptions, servers: &[ServerAddr]) -> Result<ConnectOptions> {
+    let account = |server: &ServerAddr| {
+        let decode = |part: &str| percent_decode_str(part).decode_utf8_lossy().into_owned();
+        (server.username().map(decode), server.password().map(decode))
+    };
+    let first = servers.first().map(account).unwrap_or_default();
+    if servers.iter().any(|server| account(server) != first) {
+        bail!("invalid NATS_URL: every server must use the same account");
+    }
+    Ok(match first {
+        (Some(user), Some(password)) => options.user_and_password(user, password),
+        (Some(token), None) => options.token(token),
+        (None, _) => options,
+    })
 }
 
 fn client_name() -> String {
@@ -97,6 +114,7 @@ pub async fn connect() -> Result<Client> {
                 _ => {}
             }
         });
+    options = authenticate(options, &servers)?;
     if ordered {
         options = options.retain_servers_order();
     }
@@ -128,5 +146,44 @@ mod tests {
             assert!(validate_url(endpoint).is_err(), "{endpoint}");
         }
         assert_eq!(validate_url("nats://a:4222, tls://b").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn rejects_servers_with_different_accounts() {
+        for endpoint in ["nats://u:p@a,nats://b", "nats://u:p@a,nats://u:q@b"] {
+            let servers = validate_url(endpoint).unwrap();
+            assert!(
+                authenticate(ConnectOptions::new(), &servers).is_err(),
+                "{endpoint}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn signs_in_with_the_account_in_the_url() {
+        for (args, account) in [
+            (
+                &["--user", "jammy", "--pass", "p@ss/1"][..],
+                "jammy:p%40ss%2F1@",
+            ),
+            (&["--auth", "t@ken"][..], "t%40ken@"),
+        ] {
+            let broker = testkit::Container::run(
+                &[&["-p", "127.0.0.1::4222", "nats:2.15.3"], args].concat(),
+            );
+            let address = broker.address("4222");
+            let servers = validate_url(&format!("nats://{account}{address}")).unwrap();
+            let mut client = None;
+            testkit::eventually("nats", async || {
+                let options = authenticate(ConnectOptions::new(), &servers).unwrap();
+                client = options.connect(servers.clone()).await.ok();
+                client.is_some()
+            })
+            .await;
+            client.unwrap().flush().await.unwrap();
+            let bare = validate_url(&format!("nats://{address}")).unwrap();
+            let options = authenticate(ConnectOptions::new(), &bare).unwrap();
+            assert!(options.connect(bare).await.is_err());
+        }
     }
 }
