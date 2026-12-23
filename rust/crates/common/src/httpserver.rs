@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::error::Error as _;
 use std::io::{Error, ErrorKind};
 use std::mem::MaybeUninit;
@@ -13,7 +14,7 @@ use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use bytes::Bytes;
 use http::{Method, Request};
-use http_body_util::LengthLimitError;
+use http_body_util::{BodyExt, LengthLimitError};
 use hyper::body::Incoming;
 use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper::server::conn::http1::Builder;
@@ -48,6 +49,22 @@ pub struct Streaming;
 struct Progress {
     phase: AtomicU8,
     requests: AtomicU64,
+}
+
+impl Progress {
+    fn advance(&self, from: u8, to: u8) {
+        let _ = self
+            .phase
+            .compare_exchange(from, to, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+struct Ended(Arc<Progress>);
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        self.0.advance(STREAMING, IDLE);
+    }
 }
 
 pub enum BodyError {
@@ -174,14 +191,7 @@ impl Read for Timed {
         buffer: ReadBufCursor<'_>,
     ) -> Poll<std::io::Result<()>> {
         if let Poll::Ready(result) = Pin::new(&mut self.stream).poll_read(context, buffer) {
-            for waiting in [IDLE, STREAMING] {
-                let _ = self.progress.phase.compare_exchange(
-                    waiting,
-                    HEADER,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                );
-            }
+            self.progress.advance(IDLE, HEADER);
             if self.poll_deadline(context).is_pending() {
                 return Poll::Ready(result);
             }
@@ -286,13 +296,19 @@ pub async fn serve(
             progress.phase.store(HANDLING, Ordering::Release);
             let (progress, response) = (progress.clone(), service.call(request));
             async move {
-                let response = response.await;
-                let streaming = response
-                    .as_ref()
-                    .is_ok_and(|response| response.extensions().get::<Streaming>().is_some());
-                let phase = if streaming { STREAMING } else { IDLE };
-                progress.phase.store(phase, Ordering::Release);
-                response
+                let response = response.await?;
+                if response.extensions().get::<Streaming>().is_none() {
+                    progress.phase.store(IDLE, Ordering::Release);
+                    return Ok(response);
+                }
+                progress.phase.store(STREAMING, Ordering::Release);
+                let ended = Ended(progress);
+                Ok::<_, Infallible>(response.map(|body| {
+                    Body::new(body.map_frame(move |frame| {
+                        let _ = &ended;
+                        frame
+                    }))
+                }))
             }
         });
         let connection = connections.watch(builder.serve_connection(timed, service));
@@ -326,7 +342,7 @@ mod tests {
     fn endless() -> Body {
         Body::from_stream(futures::stream::unfold((), |()| async {
             sleep(Duration::from_millis(100)).await;
-            Some((Ok::<_, std::convert::Infallible>("tick\n"), ()))
+            Some((Ok::<_, Infallible>("tick\n"), ()))
         }))
     }
 
@@ -355,6 +371,16 @@ mod tests {
             .route(
                 "/chunk",
                 get(|| async { (axum::Extension(Streaming), vec![0; LARGE]) }),
+            )
+            .route(
+                "/flood",
+                get(|| async {
+                    let events = futures::stream::unfold((), |()| async {
+                        sleep(Duration::from_millis(1)).await;
+                        Some((Ok::<_, Infallible>(vec![0; 256 << 10]), ()))
+                    });
+                    (axum::Extension(Streaming), Body::from_stream(events))
+                }),
             )
             .route(
                 "/short",
@@ -415,6 +441,27 @@ mod tests {
         streamed.write_all(b"GET / HT").await.unwrap();
         let elapsed = closed_after(&mut streamed).await;
         assert!(near(elapsed, LIMITS.header), "{elapsed:?}");
+    }
+
+    #[tokio::test]
+    async fn pipelined_bytes_do_not_end_a_stream() {
+        let (mut stream, _stop, _served) = start().await;
+        assert!(request(&mut stream, "/stream").await.contains("200 OK"));
+        stream.write_all(b"GET / HT").await.unwrap();
+        let elapsed = tokio::time::timeout(Duration::from_secs(4), closed_after(&mut stream)).await;
+        assert!(elapsed.is_err(), "{elapsed:?}");
+    }
+
+    #[tokio::test]
+    async fn drops_a_stream_whose_reader_stops() {
+        let (mut stream, _stop, _served) = start().await;
+        let head = b"GET /flood HTTP/1.1\r\nhost: test\r\n\r\n";
+        stream.write_all(head).await.unwrap();
+        sleep(Duration::from_secs(3)).await;
+        let mut buffer = vec![0; 1 << 20];
+        let ended = async { while !matches!(stream.read(&mut buffer).await, Ok(0) | Err(_)) {} };
+        let ended = tokio::time::timeout(Duration::from_secs(2), ended).await;
+        assert!(ended.is_ok());
     }
 
     async fn received(path: &str, pause: Duration, limit: Duration) -> (usize, Duration) {

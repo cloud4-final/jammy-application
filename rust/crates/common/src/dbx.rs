@@ -295,14 +295,23 @@ async fn maintain(pool: WeakPool, min: usize) {
             return;
         }
         pool.retain(|client, metrics| !client.is_closed() && metrics.age() < MAX_LIFETIME);
-        let missing = min.saturating_sub(pool.status().size);
-        let opened = (0..missing).map(|_| async {
-            if let Ok(client) = Checkout::new(&pool, HEALTH_CHECK).await {
-                client.keep();
-            }
-        });
-        futures::future::join_all(opened).await;
+        refill(&pool, min).await;
     }
+}
+
+async fn refill(pool: &Pool, min: usize) {
+    let status = pool.status();
+    let missing = min.saturating_sub(status.size);
+    if missing == 0 {
+        return;
+    }
+    let opened = (0..status.available + missing).map(|_| async {
+        if let Ok(client) = Checkout::new(pool, HEALTH_CHECK).await {
+            tokio::task::yield_now().await;
+            client.keep();
+        }
+    });
+    futures::future::join_all(opened).await;
 }
 
 pub fn open() -> Result<Pool> {
@@ -373,5 +382,24 @@ mod tests {
         }
         assert!(Settings::parse(&format!("{base}&sslmode=bogus"), 1).is_err());
         assert!(Settings::parse("http://nope", 1).is_err());
+    }
+
+    #[tokio::test]
+    async fn refills_the_pool_beside_idle_connections() {
+        let database = testkit::Database::empty().await;
+        for read_only in [false, true] {
+            let mut settings = Settings::parse(&database.url, 8).unwrap();
+            if read_only {
+                settings = settings.read_only(Duration::from_secs(5));
+            }
+            let pool = settings.open().unwrap();
+            drop(pool.get().await.unwrap());
+            assert_eq!(pool.status().size, 1);
+            refill(&pool, 4).await;
+            let status = pool.status();
+            assert_eq!((status.size, status.available), (4, 4));
+            refill(&pool, 4).await;
+            assert_eq!(pool.status().size, 4);
+        }
     }
 }
