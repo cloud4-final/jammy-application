@@ -296,7 +296,7 @@ func TestSubmissionRechecksValidityAfterBasisLookup(t *testing.T) {
 	p.now = func() time.Time { return now }
 	p.basis = func(*http.Request, []string) (time.Time, error) {
 		now = submitNow.Add(10 * time.Minute)
-		return now, nil
+		return submitNow, nil
 	}
 	r := httptest.NewRequest(http.MethodPost, "http://dashboard/api/instructions", strings.NewReader(freshDraft))
 	r.Header.Set("Origin", "http://dashboard")
