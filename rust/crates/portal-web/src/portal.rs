@@ -10,26 +10,25 @@ use axum::body::to_bytes;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use chrono::{DateTime, DurationRound, NaiveDateTime, TimeDelta, Utc};
 use futures::{StreamExt, stream};
 use http::request::Parts;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use jammy_common::basicauth;
 use jammy_common::httpserver::method_label;
+use jammy_common::login::{self, Accounts, Key, LOGIN, LOGOUT, Login, wants_html};
 use jammy_common::obs::Metrics;
 use jammy_common::problem::go_json;
 use prometheus::HistogramVec;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
 use url::form_urlencoded;
 
 use crate::history::{Cache, DEFAULT_MINUTES, History, MAX_MINUTES, Point};
 use crate::live::Hub;
 use crate::pages::{
-    AccountPage, PlantsPage, PortalService, Problem, PublicProblem, ServicePage, Welcome,
+    AccountPage, LoginHead, PlantsPage, PortalService, Problem, PublicProblem, ServicePage, Welcome,
 };
 use crate::report_page::{ArchivePage, ReportPage, SettlementReport, valid_month, valid_version};
 use crate::sites::{self, Sites};
@@ -66,6 +65,8 @@ const FILES: [(&str, &str, &[u8]); 4] = [
 ];
 const ROUTES: &[&str] = &[
     "/",
+    LOGIN,
+    LOGOUT,
     "/healthz",
     "/status",
     "/history",
@@ -92,6 +93,7 @@ pub struct Account {
 
 pub struct Portal {
     pub users: HashMap<String, Account>,
+    pub session_key: Key,
     pub source: Arc<dyn Source>,
     pub status_bucket: String,
     pub status_prefix: String,
@@ -113,7 +115,28 @@ struct Report<'a> {
     report: Option<&'a RawValue>,
 }
 
-type Shared = State<Arc<Portal>>;
+impl Accounts for Portal {
+    fn password(&self, name: &str) -> Option<&str> {
+        self.users
+            .get(name)
+            .map(|account| account.password.as_str())
+    }
+}
+
+pub struct Service {
+    portal: Portal,
+    login: Login,
+}
+
+impl std::ops::Deref for Service {
+    type Target = Portal;
+
+    fn deref(&self) -> &Portal {
+        &self.portal
+    }
+}
+
+type Shared = State<Arc<Service>>;
 
 pub(crate) fn text(status: StatusCode, message: &str) -> Response {
     (status, format!("{message}\n")).into_response()
@@ -162,7 +185,16 @@ fn unavailable() -> Response {
 impl Portal {
     pub fn router(self, metrics: &Metrics) -> Result<Router> {
         let status = self.public_status.is_some();
-        let portal = Arc::new(self);
+        let site = login::Site {
+            title: "JAMMY 사업자 포털",
+            cookie: "jammy_portal_session",
+            head: LoginHead.render()?,
+            home: "/welcome".into(),
+        };
+        let portal = Arc::new(Service {
+            login: Login::new(site, self.session_key),
+            portal: self,
+        });
         let mut private = Router::new()
             .route("/", get(home))
             .route("/status", get(metering))
@@ -183,6 +215,8 @@ impl Portal {
         let mut router = private
             .route("/healthz", get(StatusCode::OK))
             .route("/welcome", get(welcome))
+            .route(LOGIN, any(sign_in))
+            .route(LOGOUT, any(sign_in))
             .route(
                 "/service-status",
                 get(|State(portal): Shared| status_page(portal, false)),
@@ -205,26 +239,6 @@ impl Portal {
             .fallback(not_found)
             .layer(from_fn_with_state(metrics.http_duration()?, measure))
             .with_state(portal))
-    }
-
-    fn tenant(&self, parts: &Parts) -> Option<&str> {
-        let (name, password) = basicauth::credentials(&parts.headers)?;
-        let account = self.users.get(&name);
-        let expected = account.map_or("", |account| &account.password);
-        let matched = Sha256::digest(&password).ct_eq(&Sha256::digest(expected));
-        match account {
-            Some(account) if bool::from(matched) => Some(&account.tenant_id),
-            _ => {
-                let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
-                tracing::warn!(
-                    remote_addr = peer.map(|ConnectInfo(peer)| peer.to_string()),
-                    user_known = account.is_some(),
-                    user = account.map(|_| name.as_str()),
-                    "portal login failed"
-                );
-                None
-            }
-        }
     }
 
     async fn metering(&self, tenant: &str, key: &str) -> Result<Option<Metering>> {
@@ -269,6 +283,29 @@ impl Portal {
     }
 }
 
+impl Service {
+    fn viewer(&self, parts: &Parts) -> Option<Viewer> {
+        let Some(user) = self.login.user(&parts.headers, &self.portal) else {
+            if let Some((name, _)) = basicauth::credentials(&parts.headers) {
+                let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>();
+                let known = self.users.contains_key(&name);
+                tracing::warn!(
+                    remote_addr = peer.map(|ConnectInfo(peer)| peer.to_string()),
+                    user_known = known,
+                    user = known.then_some(name),
+                    "portal login failed"
+                );
+            }
+            return None;
+        };
+        Some(Viewer {
+            tenant: self.users.get(&user.name)?.tenant_id.clone(),
+            name: user.name,
+            session: user.session,
+        })
+    }
+}
+
 async fn measure(State(duration): State<HistogramVec>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     if path == "/events" {
@@ -296,17 +333,14 @@ fn secure(headers: &mut HeaderMap, cache: &'static str) {
     );
 }
 
-#[derive(Clone)]
-struct Tenant(String);
-
-fn wants_html(headers: &HeaderMap) -> bool {
-    let accept = headers.get(header::ACCEPT);
-    accept
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.contains("text/html"))
+#[derive(Clone, Default)]
+pub(crate) struct Viewer {
+    pub tenant: String,
+    pub name: String,
+    pub session: bool,
 }
 
-async fn problem_page(response: Response, path: &str, tenant: &str, console: &str) -> Response {
+async fn problem_page(response: Response, path: &str, viewer: &Viewer, console: &str) -> Response {
     let status = response.status();
     let media = response.headers().get(header::CONTENT_TYPE);
     let plain = media.is_some_and(|value| value.as_bytes().starts_with(b"text/plain"));
@@ -335,7 +369,7 @@ async fn problem_page(response: Response, path: &str, tenant: &str, console: &st
         path if path.starts_with("/reports") => ("reports", ("/reports", "정산 리포트")),
         _ => ("", ("/", "대시보드")),
     };
-    let page = if tenant.is_empty() {
+    let page = if viewer.tenant.is_empty() {
         html(&PublicProblem {
             title,
             message,
@@ -347,7 +381,7 @@ async fn problem_page(response: Response, path: &str, tenant: &str, console: &st
             message,
             page,
             back,
-            tenant,
+            viewer,
             console,
         })
     };
@@ -361,37 +395,54 @@ async fn problem_page(response: Response, path: &str, tenant: &str, console: &st
 async fn not_found(State(portal): Shared, parts: Parts) -> Response {
     let mut response = text(StatusCode::NOT_FOUND, "404 page not found");
     if wants_html(&parts.headers) {
-        let tenant = portal.tenant(&parts).unwrap_or_default();
+        let viewer = portal.viewer(&parts).unwrap_or_default();
         let path = parts.uri.path();
-        response = problem_page(response, path, tenant, &portal.operator_console).await;
+        response = problem_page(response, path, &viewer, &portal.operator_console).await;
         secure(response.headers_mut(), "private, no-store");
     }
     response
 }
 
+async fn sign_in(State(portal): Shared, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    portal.login.handle(&parts, body, &portal.portal).await
+}
+
 async fn authenticate(State(portal): Shared, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
     let page = wants_html(&parts.headers).then(|| parts.uri.path().to_owned());
-    let tenant = portal.tenant(&parts).unwrap_or_default();
-    let mut response = if !tenant.is_empty() {
-        parts.extensions.insert(Tenant(tenant.to_owned()));
+    let browser = login::is_browser(&parts.headers);
+    let viewer = portal.viewer(&parts);
+    if viewer.is_none() && login::is_visit(&parts) {
+        let mut response = match parts.uri.path() {
+            "/" => welcome(State(portal)).await,
+            _ => login::visit(&parts),
+        };
+        secure(response.headers_mut(), "private, no-store");
+        return response;
+    }
+    let mut response = if let Some(viewer) = viewer.clone() {
+        parts.extensions.insert(viewer);
         next.run(Request::from_parts(parts, body)).await
     } else {
         let mut response = text(StatusCode::UNAUTHORIZED, "로그인이 필요합니다.");
-        response.headers_mut().insert(
-            header::WWW_AUTHENTICATE,
-            HeaderValue::from_static(r#"Basic realm="jammy-portal", charset="UTF-8""#),
-        );
+        if !browser {
+            response.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static(r#"Basic realm="jammy-portal", charset="UTF-8""#),
+            );
+        }
         response
     };
     if let Some(path) = page {
-        response = problem_page(response, &path, tenant, &portal.operator_console).await;
+        let viewer = viewer.unwrap_or_default();
+        response = problem_page(response, &path, &viewer, &portal.operator_console).await;
     }
     secure(response.headers_mut(), "private, no-store");
     response
 }
 
-type User = axum::Extension<Tenant>;
+type User = axum::Extension<Viewer>;
 
 async fn welcome(State(portal): Shared) -> Response {
     html(&Welcome {
@@ -399,25 +450,23 @@ async fn welcome(State(portal): Shared) -> Response {
     })
 }
 
-async fn service(State(portal): Shared, tenant: User) -> Response {
+async fn service(State(portal): Shared, viewer: User) -> Response {
     html(&PortalService {
         status: status_labels(&portal).await,
-        tenant: &tenant.0.0,
+        viewer: &viewer,
         console: &portal.operator_console,
     })
 }
 
-async fn account(State(portal): Shared, tenant: User, parts: Parts) -> Response {
-    let username = basicauth::credentials(&parts.headers).map(|(name, _)| name);
+async fn account(State(portal): Shared, viewer: User) -> Response {
     html(&AccountPage {
-        username: username.as_deref().unwrap_or_default(),
-        tenant: &tenant.0.0,
+        viewer: &viewer,
         console: &portal.operator_console,
     })
 }
 
-async fn plants(State(portal): Shared, tenant: User, parts: Parts) -> Response {
-    let tenant = &tenant.0.0;
+async fn plants(State(portal): Shared, viewer: User, parts: Parts) -> Response {
+    let tenant = &viewer.tenant;
     let key = format!("{}{tenant}/latest.json", portal.status_prefix);
     let data = portal.metering(tenant, &key).await;
     let message = match &data {
@@ -445,6 +494,7 @@ async fn plants(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     } else {
         html(&PlantsPage {
             view: &view,
+            viewer: &viewer,
             map: sites::place(&view, &portal.sites),
             selected,
             site: selected.and_then(|asset| portal.sites.get(&asset.asset_id)),
@@ -458,8 +508,8 @@ async fn plants(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     response
 }
 
-async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
-    let tenant = &tenant.0.0;
+async fn home(State(portal): Shared, viewer: User, parts: Parts) -> Response {
+    let tenant = &viewer.tenant;
     let minute = parameter(&parts, "minute");
     if !minute.is_empty() && !is_minute(&minute) {
         let message = "집계 시각 형식이 올바르지 않습니다.";
@@ -491,6 +541,7 @@ async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     html(&HomePage {
         map: sites::place(&view, &portal.sites),
         view: &view,
+        session: viewer.session,
         reports: !portal.report_prefix.is_empty(),
         status_card: portal.public_status.is_some(),
         refresh: minute.is_empty(),
@@ -501,8 +552,8 @@ async fn home(State(portal): Shared, tenant: User, parts: Parts) -> Response {
     })
 }
 
-async fn metering(State(portal): Shared, tenant: User) -> Response {
-    let tenant = &tenant.0.0;
+async fn metering(State(portal): Shared, viewer: User) -> Response {
+    let tenant = &viewer.tenant;
     let key = format!("{}{tenant}/latest.json", portal.status_prefix);
     match portal.metering(tenant, &key).await {
         Ok(Some(view)) => html(&MeteringPage {
@@ -516,8 +567,8 @@ async fn metering(State(portal): Shared, tenant: User) -> Response {
     }
 }
 
-async fn history(State(portal): Shared, tenant: User, parts: Parts) -> Response {
-    let tenant = &tenant.0.0;
+async fn history(State(portal): Shared, viewer: User, parts: Parts) -> Response {
+    let tenant = &viewer.tenant;
     let minutes = match parameter(&parts, "minutes").as_str() {
         "" => DEFAULT_MINUTES,
         text => text.parse().unwrap_or_default(),
@@ -550,7 +601,7 @@ async fn history(State(portal): Shared, tenant: User, parts: Parts) -> Response 
     })
 }
 
-async fn events(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+async fn events(State(portal): Shared, viewer: User, parts: Parts) -> Response {
     let Some(live) = &portal.live else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -559,52 +610,52 @@ async fn events(State(portal): Shared, tenant: User, parts: Parts) -> Response {
         .and_then(|id| id.to_str().ok())
         .filter(|id| !id.is_empty())
         .map_or_else(|| parameter(&parts, "layout"), str::to_owned);
-    live.events(&tenant.0.0, layout)
+    live.events(&viewer.tenant, layout)
 }
 
-async fn now(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+async fn now(State(portal): Shared, viewer: User, parts: Parts) -> Response {
     let Some(live) = &portal.live else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let (layout, have) = (parameter(&parts, "layout"), parameter(&parts, "have"));
-    live.now(&tenant.0.0, &layout, &have, &parts.headers)
+    live.now(&viewer.tenant, &layout, &have, &parts.headers)
 }
 
-async fn report(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+async fn report(State(portal): Shared, viewer: User, parts: Parts) -> Response {
     let selection = match report_selection(&parts) {
         Ok(selection) => selection,
         Err(error) => return error.into_response(),
     };
-    match read_report(&portal, &tenant.0.0, &selection).await {
+    match read_report(&portal, &viewer.tenant, &selection).await {
         Ok(report) => ([(header::CONTENT_TYPE, JSON)], report).into_response(),
         Err((code, message)) => text(code, message),
     }
 }
 
-async fn report_page(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+async fn report_page(State(portal): Shared, viewer: User, parts: Parts) -> Response {
     let selection = match report_selection(&parts) {
         Ok(selection) => selection,
         Err(error) => return error.into_response(),
     };
-    let (code, report, message, has_raw) = match read_report(&portal, &tenant.0.0, &selection).await
-    {
-        Ok(raw) => (
-            StatusCode::OK,
-            serde_json::from_str::<SettlementReport>(&raw)
-                .ok()
-                .filter(|r| r.schema_version == 1),
-            "표로 표시할 수 없는 형식입니다. 리포트 원본에서 확인할 수 있습니다.",
-            true,
-        ),
-        Err((code, message)) => (code, None, message, false),
-    };
+    let (code, report, message, has_raw) =
+        match read_report(&portal, &viewer.tenant, &selection).await {
+            Ok(raw) => (
+                StatusCode::OK,
+                serde_json::from_str::<SettlementReport>(&raw)
+                    .ok()
+                    .filter(|r| r.schema_version == 1),
+                "표로 표시할 수 없는 형식입니다. 리포트 원본에서 확인할 수 있습니다.",
+                true,
+            ),
+            Err((code, message)) => (code, None, message, false),
+        };
     let mut response = html(&ReportPage {
         report,
         message,
         has_raw,
         month: &selection.0,
         version: &selection.1,
-        tenant: &tenant.0.0,
+        viewer: &viewer,
         console: &portal.operator_console,
     });
     if response.status() == StatusCode::OK {
@@ -626,7 +677,7 @@ fn report_selection(parts: &Parts) -> Result<(String, String), (StatusCode, &'st
     ))
 }
 
-async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+async fn report_archive(State(portal): Shared, viewer: User, parts: Parts) -> Response {
     let mut month = parameter(&parts, "month");
     if month.is_empty() {
         month = crate::report_page::current_month((portal.now)());
@@ -635,7 +686,7 @@ async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Re
         return text(StatusCode::BAD_REQUEST, "정산 월이 올바르지 않습니다.");
     }
     let mut page = ArchivePage {
-        tenant: &tenant.0.0,
+        viewer: &viewer,
         console: &portal.operator_console,
         month,
         versions: Vec::new(),
@@ -646,7 +697,7 @@ async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Re
         page.message = "정산 리포트 저장소가 연결되지 않았습니다.";
         StatusCode::NOT_FOUND
     } else {
-        let prefix = format!("{}{}/{}/", portal.report_prefix, tenant.0.0, page.month);
+        let prefix = format!("{}{}/{}/", portal.report_prefix, viewer.tenant, page.month);
         match portal
             .source
             .list_report_objects(&portal.report_bucket, &prefix)
@@ -664,7 +715,7 @@ async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Re
                 StatusCode::OK
             }
             Err(error) => {
-                read_failed(&tenant.0.0, &prefix, &error);
+                read_failed(&viewer.tenant, &prefix, &error);
                 page.message =
                     "월별 보관 목록을 조회할 수 없습니다. 최신 리포트는 별도로 열 수 있습니다.";
                 StatusCode::BAD_GATEWAY
@@ -678,12 +729,12 @@ async fn report_archive(State(portal): Shared, tenant: User, parts: Parts) -> Re
     response
 }
 
-async fn report_csv(State(portal): Shared, tenant: User, parts: Parts) -> Response {
+async fn report_csv(State(portal): Shared, viewer: User, parts: Parts) -> Response {
     let selection = match report_selection(&parts) {
         Ok(selection) => selection,
         Err(error) => return error.into_response(),
     };
-    let raw = match read_report(&portal, &tenant.0.0, &selection).await {
+    let raw = match read_report(&portal, &viewer.tenant, &selection).await {
         Ok(raw) => raw,
         Err((code, message)) => return text(code, message),
     };
@@ -761,7 +812,7 @@ async fn status_labels(portal: &Portal) -> StatusLabels {
     status.map(|snapshot| snapshot.labels()).unwrap_or_default()
 }
 
-async fn status_page(portal: Arc<Portal>, notices: bool) -> Response {
+async fn status_page(portal: Arc<Service>, notices: bool) -> Response {
     let status = status_labels(&portal).await;
     let mut response = html(&ServicePage { status, notices });
     secure(response.headers_mut(), "no-store");

@@ -124,6 +124,7 @@ impl Client {
                 },
             )]),
             business_portal: "http://portal.test".to_owned(),
+            session_key: [7; 32],
         };
         let metrics = Metrics::new("operator-dashboard", "one", "test").unwrap();
         let router = app(settings, &metrics).unwrap().router();
@@ -276,7 +277,7 @@ async fn every_public_route_requires_authentication() {
             let policy = "default-src 'self'; frame-ancestors 'none'";
             assert_eq!(reply.header("content-security-policy"), policy);
             assert_eq!(reply.header("x-content-type-options"), "nosniff");
-            let cache = if path.starts_with("/api/") {
+            let cache = if path == "/" || path.starts_with("/api/") {
                 "no-store"
             } else {
                 ""
@@ -335,7 +336,7 @@ async fn names_the_signed_in_user() {
         (reply.status, reply.body.trim()),
         (
             200,
-            r#"{"business_portal":"http://portal.test","user":"operator"}"#
+            r#"{"business_portal":"http://portal.test","session":false,"user":"operator"}"#
         )
     );
     let font = client.get("/static/IBMPlexSansKR-Regular.woff2").await;
@@ -1102,6 +1103,11 @@ fn rejects_invalid_environment() {
             "INSTRUCTION_API_URL must be an HTTP(S) origin",
         ),
         ("ALLOCATION_STATE_MAX_AGE", "1", "invalid duration unit"),
+        (
+            "DASHBOARD_SESSION_KEY",
+            "c2hvcnQ=",
+            "DASHBOARD_SESSION_KEY must be 32 bytes in base64",
+        ),
         ("DATABASE_URL", "", "DATABASE_URL is required"),
     ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_operator-dashboard"))
@@ -1143,4 +1149,108 @@ async fn serves_registered_plant_locations() {
         response.body.trim(),
         r#"{"plant-a":{"name":"전남 해남","lat":34.57,"lon":126.6}}"#
     );
+}
+
+fn browse(method: &str, path: &str, cookie: &str, origin: &str, body: &str) -> Request<Body> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "example.com")
+        .header("accept", "text/html,*/*;q=0.8")
+        .header("cookie", cookie)
+        .header("content-type", "application/x-www-form-urlencoded");
+    if !origin.is_empty() {
+        request = request.header("origin", origin);
+    }
+    request.body(Body::from(body.to_owned())).unwrap()
+}
+
+#[tokio::test]
+async fn a_browser_signs_in_submits_and_signs_out() {
+    let state = Upstream::default();
+    *state.lock().unwrap() = (202, RECEIPT.into(), Vec::new());
+    let upstream = Router::new().fallback(receive).with_state(state.clone());
+    let client = Client::submitting(&listen(upstream).await);
+    let origin = "http://example.com";
+    let page = client.send(browse("GET", "/", "", "", "")).await;
+    assert_eq!((page.status, page.header("location")), (303, "/login"));
+    let form = client.send(browse("GET", "/login", "", "", "")).await;
+    assert_eq!(
+        (form.status, form.header("cache-control")),
+        (200, "no-store")
+    );
+    assert!(form.body.contains("JAMMY 운영자 콘솔"));
+    assert!(form.body.contains("href=\"http://portal.test/welcome\""));
+    for (path, status) in [
+        ("/static/shared.css", 200),
+        ("/static/app.css", 200),
+        ("/static/theme.js", 200),
+        ("/static/login.js", 200),
+        ("/static/favicon.svg", 200),
+        ("/static/IBMPlexSansKR-Regular.woff2", 200),
+        ("/static/app.js", 401),
+        ("/static/index.html", 401),
+        ("/static//app.js", 401),
+        ("/static/missing.js", 401),
+        ("/api/overview", 401),
+    ] {
+        let reply = client.send(browse("GET", path, "", "", "")).await;
+        assert_eq!(reply.status, status, "{path}");
+        assert_eq!(reply.header("www-authenticate"), "");
+    }
+    let mut fetched = request("GET", "/api/overview", "", "");
+    let agent = "Mozilla/5.0 (Macintosh)".parse().unwrap();
+    fetched.headers_mut().insert("user-agent", agent);
+    let fetched = client.send(fetched).await;
+    assert_eq!(
+        (fetched.status, fetched.header("www-authenticate")),
+        (401, "")
+    );
+    let sign_in = |origin, password| {
+        let body = format!("username=operator&password={password}");
+        client.send(browse("POST", "/login", "", origin, &body))
+    };
+    assert_eq!(sign_in("http://evil.test", "password").await.status, 403);
+    assert_eq!(sign_in("", "password").await.status, 403);
+    assert_eq!(sign_in(origin, "wrong").await.status, 401);
+    let signed = sign_in(origin, "password").await;
+    assert_eq!((signed.status, signed.header("location")), (303, "/"));
+    let cookie = signed.header("set-cookie").split(';').next().unwrap();
+    assert!(cookie.starts_with("jammy_operator_session="));
+    let console = client.send(browse("GET", "/", cookie, "", "")).await;
+    assert_eq!(
+        (console.status, console.header("cache-control")),
+        (200, "no-store")
+    );
+    let session = client
+        .send(browse("GET", "/api/session", cookie, "", ""))
+        .await;
+    assert_eq!(session.json()["session"], true);
+    for (origin, cookie, status) in [
+        ("http://evil.test", cookie, 403),
+        ("", cookie, 403),
+        (origin, "", 401),
+        (
+            origin,
+            "jammy_operator_session=b3BlcmF0b3I.9999999999.AAAA",
+            401,
+        ),
+        (origin, &cookie.replace("operator", "portal"), 401),
+    ] {
+        let mut request = browse("POST", "/api/instructions", cookie, origin, &draft());
+        let media = "application/json".parse().unwrap();
+        request.headers_mut().insert("content-type", media);
+        assert_eq!(client.send(request).await.status, status, "{origin}");
+    }
+    assert!(state.lock().unwrap().2.is_empty());
+    let mut request = browse("POST", "/api/instructions", cookie, origin, &draft());
+    let media = "application/json".parse().unwrap();
+    request.headers_mut().insert("content-type", media);
+    assert_eq!(client.send(request).await.body, RECEIPT);
+    let out = client
+        .send(browse("POST", "/logout", cookie, origin, ""))
+        .await;
+    let home = "http://portal.test/welcome";
+    assert_eq!((out.status, out.header("location")), (303, home));
+    assert!(out.header("set-cookie").contains("Max-Age=0"));
 }

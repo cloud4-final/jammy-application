@@ -2,7 +2,7 @@
 {% block body %}
 <div class="shell" id="shell">
 {% block portal_side %}{% call navigation::sidebar("", console) %}{% endcall %}{% endblock %}
-<div>{% block portal_top %}{% call navigation::topbar("사업자 포털", "") %}{% endcall %}{% endblock %}
+<div>{% block portal_top %}{% call navigation::topbar("사업자 포털", "", false) %}{% endcall %}{% endblock %}
 <main class="work-page">{% block content %}{% endblock %}</main>
 </div></div>
 {% endblock %}

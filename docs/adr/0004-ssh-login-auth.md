@@ -1,6 +1,6 @@
 # ADR-0004: `ssh-login` Cookie-to-BasicAuth Proxy
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-24)
 - **Date:** 2026-12-15
 - **Plan Reference:** D4 (`Final-Project` `feat/backend-platform`, `docs/superpowers/plans/2026-12-15-backend-improvement.md`)
 
@@ -28,6 +28,11 @@
 - Implement session cookies or signed tokens directly in `operator-dashboard` and `portal-web` so Basic Auth credentials are not held in proxy memory.
 
 ## Decision
+
+`operator-dashboard` and `portal-web` have their own login page and a signed session cookie. The rules are in [`07-portal-web.md`](../design/rust/07-portal-web.md), section "로그인".
+
+- Basic Auth stays, so `ssh-login`, `curl`, and existing checks keep working.
+- `ssh-login` is no longer needed for a browser. A plain SSH tunnel to the service is enough.
 
 ## Consequences
 

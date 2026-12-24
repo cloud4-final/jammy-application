@@ -286,6 +286,11 @@ jobs:
           "$(go env GOPATH)/bin/golangci-lint" run ./...
       - if: steps.check.outputs.run == 'true'
         run: go test -race ./...
+      - name: Report reachable Go vulnerabilities
+        if: steps.check.outputs.run == 'true'
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... ||
+            echo "::warning title=govulncheck::Reachable vulnerabilities or tool error. See this step log."
 
   rust:
     name: Lint and test Rust
@@ -313,14 +318,14 @@ jobs:
 
   e2e:
     name: Go Compose E2E / ${{ matrix.arm }}
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.changes.outputs.backend == 'true')
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        arm: [mvp, split]
+        arm: ${{ fromJSON(github.event_name == 'pull_request' && '["mvp"]' || '["mvp","split"]') }}
     env:
       ARM: ${{ matrix.arm }}
       TAG: e2e

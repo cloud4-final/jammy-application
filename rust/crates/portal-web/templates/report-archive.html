@@ -1,7 +1,7 @@
 {% extends "workspace.html" %}
 {% block title %}월별 정산 자료 · JAMMY{% endblock %}
 {% block portal_side %}{% call navigation::sidebar("reports", console) %}{% endcall %}{% endblock %}
-{% block portal_top %}{% call navigation::topbar("월별 정산 자료", tenant) %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("월별 정산 자료", viewer.tenant.as_str(), viewer.session) %}{% endcall %}{% endblock %}
 {% block content %}
 <header class="page-heading"><h1>월별 정산 자료</h1><div class="actions"><a class="btn" href="/reports">최신 리포트 열기</a></div></header>
 <form class="toolbar" method="get" action="/reports/archive"><input type="month" name="month" value="{{ month }}" aria-label="정산 월" required><button type="submit" class="btn">조회</button></form>

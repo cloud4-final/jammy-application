@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 · [title]</title>
+[head]
+</head>
+<body class="login-page">
+<header class="login-bar"><span class="logo"><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="7" fill="#1f5fd1"/><path d="M7 15l4-7 3 5 2-3 3 5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>[title]</span>[home]</header>
+<main class="card login">
+<h1>로그인</h1>
+[notice]
+<form method="post" action="/login">
+<input type="hidden" name="next" value="[next]">
+<label for="username">계정</label>
+<input id="username" name="username" value="[user]" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="password">비밀번호</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
+<button class="btn primary" type="submit">로그인</button>
+</form>
+</main>
+</body>
+</html>

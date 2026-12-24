@@ -109,6 +109,7 @@ fn portal(source: Arc<Fake>) -> Portal {
             ("alice".to_owned(), account("tenant-a")),
             ("ben".to_owned(), account("tenant-b")),
         ]),
+        session_key: [7; 32],
         source,
         status_bucket: "views".into(),
         status_prefix: "portal/".into(),
@@ -483,20 +484,15 @@ async fn browsers_get_problem_pages_with_the_same_status() {
         operator_console: "http://console.internal".into(),
         ..portal(Arc::default())
     });
+    let refused = client.page("/plants", "alice", "wrong").await;
+    assert_eq!(refused.status, 401);
+    assert!(!refused.headers.contains_key("www-authenticate"));
+    assert_eq!(refused.headers["cache-control"], "private, no-store");
+    assert!(refused.body.contains("로그인이 필요합니다"));
     for (user, password) in [("", ""), ("alice", "wrong")] {
-        let login = client.page("/plants", user, password).await;
-        assert_eq!(login.status, 401);
-        assert!(
-            login.headers["www-authenticate"]
-                .to_str()
-                .unwrap()
-                .starts_with("Basic ")
-        );
-        assert_eq!(login.headers["cache-control"], "private, no-store");
-        assert!(login.body.contains("로그인이 필요합니다"));
         let missing = client.page("/missing", user, password).await;
         assert_eq!(missing.status, 404);
-        for page in [login.body, missing.body] {
+        for page in [&refused.body, &missing.body] {
             assert!(!page.contains("class=\"side\"") && !page.contains("tenant-a"));
             assert!(!page.contains("console.internal"));
         }
@@ -1186,5 +1182,222 @@ fn rejects_invalid_environment() {
             !output.status.success() && error.starts_with(want),
             "{name}: {error}"
         );
+    }
+}
+
+const ORIGIN: &str = "http://portal.test";
+
+impl Client {
+    async fn browse(&self, method: &str, path: &str, cookie: &str, form: &[(&str, &str)]) -> Reply {
+        self.browse_from(ORIGIN, method, path, cookie, form).await
+    }
+
+    async fn browse_from(
+        &self,
+        origin: &str,
+        method: &str,
+        path: &str,
+        cookie: &str,
+        form: &[(&str, &str)],
+    ) -> Reply {
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(form)
+            .finish();
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "portal.test")
+            .header("accept", "text/html,*/*;q=0.8")
+            .header("cookie", cookie);
+        if method == "POST" {
+            request = request
+                .header("origin", origin)
+                .header("content-type", "application/x-www-form-urlencoded");
+        }
+        let request = request.body(Body::from(body)).unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, 1 << 24).await.unwrap();
+        Reply {
+            status: parts.status.as_u16(),
+            headers: parts.headers,
+            body: String::from_utf8(body.into()).unwrap(),
+        }
+    }
+
+    async fn sign_in(&self, user: &str, password: &str, next: &str) -> Reply {
+        let form = [("username", user), ("password", password), ("next", next)];
+        self.browse("POST", "/login", "", &form).await
+    }
+}
+
+fn header<'a>(reply: &'a Reply, name: &str) -> &'a str {
+    let value = reply.headers.get(name);
+    value.map_or("", |value| value.to_str().unwrap())
+}
+
+fn cookie(reply: &Reply) -> String {
+    let cookie = header(reply, "set-cookie");
+    cookie.split(';').next().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_browser_signs_in_returns_to_its_page_and_signs_out() {
+    let client = Client::new(portal(Arc::default()));
+    let home = client.page("/", "", "").await;
+    assert_eq!((home.status, header(&home, "location")), (200, ""));
+    assert!(home.body.contains("사업자 포털 열기") && !home.body.contains("class=\"side\""));
+    assert!(home.body.contains("href=\"/login\""));
+    assert!(header(&home, "cache-control").contains("no-store"));
+
+    let sent = client.page("/plants?asset=a%26b", "", "").await;
+    let login = "/login?next=%2Fplants%3Fasset%3Da%2526b";
+    assert_eq!((sent.status, header(&sent, "location")), (303, login));
+    let form = client.page(login, "", "").await;
+    assert_eq!(
+        (form.status, header(&form, "cache-control")),
+        (200, "no-store")
+    );
+    assert!(
+        form.body
+            .contains("name=\"next\" value=\"/plants?asset=a%26b\"")
+    );
+    let expired = client.page("/login?expired=1", "", "").await;
+    assert!(expired.body.contains("로그인이 만료되었습니다"));
+
+    let refused = client.sign_in("ali\"<b>", "wrong", "/plants").await;
+    assert_eq!((refused.status, cookie(&refused)), (401, String::new()));
+    assert!(refused.body.contains("계정 또는 비밀번호가 맞지 않습니다"));
+    assert!(refused.body.contains("value=\"ali&quot;&lt;b&gt;\""));
+    assert!(refused.body.contains("name=\"next\" value=\"/plants\""));
+    assert!(!refused.headers.contains_key("www-authenticate"));
+
+    let signed = client.sign_in("alice", "pw", "/plants?asset=a%26b").await;
+    let back = "/plants?asset=a%26b";
+    assert_eq!((signed.status, header(&signed, "location")), (303, back));
+    let set = header(&signed, "set-cookie");
+    assert!(set.starts_with("jammy_portal_session="));
+    assert!(set.ends_with("; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax"));
+    assert!(!set.contains("alice") && !set.contains("pw"));
+    let session = cookie(&signed);
+    let account = client
+        .browse("GET", "/account?tenant=tenant-b", &session, &[])
+        .await;
+    assert_eq!(account.status, 200);
+    assert!(header(&account, "cache-control").contains("no-store"));
+    assert!(account.body.contains("tenant-a") && account.body.contains("alice"));
+    assert!(!account.body.contains("tenant-b"));
+    assert!(account.body.contains("action=\"/logout\""));
+    let basic = client.page("/account", "alice", "pw").await;
+    assert!(basic.status == 200 && !basic.body.contains("action=\"/logout\""));
+    let again = client
+        .browse("GET", "/login?next=/reports", &session, &[])
+        .await;
+    assert_eq!(
+        (again.status, header(&again, "location")),
+        (303, "/reports")
+    );
+
+    let out = client.browse("POST", "/logout", &session, &[]).await;
+    assert_eq!((out.status, header(&out, "location")), (303, "/welcome"));
+    let cleared = "jammy_portal_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
+    assert_eq!(header(&out, "set-cookie"), cleared);
+}
+
+#[tokio::test]
+async fn sessions_work_on_every_replica_and_stay_in_one_portal() {
+    let first = Client::new(portal(Arc::default()));
+    let session = cookie(&first.sign_in("ben", "pw", "/").await);
+    let replica = Client::new(portal(Arc::default()));
+    let page = replica.browse("GET", "/account", &session, &[]).await;
+    assert!(page.status == 200 && page.body.contains("tenant-b"));
+    let other = Client::new(Portal {
+        session_key: [8; 32],
+        ..portal(Arc::default())
+    });
+    let (name, token) = session.split_once('=').unwrap();
+    let swapped = format!("jammy_operator_session={token}");
+    let forged = format!("{name}={}", token.replacen('.', "x.", 1));
+    for (client, cookie) in [(&other, &session), (&first, &swapped), (&first, &forged)] {
+        let page = client.browse("GET", "/account", cookie, &[]).await;
+        assert_eq!(
+            (page.status, header(&page, "location")),
+            (303, "/login?next=%2Faccount")
+        );
+    }
+    let mixed = format!("{forged}; {session}");
+    assert_eq!(
+        first.browse("GET", "/account", &mixed, &[]).await.status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn login_refuses_foreign_origins_and_unsafe_targets() {
+    let client = Client::new(portal(Arc::default()));
+    let form = [("username", "alice"), ("password", "pw")];
+    for origin in ["https://portal.test", "http://evil.test", "null"] {
+        for path in ["/login", "/logout"] {
+            let reply = client.browse_from(origin, "POST", path, "", &form).await;
+            assert_eq!(
+                (reply.status, cookie(&reply)),
+                (403, String::new()),
+                "{origin}"
+            );
+        }
+    }
+    for next in [
+        "//evil.test",
+        "https://evil.test/",
+        "/\\evil.test",
+        "/logout",
+    ] {
+        let reply = client.sign_in("alice", "pw", next).await;
+        assert_eq!(
+            (reply.status, header(&reply, "location")),
+            (303, "/"),
+            "{next}"
+        );
+    }
+    assert_eq!(client.browse("GET", "/logout", "", &[]).await.status, 405);
+    assert_eq!(client.sign_in("alice", "", "/").await.status, 400);
+    let request = Request::post("/login")
+        .header("host", "portal.test")
+        .header("origin", "https://portal.test")
+        .header("x-forwarded-proto", "https")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(Body::from("username=alice&password=pw"))
+        .unwrap();
+    let reply = client.router.clone().oneshot(request).await.unwrap();
+    let cookie = reply.headers()["set-cookie"].to_str().unwrap();
+    assert!(reply.status() == 303 && cookie.ends_with("; SameSite=Lax; Secure"));
+}
+
+#[tokio::test]
+async fn repeated_login_failures_are_slowed_down() {
+    let client = Client::new(portal(Arc::default()));
+    for _ in 0..5 {
+        assert_eq!(client.sign_in("alice", "wrong", "/").await.status, 401);
+    }
+    let slowed = client.sign_in("alice", "pw", "/").await;
+    assert_eq!((slowed.status, cookie(&slowed)), (429, String::new()));
+    assert!(header(&slowed, "retry-after").parse::<u64>().unwrap() >= 1);
+    assert_eq!(client.sign_in("ben", "pw", "/").await.status, 303);
+    assert_eq!(client.get("/account").await.status, 200);
+}
+
+#[tokio::test]
+async fn background_requests_of_a_page_do_not_open_the_browser_login_window() {
+    let client = Client::new(portal(Arc::default()));
+    for (agent, challenged) in [("Mozilla/5.0 (Macintosh)", false), ("curl/8.7.1", true)] {
+        for path in ["/status", "/history", "/reports/latest"] {
+            let request = Request::get(path).header("accept", "*/*");
+            let request = request.header("user-agent", agent);
+            let request = request.body(Body::empty()).unwrap();
+            let reply = client.router.clone().oneshot(request).await.unwrap();
+            assert_eq!(reply.status(), 401);
+            let challenge = reply.headers().contains_key("www-authenticate");
+            assert_eq!(challenge, challenged, "{path}");
+        }
     }
 }

@@ -13,6 +13,7 @@ use http::request::Parts;
 use http::{HeaderValue, Method, StatusCode, header};
 use jammy_common::basicauth;
 use jammy_common::httpserver::{decode_path, method_label};
+use jammy_common::login::{self, LOGIN, LOGOUT, Login};
 use jammy_common::obs::Metrics;
 use jammy_common::problem::go_json;
 use jammy_common::timefmt::rfc3339;
@@ -31,8 +32,10 @@ pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const CACHE_TTL: Duration = Duration::from_secs(1);
 const TREND_CACHE_TTL: Duration = Duration::from_secs(30);
-const PAGES: [&str; 10] = [
+const PAGES: [&str; 12] = [
     "/",
+    LOGIN,
+    LOGOUT,
     "/api/overview",
     "/api/instructions",
     "/api/ranking",
@@ -44,6 +47,12 @@ const PAGES: [&str; 10] = [
     "/api/audit",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
+const PRIVATE_ASSETS: [&str; 2] = ["index.html", "app.js"];
+const LOGIN_HEAD: &str = r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/shared.css">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/theme.js"></script>
+<script src="/static/login.js" defer></script>"#;
 
 struct Asset {
     name: &'static str,
@@ -51,7 +60,7 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 11] = [
+const ASSETS: [Asset; 12] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
@@ -81,6 +90,11 @@ const ASSETS: [Asset; 11] = [
         name: "korea.svg",
         media: "image/svg+xml",
         data: include_bytes!("../static/korea.svg"),
+    },
+    Asset {
+        name: "login.js",
+        media: "text/javascript; charset=utf-8",
+        data: include_bytes!("../static/login.js"),
     },
     Asset {
         name: "theme.js",
@@ -113,6 +127,7 @@ struct Inner {
     cache: Cache<Page>,
     pool: Pool,
     settings: Settings,
+    login: Login,
     proxy: Proxy,
     duration: HistogramVec,
 }
@@ -273,10 +288,22 @@ impl App {
     ) -> Result<Self> {
         let secret = settings.secret.clone();
         let proxy = Proxy::new(&settings.upstream, secret, settings.state_max_age, basis)?;
+        let home = match settings.business_portal.as_str() {
+            "" => String::new(),
+            portal => format!("{portal}/welcome"),
+        };
+        let site = login::Site {
+            title: "JAMMY 운영자 콘솔",
+            cookie: "jammy_operator_session",
+            head: LOGIN_HEAD.into(),
+            home,
+        };
+        let login = Login::new(site, settings.session_key);
         Ok(Self(Arc::new(Inner {
             cache: Cache::default(),
             pool,
             settings,
+            login,
             proxy,
             duration: metrics.http_duration()?,
         })))
@@ -307,7 +334,7 @@ async fn handle(State(App(app)): State<App>, request: Request) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    if path.is_some_and(|path| path.starts_with("/api/")) {
+    if path.is_some_and(|path| path == "/" || path.starts_with("/api/")) {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     app.duration
@@ -333,10 +360,12 @@ impl Inner {
             "dashboard authentication failed"
         );
         let mut response = detail(401, "Valid Basic authentication is required");
-        response.headers_mut().insert(
-            header::WWW_AUTHENTICATE,
-            HeaderValue::from_static(r#"Basic realm="jammy-dashboard""#),
-        );
+        if !login::is_browser(&parts.headers) {
+            response.headers_mut().insert(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static(r#"Basic realm="jammy-dashboard""#),
+            );
+        }
         response
     }
 
@@ -347,13 +376,26 @@ impl Inner {
         path: &str,
         matched: Option<&'static str>,
     ) -> Response {
-        let credentials = basicauth::credentials(&parts.headers);
-        let user = match &credentials {
-            Some((name, password)) if self.settings.users.accepts(name, password) => name,
-            _ => {
-                let name = credentials.as_ref().map(|(name, _)| name.as_str());
-                return self.unauthorized(parts, matched, name);
+        let users = &self.settings.users;
+        if matches!(path, LOGIN | LOGOUT) {
+            return self.login.handle(parts, body, users).await;
+        }
+        let public = path.strip_prefix("/static/").filter(|name| {
+            matches!(parts.method, Method::GET | Method::HEAD)
+                && !PRIVATE_ASSETS.contains(name)
+                && ASSETS.iter().any(|asset| asset.name == *name)
+        });
+        if let Some(name) = public {
+            return asset(parts, name);
+        }
+        let Some(user) = self.login.user(&parts.headers, users) else {
+            let page = !path.starts_with("/api/") && !path.starts_with("/static/");
+            if page && login::is_visit(parts) {
+                return login::visit(parts);
             }
+            let credentials = basicauth::credentials(&parts.headers);
+            let name = credentials.as_ref().map(|(name, _)| name.as_str());
+            return self.unauthorized(parts, matched, name);
         };
         let Some(matched) = matched else {
             return redirect(parts, path).unwrap_or_else(|| detail(404, "Not Found"));
@@ -363,7 +405,7 @@ impl Inner {
             Method::GET => {}
             Method::HEAD if is_static => {}
             Method::POST if matched == "/api/instructions" => {
-                return self.proxy.handle(parts, body, user).await;
+                return self.proxy.handle(parts, body, &user.name).await;
             }
             _ => return not_allowed(!is_static),
         }
@@ -373,7 +415,9 @@ impl Inner {
             "/static/" => asset(parts, rest.trim_start_matches('/')),
             "/api/session" => {
                 let portal = &self.settings.business_portal;
-                let session = json!({"user": user, "business_portal": portal});
+                let session = json!({
+                    "user": user.name, "session": user.session, "business_portal": portal,
+                });
                 json_response(200, "application/json", &session)
             }
             _ => self.query(parts, matched, rest).await,

@@ -1,5 +1,5 @@
 {% extends "sections.html" %}
 {% block title %}{{ title }} · JAMMY{% endblock %}
 {% block content %}
-<section class="card problem"><h1>{{ title }}</h1><p>{{ message }}</p><div class="actions"><a class="btn primary" href="/">{% if login %}로그인{% else %}사업자 포털{% endif %}</a><a class="btn" href="/welcome">홈</a></div></section>
+<section class="card problem"><h1>{{ title }}</h1><p>{{ message }}</p><div class="actions"><a class="btn primary" href="/login">{% if login %}로그인{% else %}사업자 포털{% endif %}</a><a class="btn" href="/welcome">홈</a></div></section>
 {% endblock %}
