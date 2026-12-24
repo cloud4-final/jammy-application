@@ -13,9 +13,19 @@ pub(crate) struct SettlementReport {
     coverage: Coverage,
     source: Source,
     settlements: Vec<Settlement>,
+    operating_results: Vec<OperatingResult>,
+    delivery_evidence: Vec<DeliveryEvidence>,
+    recommendations: Vec<Recommendation>,
 }
 
 impl SettlementReport {
+    fn has_rehearsal(&self) -> bool {
+        self.sample_only == Some(true)
+            && !(self.operating_results.is_empty()
+                && self.delivery_evidence.is_empty()
+                && self.recommendations.is_empty())
+    }
+
     fn label(&self) -> &'static str {
         match self.sample_only {
             None => "정산 구분 미확인",
@@ -101,6 +111,76 @@ struct Settlement {
     observed_reduction_kw: Option<f64>,
     meter_count: Option<u64>,
     decision: String,
+}
+
+#[derive(Deserialize)]
+struct OperatingResult {
+    instruction_id: String,
+    kind: String,
+    asset_id: String,
+    effective_start: Option<DateTime<Utc>>,
+    effective_end: Option<DateTime<Utc>>,
+    requested_kw: Option<f64>,
+    observed_kw: Option<f64>,
+    energy_kwh: Option<f64>,
+    final_soc_pct: Option<f64>,
+    job_id: Option<String>,
+    deadline_met: Option<bool>,
+    decision: String,
+}
+
+#[derive(Deserialize)]
+struct DeliveryEvidence {
+    instruction_id: String,
+    site: String,
+    epoch: u64,
+    at: Option<DateTime<Utc>>,
+    ack: String,
+}
+
+#[derive(Deserialize)]
+struct Recommendation {
+    job_id: String,
+    start: Option<DateTime<Utc>>,
+    baseline_peak_kw: Option<f64>,
+    recommended_peak_kw: Option<f64>,
+    simulated_baseline_peak_kw: Option<f64>,
+    simulated_recommended_peak_kw: Option<f64>,
+    deadline_met: Option<bool>,
+    forecast_version: String,
+}
+
+fn instruction_kind(kind: &str) -> &'static str {
+    match kind {
+        "solar_curtail" => "태양광 감축",
+        "ess_charge" => "ESS 충전",
+        "ess_discharge" => "ESS 방전",
+        "datacenter_load_shift" => "데이터센터 작업 이동",
+        _ => "기타 지시",
+    }
+}
+
+fn delivery_outcome(ack: &str) -> &'static str {
+    match ack {
+        "acked" => "시험 ACK",
+        "approval_required" => "승인 대기",
+        "stale_epoch" => "이전 운영권으로 도착",
+        "duplicate" => "중복 수신 · 추가 실행 0건",
+        "conflicting_instruction" => "동일 ID와 다른 본문",
+        "expired" => "유효시간 만료",
+        "storage_soc_limit" => "충전율 한도 초과",
+        "storage_power_limit" => "ESS 출력 한도 초과",
+        "job_deadline_or_already_running" => "마감 초과 또는 실행 중",
+        _ => "검증에서 차단",
+    }
+}
+
+fn deadline_status(deadline_met: &Option<bool>) -> &'static str {
+    match deadline_met {
+        Some(true) => "마감 준수",
+        Some(false) => "마감 초과",
+        None => "마감 확인 불가",
+    }
 }
 
 fn kst(time: &Option<DateTime<Utc>>) -> String {
