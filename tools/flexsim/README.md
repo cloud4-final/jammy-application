@@ -25,3 +25,27 @@ go run ./tools/flexsim -input tools/flexsim/testdata/operating-day.json > rehear
 충·방전 효율과 품질 코드, 데이터센터 작업 완료 이벤트를 합의해야 한다.
 운영권이 바뀌어도 지시가 한 번만 수행되는지는 공용 전달 경로와 영속
 처리 기록에서 별도로 검증한다.
+
+## 분석 근거 기록
+
+PyArrow와 PyIceberg의 SQL 카탈로그를 이용해 모의 이행 기록을 Iceberg에
+보관한다. 같은 보고서 해시는 새로운 스냅샷을 생성하지 않는다. 이전 버전은
+스냅샷 ID로 다시 읽을 수 있다. 이 디렉터리는 시험 결과 전용이다.
+
+```sh
+python tools/flexsim/analyze.py rehearsal.json ./rehearsal-analysis --spark --mlflow
+```
+
+- `--spark`에는 PySpark 4.1과 Java 17 이상이 필요하다. Iceberg에서 선택한
+  스냅샷의 Parquet를 읽어 지시 유형별 실행 건수를 대조한다. 처리량 비교는
+  별도의 다일 입력으로 실행한다.
+- `--mlflow`는 MLflow Tracking, 예측 버전, 피크·마감·ESS 검증 수치와 입력
+  파일을 연결한다. SQLite Tracking을 위해 Alembic·SQLAlchemy가 필요하다.
+- OpenLineage START·COMPLETE 이벤트는 별도 이름 공간의 NDJSON에 기록한다.
+  입력 해시, Iceberg 스냅샷, MLflow 실행 ID가 계보에서 이어진다. 공용
+  OpenMetadata에 시험 결과가 자동 발행되지는 않는다.
+
+`--bedrock-model-id`는 이행·추천을 설명하기 위한 Converse 요청 파일만 만든다.
+Bedrock 모델 호출, 권한 부여, 거점 전환 또는 설비 지시는 이 도구에 들어 있지
+않다. Flow Panel에는 운영 수신·저장·ACK 지표가 들어오면 그 지표로 경로
+상태를 표시한다. 개별 지시의 모의 근거는 이 정산 리포트에서 조회한다.
