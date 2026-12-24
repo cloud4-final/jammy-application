@@ -23,7 +23,14 @@ main:focus{outline:none}
 .state[data-state=unavailable]{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));background:var(--bad-bg)}
 .state:is([data-state=delayed],[data-state=unavailable]) #status-title{font-size:15px;font-weight:700;color:var(--ink)}
 .state[data-state=delayed] svg{color:var(--warn)}.state[data-state=unavailable] svg{color:var(--bad)}
-.board>div{display:grid;gap:14px}
+.overview-metrics{margin:0 0 16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.overview-metrics .metering-source{display:block;color:var(--sub);font-size:.83rem;font-weight:400}
+.overview-metrics .card{margin:0;overflow-wrap:anywhere}
+#overview-board{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start;gap:16px}
+#overview-board>div{display:grid;gap:16px}
+#overview-board .map>svg{aspect-ratio:1.5}
+@media(max-width:1160px){ #overview-board{grid-template-columns:1fr}}
+@media(max-width:36rem){.overview-metrics{grid-template-columns:1fr}}
 .now-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 20px}
 #live-list td:nth-child(2){text-align:right}
 .now-note .late{color:var(--warn);font-weight:600}
@@ -59,7 +66,7 @@ main:focus{outline:none}
 .work-page .metering-card{margin:0;padding:0 16px 10px;border:0;border-radius:0;box-shadow:none;background:none}.metering-card p{margin:0}.work-page .metering-card .muted{padding:2px 0 0 17px}
 .metering-heading{display:flex;align-items:center;gap:8px}.metering-heading .badge{width:9px;height:9px;background:var(--mute)}
 [data-state=ok] .metering-heading .badge{background:var(--ok)}[data-state=delayed] .metering-heading .badge{background:var(--warn)}[data-state=unavailable] .metering-heading .badge{background:var(--bad)}
-@media(max-width:1359px){.board>div{display:contents}#trend-panel{order:1}#plants{order:2}#all-plants{order:3}#reports{order:4}.joined:has(.map){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.joined:has(.map)>:is(.panel-head,p){grid-column:1/-1}}
+
 @media(max-width:40rem){.joined:has(.map){display:block}.now .totals div{padding:0 10px}.now .totals dd{font-size:15px;white-space:nowrap}}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}</style>
 {% include "portal-land.html" %}<a class="skip" href="#content">본문으로 건너뛰기</a>
@@ -68,7 +75,7 @@ main:focus{outline:none}
 <div>
 {% call navigation::topbar("대시보드", view.tenant_id.as_str(), session) %}{% endcall %}
 <main class="work-page" id="content" tabindex="-1">
-<header class="page-heading"><h1>{{ view.tenant_id }} 발전소</h1>
+<header class="page-heading"><h1>발전소 대시보드</h1>
 <details id="service-status" class="state" data-state="checking"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="status-icon" d="M12 7v5l3 2"/></svg><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2></summary>
 <div class="more"><p id="status-sub">{% if status_card %}서비스 상태를 불러오고 있습니다.{% else %}최근 공개 점검 결과를 확인할 수 없습니다.{% endif %}</p>
 <dl class="cells"><div><dt>서비스 이용</dt><dd id="status-service">확인 중</dd></div>
@@ -76,19 +83,24 @@ main:focus{outline:none}
 <div><dt>마지막 확인 시각</dt><dd id="status-checked">-</dd><dd class="note" id="status-next"></dd></div></dl>
 {% if status_card %}<button type="button" id="status-refresh" class="btn sm">지금 확인</button>{% else %}<a class="btn sm" href="/service">서비스 상태</a>{% endif %}
 {% if status_card %}<noscript><p>상태 카드는 자바스크립트가 켜져 있어야 표시됩니다. <a href="/public/status">상태 원본 보기</a></p></noscript>{% endif %}</div></details></header>
-<div class="board"><div>
-<section class="panel now" id="trend-panel"><div class="now-head"><div><h2 class="metric">현재 출력</h2>
-{% if live %}<p class="figure" id="live-total">-</p><p class="now-note"><span id="live-note" role="status">현재값을 불러오는 중입니다.</span> · 충전은 뺀 값<span id="states"></span></p>{% else %}<p class="figure" id="total">{% if view.assets.is_empty() %}—{% else %}{{ "{:.1}"|format(view.total_kw()) }} kW{% endif %}</p><p class="now-note">{% if let Some(end) = view.coverage_end() %}<span id="total-at">{{ end.format("%m/%d %H:%M") }}</span> 기준 1분 평균 · 충전은 뺀 값{% else %}<span id="total-at"></span>{% endif %}<span id="states"></span></p>{% endif %}</div>
+<dl class="cells overview-metrics" aria-label="계량 요약">
+<div class="card"><dt>현재 순출력</dt><dd>{% if live %}<span id="live-total">—</span>{% else %}<span id="total">{% if view.assets.is_empty() %}—{% else %}{{ "{:.1}"|format(view.total_kw()) }} kW{% endif %}</span>{% endif %}</dd>
+<dd class="metering-source">충전은 뺀 값<span id="states"></span></dd></div>
+<div class="card"><dt>계량 반영 시각</dt><dd>{% if live %}<span id="live-note" role="status">불러오는 중</span>{% else %}<span id="total-at">{% if let Some(end) = view.coverage_end() %}{{ end.format("%m/%d %H:%M") }}{% else %}—{% endif %}</span>{% endif %}</dd><dd class="metering-source">한국 표준시</dd></div>
+<div class="card"><dt>계량이 집계된 설비</dt><dd id="overview-asset-count">{% if view.assets.is_empty() %}—{% else %}{{ view.assets.len() }}곳{% endif %}</dd><dd class="metering-source">최근 1분 집계 기준</dd></div>
+</dl>
+<div id="overview-board"><div>
+<section class="panel now" id="trend-panel"><div class="now-head"><div><h2>최근 출력 추이</h2><p class="muted">1분 평균 순출력</p></div>
 <label>조회 범위 <select id="trend-range"><option value="30">최근 30분</option><option value="60" selected>최근 60분</option></select></label></div>
 <div class="chart"><svg id="trend" role="img" aria-label="순평균 출력 추이" tabindex="0" viewBox="0 0 720 300" height="300"></svg><div class="tip" id="trend-tip" hidden></div></div>
 <dl class="totals" id="trend-totals" hidden></dl><p class="muted" id="trend-note"></p><p class="muted" id="trend-live" aria-live="polite" hidden></p>
 {% if live %}<details><summary>발전소별 현재값</summary><div class="scroll"><table><thead><tr><th>발전소</th><th class="num">현재 kW</th><th>상태</th></tr></thead><tbody id="live-list"></tbody></table></div></details>{% endif %}</section>
-<section class="panel" id="all-plants" hidden><div class="panel-head"><h2>그 밖의 발전소 <span id="plant-count"></span></h2><a href="/plants">전체 발전소 보기</a></div><ul class="plants" id="plant-links"></ul></section>
+<section class="panel" id="reports"><div class="panel-head"><h2>최근 정산 리포트</h2>{% if reports %}<a href="/reports">정산 리포트 열기</a>{% endif %}</div>{% if reports %}<div id="report-summary" hidden><p class="settle"><b id="report-month"></b><span class="tag" id="report-label"></span></p><div class="segments" id="report-bar"></div><ul class="keys" id="report-keys"></ul></div><p class="muted" id="report-note" hidden></p>{% else %}<p class="muted" id="report-note">정산 리포트 연동 대기 중입니다.</p>{% endif %}</section>
 </div><div>
-<section class="panel joined" id="plants"><div class="panel-head"><h2>출력이 큰 발전소</h2><a href="/plants">위치 크게 보기</a></div><p id="metering-message" class="muted" role="status">{% if unavailable %}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{% endif %}</p>
+<section class="panel joined" id="plants"><div class="panel-head"><h2>설비 위치와 계량 상태</h2><a href="/plants">전체 설비 보기</a></div><p id="metering-message" class="muted" role="status">{% if unavailable %}계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.{% endif %}</p>
 <div id="metering-data">{% if unavailable %}{% include "metering-card.html" %}{% else %}{% include "metering.html" %}{% endif %}</div><ol class="top" id="top-plants" aria-label="출력이 큰 발전소"></ol>
 <noscript><style>.joined .plant-table{display:block}</style></noscript>{% if refresh %}<noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript>{% endif %}</section>
-<section class="panel" id="reports"><div class="panel-head"><h2>최근 정산</h2>{% if reports %}<a href="/reports">정산 리포트 열기</a>{% endif %}</div>{% if reports %}<div id="report-summary" hidden><p class="settle"><b id="report-month"></b><span class="tag" id="report-label"></span></p><div class="segments" id="report-bar"></div><ul class="keys" id="report-keys"></ul></div><p class="muted" id="report-note" hidden></p>{% else %}<p class="muted" id="report-note">정산 리포트 연동 대기 중입니다.</p>{% endif %}</section>
+<section class="panel" id="all-plants" hidden><div class="panel-head"><h2>그 밖의 발전소 <span id="plant-count"></span></h2><a href="/plants">전체 발전소 보기</a></div><ul class="plants" id="plant-links"></ul></section>
 </div></div></main></div></div>
 {% include "portal-theme.html" %}
 {% include "login.html" %}{% include "map-names.html" %}<script>
@@ -116,6 +128,7 @@ const updateOverview = () => {
   const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
   const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
   const plants = [...data.querySelectorAll("tbody tr")].map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
+  id("overview-asset-count").textContent = plants.length ? plants.length.toLocaleString("ko-KR") + "곳" : "—";
   const ranked = plants.toSorted((a, b) => Math.abs(b.kw) - Math.abs(a.kw)), idle = plants.filter(plant => !plant.kw);
   const top = data.querySelector(".map svg") ? 5 : 8, others = ranked.slice(top);
   const charging = plants.filter(plant => plant.kw < 0).length;

@@ -1,18 +1,70 @@
 {% extends "workspace.html" %}
+{% block page_styles %}
+.report-focus{margin:0 0 16px;padding:16px 19px}
+.report-focus h2,.report-tools h2{margin:0;font-size:1.04rem}
+.report-focus dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:.9rem 0 0}
+.report-focus dt{color:var(--sub);font-size:.83rem}.report-focus dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+.report-tools{padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.report-tools label{display:flex;align-items:center;gap:8px}
+.report td .row-pick{font:inherit;text-align:left;text-decoration:underline;color:var(--blue);background:none;border:0;padding:0;cursor:pointer}
+.report tr[data-selected] td{background:var(--blue-bg)}
+.report tr[hidden]{display:none}
+@media(max-width:42rem){.report-focus dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+{% endblock %}
 {% block title %}정산 리포트 · JAMMY{% endblock %}
 {% block portal_side %}{% call navigation::sidebar("reports", console) %}{% endcall %}{% endblock %}
 {% block portal_top %}{% call navigation::topbar("정산 리포트", viewer.tenant.as_str(), viewer.session) %}{% endcall %}{% endblock %}
 {% block content %}
-<header class="page-heading"><h1>정산 리포트</h1>
+<header class="page-heading"><h1>B1 정산 리포트</h1>
 <div class="actions">{% if let Some(report) = report %}<span class="asof">{{ report.month }} · 정산 데이터 기준 {{ self::kst(&report.source.snapshot_at_utc) }}</span>{% endif %}<a class="btn" href="/reports/archive">월별 정산 자료</a>{% if has_raw %}<a class="btn" href="/reports/latest{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">원본 JSON</a>{% endif %}{% if report.is_some() %}<a class="btn primary" href="/reports.csv{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">CSV 내려받기</a>{% endif %}</div></header>
-{% if let Some(report) = report %}{% if !report.settlements.is_empty() %}<section class="card flat report" aria-label="정산 내역"><div class="sum"><div class="verdict"><strong class="tag{% if report.label() == "월간 정산" %} ok{% else if report.label() == "부분 집계" %} info{% else %} warn{% endif %}">{{ report.label() }}</strong><span>정산 내역 {{ report.settlements.len() }}건</span>{% if !report.coverage.complete_month %}<span class="muted">게시 범위는 월 일부입니다.</span>{% endif %}</div><div class="segments" id="report-bar">{% for row in &report.settlements %}<i data-decision="{{ self::decision(&row.decision) }}"></i>{% endfor %}</div><ul class="keys" id="report-keys"></ul></div>
+{% if let Some(report) = report %}{% if !report.settlements.is_empty() %}
+<section class="card report-focus" id="report-focus" hidden aria-label="선택한 정산 근거">
+<h2 id="report-focus-title">선택한 정산</h2><p id="report-focus-period" class="muted"></p>
+<dl><div><dt>요청 감축량</dt><dd id="report-focus-request"></dd></div><div><dt>관측 감축량</dt><dd id="report-focus-observed"></dd></div><div><dt>이행 판정</dt><dd id="report-focus-decision"></dd></div><div><dt>계량 표본</dt><dd id="report-focus-samples"></dd></div></dl>
+</section><section class="card flat report" aria-label="정산 내역"><div class="sum"><div class="verdict"><strong class="tag{% if report.label() == "월간 정산" %} ok{% else if report.label() == "부분 집계" %} info{% else %} warn{% endif %}">{{ report.label() }}</strong><span>정산 내역 {{ report.settlements.len() }}건</span>{% if !report.coverage.complete_month %}<span class="muted">게시 범위는 월 일부입니다.</span>{% endif %}</div><div class="segments" id="report-bar">{% for row in &report.settlements %}<i data-decision="{{ self::decision(&row.decision) }}"></i>{% endfor %}</div><ul class="keys" id="report-keys"></ul></div>
+<div class="report-tools"><h2>정산 내역</h2><label id="report-filter" hidden>판정 <select id="decision-filter"><option value="">전체</option><option>이행</option><option>미이행</option><option>보류</option><option>미확인</option></select></label></div>
+<p class="empty" id="report-filter-empty" hidden>해당 판정의 정산 내역이 없습니다.</p>
 <div class="scroll"><table><thead><tr>
 <th scope="col">설비</th><th scope="col">지시 유효 구간 (KST)</th><th scope="col" class="num">요청 감축량 kW</th><th scope="col" class="num">관측 감축량 kW</th><th scope="col" class="after">이행 판정</th></tr></thead>
-<tbody>{% for row in &report.settlements %}<tr><td><strong>{{ row.asset_id }}</strong></td><td>{{ self::kst(&row.valid_from).replace(" KST", "") }} – {{ self::kst(&row.valid_until).replace(" KST", "") }}</td>
+<tbody>{% for row in &report.settlements %}<tr data-result="{{ self::decision(&row.decision) }}" data-samples="{% if let Some(count) = row.meter_count %}{{ count }}개{% else %}미게시{% endif %}"><td><strong>{{ row.asset_id }}</strong></td><td>{{ self::kst(&row.valid_from).replace(" KST", "") }} – {{ self::kst(&row.valid_until).replace(" KST", "") }}</td>
 <td class="num">{{ self::kw(&row.requested_reduction_kw) }}</td>
 <td class="num">{{ self::kw(&row.observed_reduction_kw) }}</td><td class="after"><span class="tag{% if row.decision == "compliant" %} ok{% else if row.decision == "non_compliant" %} bad{% else if row.decision == "pending" %} warn{% endif %}">{{ self::decision(&row.decision) }}</span></td></tr>{% endfor %}</tbody></table></div></section>
 <script>
 {
+  const rows = [...document.querySelectorAll(".report tbody tr")];
+  const focus = document.getElementById("report-focus");
+  function select(row) {
+    for (const item of rows) {
+      item.toggleAttribute("data-selected", item === row);
+      item.querySelector("button").setAttribute("aria-pressed", String(item === row));
+    }
+    focus.hidden = !row;
+    if (!row) return;
+    const text = index => row.cells[index].textContent.trim();
+    document.getElementById("report-focus-title").textContent = text(0);
+    document.getElementById("report-focus-period").textContent = text(1) + " KST";
+    document.getElementById("report-focus-request").textContent = text(2) === "—" ? "—" : text(2) + " kW";
+    document.getElementById("report-focus-observed").textContent = text(3) === "—" ? "—" : text(3) + " kW";
+    document.getElementById("report-focus-decision").textContent = text(4);
+    document.getElementById("report-focus-samples").textContent = row.dataset.samples;
+  }
+  for (const row of rows) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "row-pick";
+    button.textContent = row.cells[0].textContent.trim();
+    button.addEventListener("click", () => select(row));
+    row.cells[0].replaceChildren(button);
+  }
+  const filter = document.getElementById("decision-filter");
+  filter.addEventListener("change", () => {
+    for (const row of rows) row.hidden = !!filter.value && row.dataset.result !== filter.value;
+    const first = rows.find(row => !row.hidden);
+    document.getElementById("report-filter-empty").hidden = !!first;
+    select(first);
+  });
+  document.getElementById("report-filter").hidden = false;
+  select(rows[0]);
   const bar = document.getElementById("report-bar"), count = Map.groupBy(bar.children, piece => piece.dataset.decision);
   const known = {"이행": "s-ok", "미이행": "s-bad", "보류": "s-part"}, names = [...new Set([...Object.keys(known), ...count.keys()])].filter(name => count.has(name));
   bar.replaceChildren(...names.map(name => {
