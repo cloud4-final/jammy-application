@@ -609,6 +609,10 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "1.000",
         "0.000",
         "미이행",
+        "B1 정산 리포트",
+        "decision-filter",
+        "정산 근거",
+        "미게시",
     ] {
         assert!(html.body.contains(text), "missing {text}");
     }

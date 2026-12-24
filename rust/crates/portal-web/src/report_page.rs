@@ -99,6 +99,7 @@ struct Settlement {
     valid_until: Option<DateTime<Utc>>,
     requested_reduction_kw: Option<f64>,
     observed_reduction_kw: Option<f64>,
+    meter_count: Option<u64>,
     decision: String,
 }
 
