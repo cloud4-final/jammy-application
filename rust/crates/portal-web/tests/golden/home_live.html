@@ -384,6 +384,7 @@ main:focus{outline:none}
 .map .rough{display:none}
 .map svg:has(.mark:nth-of-type(101)) :is(.area,.name){display:none}
 .work-page .metering-card{margin:0;padding:0 16px 10px;border:0;border-radius:0;box-shadow:none;background:none}.metering-card p{margin:0}.work-page .metering-card .muted{padding:2px 0 0 17px}
+.resources{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 16px 16px;padding:0;list-style:none}.resources li{padding:12px;border:1px solid var(--line);border-radius:8px}.resources span,.resources small{display:block}.resources b{display:block;font-size:18px}
 .metering-heading{display:flex;align-items:center;gap:8px}.metering-heading .badge{width:9px;height:9px;background:var(--mute)}
 [data-state=ok] .metering-heading .badge{background:var(--ok)}[data-state=delayed] .metering-heading .badge{background:var(--warn)}[data-state=unavailable] .metering-heading .badge{background:var(--bad)}
 @media(max-width:1359px){.board>div{display:contents}#trend-panel{order:1}#plants{order:2}#all-plants{order:3}#reports{order:4}.joined:has(.map){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.joined:has(.map)>:is(.panel-head,p){grid-column:1/-1}}
@@ -568,7 +569,7 @@ const segments = (bar, keys, parts, unit) => {
 const updateOverview = () => {
   const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
   const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
-  const plants = [...data.querySelectorAll("tbody tr")].map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
+  const plants = [...data.querySelectorAll("tbody tr:not([data-kind=datacenter])")].map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
   const ranked = plants.toSorted((a, b) => Math.abs(b.kw) - Math.abs(a.kw)), idle = plants.filter(plant => !plant.kw);
   const top = data.querySelector(".map svg") ? 5 : 8, others = ranked.slice(top);
   const charging = plants.filter(plant => plant.kw < 0).length;
@@ -860,8 +861,8 @@ function applyMetering(data, v) {
       if (v.as_of !== asOf) { asOf = v.as_of; seen = Date.now() - Date.parse(asOf) > 60000 ? 0 : Date.now(); }
       let sum = 0;
       delayed = v.assets.map(asset => asset[2]);
-      list.replaceChildren(...v.assets.map(([id, kw]) => {
-        sum += kw;
+      list.replaceChildren(...v.assets.map(([id, kw, , kind]) => {
+        if (kind !== "datacenter") sum += kw;
         const row = document.createElement("tr");
         row.append(cell(id), cell(kw.toFixed(2)), cell(""));
         return row;

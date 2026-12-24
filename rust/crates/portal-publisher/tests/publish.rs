@@ -103,6 +103,8 @@ fn rows(tenants: usize) -> Vec<(String, Asset)> {
         avg_kw,
         min_kw: 1.0,
         max_kw: 5.0,
+        kind: "solar".into(),
+        soc_pct: None,
     };
     (1..=tenants)
         .flat_map(|index| {

@@ -17,7 +17,7 @@ use serde::Serialize;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use crate::aws::{ATTEMPTS, Put, Target, Uploaded, Watermark};
-use crate::publish::{ACQUIRE_TIMEOUT, Asset, Summaries, last_closed_minute};
+use crate::publish::{ACQUIRE_TIMEOUT, Asset, Summaries, is_solar, last_closed_minute};
 
 const OBJECT: &str = "_live/now.json.gz";
 const GZIP: &str = "application/gzip";
@@ -25,7 +25,7 @@ const STALE_AFTER: TimeDelta = TimeDelta::seconds(15);
 const TIMEOUT: Duration = Duration::from_secs(4);
 
 const CURRENT: &str = "
-SELECT a.tenant_id, a.asset_id, s.primary_value, s.event_time
+SELECT a.tenant_id, a.asset_id, s.primary_value, s.event_time, a.profile
 FROM jammy.assets a
 JOIN jammy.latest_state s ON s.routing_key = a.asset_id AND s.profile = a.profile
 ORDER BY a.tenant_id, a.asset_id";
@@ -35,6 +35,7 @@ pub struct Current {
     pub asset_id: String,
     pub kw: f64,
     pub at: DateTime<Utc>,
+    pub kind: String,
 }
 
 #[async_trait]
@@ -54,6 +55,7 @@ impl Readings for Pool {
             asset_id: row.get(1),
             kw: row.get(2),
             at: row.get(3),
+            kind: row.get(4),
         });
         Ok(current.collect())
     }
@@ -64,6 +66,7 @@ impl Readings for Pool {
 enum Entry {
     Fresh(String, f64),
     Stale(String, f64, u8),
+    Kind(String, f64, u8, String),
 }
 
 #[derive(Serialize)]
@@ -116,7 +119,10 @@ impl Live {
         let mut tenants: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
         for reading in self.readings.current().await? {
             let kw = (reading.kw * 100.0).round() / 100.0;
-            let entry = if as_of - reading.at > STALE_AFTER {
+            let stale = as_of - reading.at > STALE_AFTER;
+            let entry = if !is_solar(&reading.kind) {
+                Entry::Kind(reading.asset_id, kw, stale.into(), reading.kind)
+            } else if stale {
                 Entry::Stale(reading.asset_id, kw, 1)
             } else {
                 Entry::Fresh(reading.asset_id, kw)

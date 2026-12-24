@@ -51,11 +51,23 @@ func solar(asset string, power float64, status pb.Status) []byte {
 	return wire(&pb.SolarReading{AssetId: asset, PowerKw: power, IrradianceWm2: 850, TemperatureC: 27.5, Status: status})
 }
 
+func ess(asset string, power, soc, capacity float64) []byte {
+	return wire(&pb.EssReading{AssetId: asset, PowerKw: power, SocPct: soc, CapacityKwh: capacity, Status: pb.Status_STATUS_OK})
+}
+
+func datacenter(asset string, power float64) []byte {
+	return wire(&pb.DatacenterReading{AssetId: asset, PowerKw: power, Status: pb.Status_STATUS_OK})
+}
+
 func event(profile string) *pb.Event {
 	var payload []byte
 	switch profile {
 	case "solar":
 		payload = solar("solar-1", 12.5, pb.Status_STATUS_OK)
+	case "ess":
+		payload = ess("ess-1", -7.5, 62.5, 40)
+	case "datacenter":
+		payload = datacenter("datacenter-1", 38.5)
 	case "synth-small":
 		payload = wire(&pb.SynthSmall{Value: 2.5, Pad: []byte("sample")})
 	case "synth-large":
@@ -168,7 +180,7 @@ func gateCases(out string) {
 		panic(err)
 	}
 	g := gateWriter{dir: dir}
-	for _, profile := range []string{"solar", "synth-small", "synth-large"} {
+	for _, profile := range []string{"solar", "ess", "datacenter", "synth-small", "synth-large"} {
 		g.single("valid-"+profile, event(profile), "")
 	}
 	for _, c := range []struct {
@@ -191,6 +203,21 @@ func gateCases(out string) {
 	} {
 		e := event("solar")
 		c.edit(e)
+		g.single(c.name, e, c.reason)
+	}
+	for _, c := range []struct {
+		name, profile, reason string
+		payload               []byte
+	}{
+		{"ess-discharging", "ess", "", ess("ess-1", 7.5, 30, 40)},
+		{"wrong-ess-asset", "ess", "bad_payload", ess("ess-2", -7.5, 62.5, 40)},
+		{"ess-charge-above-full", "ess", "out_of_range", ess("ess-1", -7.5, 100.5, 40)},
+		{"ess-without-capacity", "ess", "out_of_range", ess("ess-1", -7.5, 62.5, 0)},
+		{"wrong-datacenter-asset", "datacenter", "bad_payload", datacenter("datacenter-2", 38.5)},
+		{"negative-datacenter-load", "datacenter", "out_of_range", datacenter("datacenter-1", -0.5)},
+	} {
+		e := event(c.profile)
+		e.Payload = c.payload
 		g.single(c.name, e, c.reason)
 	}
 	e := event("solar")

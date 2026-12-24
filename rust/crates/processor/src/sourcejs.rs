@@ -57,10 +57,12 @@ fn decode(delivery: &Delivery, limit: usize) -> Result<(Batch, DateTime<Utc>)> {
     let mut events = Vec::with_capacity(batch.events.len());
     for event in batch.events {
         let value = gate::project_primary_value(&event)?;
+        let soc_pct = gate::project_soc_pct(&event)?;
         events.push(Event {
             time: DateTime::from_timestamp_millis(event.event_time_unix_ms)
                 .ok_or_else(|| anyhow!("event time out of range"))?,
             value,
+            soc_pct,
             profile: event.profile,
             routing_key: event.routing_key,
         });

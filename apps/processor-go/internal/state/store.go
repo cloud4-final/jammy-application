@@ -233,7 +233,7 @@ func (s *Store) Apply(ctx context.Context, tx pgx.Tx, events []aggregate.Event) 
     INSERT INTO jammy.incidents (routing_key, profile, kind, window_start, window_end, details)
     SELECT routing_key, profile, 'drop', minute - interval '4 minutes', minute + interval '1 minute',
            jsonb_build_object('last_mean', last_mean, 'window_mean', window_mean, 'ratio', $4::double precision)
-    FROM means WHERE window_mean > 0 AND last_mean <= window_mean * $4
+    FROM means WHERE profile NOT IN ('ess', 'datacenter') AND window_mean > 0 AND last_mean <= window_mean * $4
     ORDER BY profile, routing_key, minute
     ON CONFLICT (routing_key,kind,window_start) DO NOTHING`, profiles, routes, minutes, s.ratio)
 	if err != nil {

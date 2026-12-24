@@ -8,6 +8,7 @@ pub struct Event {
     pub routing_key: String,
     pub time: DateTime<Utc>,
     pub value: f64,
+    pub soc_pct: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,6 +68,7 @@ mod tests {
             routing_key: "panel".into(),
             time: at(seconds),
             value,
+            soc_pct: None,
         };
         let events = [event(61, 7.0), event(119, -3.0), event(120, 5.0)];
         let buckets: Vec<_> = fold(&events).into_iter().collect();

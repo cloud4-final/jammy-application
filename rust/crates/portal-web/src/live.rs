@@ -203,7 +203,11 @@ fn summarize(
     };
     let ids: Vec<_> = view.assets.iter().map(|a| a.asset_id.as_str()).collect();
     let (layout, version) = (
-        hash(ids.join("\n").as_bytes(), 6),
+        if view.mixed() {
+            hash(source.as_bytes(), 6)
+        } else {
+            hash(ids.join("\n").as_bytes(), 6)
+        },
         hash(source.as_bytes(), 6),
     );
     let event = |html, v| {

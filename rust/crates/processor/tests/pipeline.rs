@@ -90,6 +90,7 @@ impl Env {
             "0001_init",
             "0002_direct_db_xid_cursor",
             "0003_site_lease_state",
+            "0009_energy_profiles",
         ] {
             let sql = std::fs::read_to_string(format!("{migrations}{name}.up.sql")).unwrap();
             client.batch_execute(&sql).await.unwrap();
@@ -220,6 +221,7 @@ fn event(key: &str, time: chrono::DateTime<Utc>, value: f64) -> Event {
         routing_key: key.into(),
         time,
         value,
+        soc_pct: None,
     }
 }
 
@@ -340,6 +342,26 @@ async fn store_semantics(env: &Env, store: &Store) {
         "SELECT (details = '{\"power_kw\": 110.001, \"capacity_kw\": 100}'::jsonb)::int::bigint
                 FROM jammy.incidents WHERE routing_key='panel' AND kind='over_capacity'";
     assert_eq!(env.number(over).await, 1);
+
+    let mut events = Vec::new();
+    for (profile, key) in [("solar", "sun"), ("ess", "storage"), ("datacenter", "hall")] {
+        for (minutes, value) in [(1, 10.0), (0, 0.5)] {
+            events.push(Event {
+                profile: profile.into(),
+                soc_pct: (profile == "ess").then_some(62.5),
+                ..event(key, now - TimeDelta::minutes(minutes), value)
+            });
+        }
+    }
+    store
+        .commit(&[batch("energy-profiles", events)])
+        .await
+        .unwrap();
+    store.flush_latest().await.unwrap();
+    let drops = "SELECT count(*) FROM jammy.incidents WHERE kind='drop' AND routing_key IN ('sun','storage','hall')";
+    assert_eq!(env.number(drops).await, 1);
+    let charge = "SELECT count(*) FROM jammy.latest_state WHERE (routing_key='storage' AND soc_pct=62.5) OR (routing_key IN ('sun','hall') AND soc_pct IS NULL)";
+    assert_eq!(env.number(charge).await, 3);
 }
 
 async fn summary_matches_published(env: &Env, store: &Store) {
