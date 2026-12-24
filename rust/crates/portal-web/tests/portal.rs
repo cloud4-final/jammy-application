@@ -385,6 +385,46 @@ async fn pages_match_saved_html() {
 }
 
 #[tokio::test]
+async fn separates_solar_storage_and_datacenter_power() {
+    let fake = Arc::new(Fake::default());
+    fake.put(
+        "portal/tenant-a/latest.json",
+        json!({
+            "tenant_id": "tenant-a", "minute": "2026-12-23T03:09:00Z",
+            "assets": [
+                {"asset_id": "plant-a", "count": 12, "avg_kw": 100},
+                {"asset_id": "ess-a", "count": 12, "avg_kw": -20, "kind": "ess", "soc_pct": 62.5},
+                {"asset_id": "hall-a", "count": 12, "avg_kw": 300, "kind": "datacenter"},
+            ]
+        }),
+    );
+    let client = Client::new(portal(fake));
+    let status = client.get("/status").await.body;
+    for want in [
+        "<b>80.0 kW</b><small>ESS 충전 시 차감</small>",
+        "<span>태양광 1곳</span><b>100.0 kW</b><small>발전</small>",
+        "<span>ESS 1곳</span><b>20.0 kW</b><small>충전 중 · 충전율 62.5%</small>",
+        "<span>데이터센터 1곳</span><b>300.0 kW</b><small>소비</small>",
+        "data-kind=\"datacenter\"",
+    ] {
+        assert!(status.contains(want), "{want}");
+    }
+    let plants = client.get("/plants").await.body;
+    for want in [
+        "<span class=\"tag plain\">발전</span>",
+        "<span class=\"tag ok\">충전</span>",
+        "<span class=\"tag info\">소비</span>",
+    ] {
+        assert!(plants.contains(want), "{want}");
+    }
+    let hall = client.get("/plants?asset=hall-a").await.body;
+    assert!(hall.contains("<dt>종류</dt><dd>데이터센터</dd>"));
+    assert!(hall.contains("비중</dt><dd>—</dd>"));
+    let storage = client.get("/plants?asset=ess-a").await.body;
+    assert!(storage.contains("<dt>충전율</dt><dd>62.5%</dd>"));
+}
+
+#[tokio::test]
 async fn preview_pages_use_public_status_and_authenticated_plant_data() {
     let fake = Arc::new(Fake::default());
     fake.put(

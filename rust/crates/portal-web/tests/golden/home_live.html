@@ -580,8 +580,9 @@ const segments = (bar, keys, parts, unit) => {
 const updateOverview = () => {
   const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
   const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
-  const plants = [...data.querySelectorAll("tbody tr")].map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
-  id("overview-asset-count").textContent = plants.length ? plants.length.toLocaleString("ko-KR") + "곳" : "—";
+  const assets = [...data.querySelectorAll("tbody tr")];
+  const plants = assets.filter(row => row.dataset.kind !== "datacenter").map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
+  id("overview-asset-count").textContent = assets.length ? assets.length.toLocaleString("ko-KR") + "곳" : "—";
   const ranked = plants.toSorted((a, b) => Math.abs(b.kw) - Math.abs(a.kw)), idle = plants.filter(plant => !plant.kw);
   const top = data.querySelector(".map svg") ? 5 : 8, others = ranked.slice(top);
   const charging = plants.filter(plant => plant.kw < 0).length;
@@ -873,8 +874,8 @@ function applyMetering(data, v) {
       if (v.as_of !== asOf) { asOf = v.as_of; seen = Date.now() - Date.parse(asOf) > 60000 ? 0 : Date.now(); }
       let sum = 0;
       delayed = v.assets.map(asset => asset[2]);
-      list.replaceChildren(...v.assets.map(([id, kw]) => {
-        sum += kw;
+      list.replaceChildren(...v.assets.map(([id, kw, , kind]) => {
+        if (kind !== "datacenter") sum += kw;
         const row = document.createElement("tr");
         row.append(cell(id), cell(kw.toFixed(2)), cell(""));
         return row;

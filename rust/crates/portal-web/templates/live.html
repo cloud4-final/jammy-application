@@ -17,8 +17,8 @@
       if (v.as_of !== asOf) { asOf = v.as_of; seen = Date.now() - Date.parse(asOf) > 60000 ? 0 : Date.now(); }
       let sum = 0;
       delayed = v.assets.map(asset => asset[2]);
-      list.replaceChildren(...v.assets.map(([id, kw]) => {
-        sum += kw;
+      list.replaceChildren(...v.assets.map(([id, kw, , kind]) => {
+        if (kind !== "datacenter") sum += kw;
         const row = document.createElement("tr");
         row.append(cell(id), cell(kw.toFixed(2)), cell(""));
         return row;

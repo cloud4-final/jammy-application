@@ -261,6 +261,8 @@ impl Summaries for Rows {
             avg_kw: 12.0,
             min_kw: 11.0,
             max_kw: 13.0,
+            kind: "solar".into(),
+            soc_pct: None,
         };
         let row = |tenant: &&str| ((*tenant).to_owned(), asset.clone());
         Ok(self.tenants.iter().map(row).collect())
@@ -276,6 +278,7 @@ impl Readings for Rows {
             asset_id: (*asset).to_owned(),
             kw: *kw,
             at: at("11:00:00") - TimeDelta::seconds(*age),
+            kind: asset.split('-').next().unwrap_or("solar").to_owned(),
         };
         Ok(self.current.iter().map(row).collect())
     }

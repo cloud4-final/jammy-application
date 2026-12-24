@@ -2,6 +2,12 @@
 
 B1 reads the Parquet objects enumerated by seal files under `raw/`. Dates and hours in S3 keys use UTC event time. The ordered Arrow schema and the Parquet compression codec are in [parquet_schema.json](testdata/parquet_schema.json). Parquet uses zstd at `ARCHIVE_ZSTD_LEVEL`, default 1. The experiment compares levels 1 and 3.
 
+## Metering profiles
+
+`solar` records generation in kW. `ess` records signed power in kW (positive for discharge, negative for charge), state of charge as a percentage, and capacity in kWh. `datacenter` records nonnegative facility consumption in kW. `ess` and `datacenter` use the same batch envelope and event identifiers as `solar`. The archiver groups rows from a mixed batch by profile and event hour.
+
+Apply migrations `0009_energy_profiles` and `0010_validate_energy_profiles` before deploying readers of `jammy.latest_state.soc_pct`. This nullable column stores the ESS state of charge from the latest observation. Upgrade batch consumers and replayers at both sites before enabling either new profile at the producer. B1 settlement continues to read the solar seal.
+
 ## Object keys
 
 | Source | Parquet key under `s3://<bucket>/` | Seal file in the same hour prefix |

@@ -29,9 +29,10 @@ const MINUTE: TimeDelta = TimeDelta::minutes(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 const LOAD: &str = "
-SELECT a.tenant_id, a.asset_id, s.count, s.sum / s.count, s.min, s.max
+SELECT a.tenant_id, a.asset_id, s.count, s.sum / s.count, s.min, s.max, a.profile, l.soc_pct
 FROM jammy.summary_1m s
 JOIN jammy.assets a ON a.asset_id = s.routing_key AND a.profile = s.profile
+LEFT JOIN jammy.latest_state l ON l.routing_key = a.asset_id AND l.profile = a.profile
 WHERE s.minute = $1 AND s.count > 0
 ORDER BY a.tenant_id, a.asset_id";
 
@@ -42,6 +43,14 @@ pub struct Asset {
     pub avg_kw: f64,
     pub min_kw: f64,
     pub max_kw: f64,
+    #[serde(skip_serializing_if = "is_solar")]
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soc_pct: Option<f64>,
+}
+
+pub fn is_solar(kind: &str) -> bool {
+    kind == "solar"
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -81,6 +90,8 @@ impl Summaries for Pool {
             avg_kw: row.get(3),
             min_kw: row.get(4),
             max_kw: row.get(5),
+            kind: row.get(6),
+            soc_pct: row.get(7),
         };
         Ok(rows.iter().map(|row| (row.get(0), asset(row))).collect())
     }

@@ -86,7 +86,7 @@ fn validate_event(
     }
     if !matches!(
         event.profile.as_str(),
-        "solar" | "synth-small" | "synth-large"
+        "solar" | "ess" | "datacenter" | "synth-small" | "synth-large"
     ) {
         return Err("unknown_profile");
     }
@@ -125,6 +125,27 @@ fn primary_value(event: &pb::Event) -> Result<f64, &'static str> {
                 && (pb::Status::Ok as i32..=pb::Status::Offline as i32).contains(&reading.status);
             valid.then_some(reading.power_kw).ok_or("out_of_range")
         }
+        "ess" => {
+            let reading = pb::EssReading::decode(payload).map_err(|_| "bad_payload")?;
+            if reading.asset_id != event.routing_key {
+                return Err("bad_payload");
+            }
+            let valid = (-100_000.0..=100_000.0).contains(&reading.power_kw)
+                && (0.0..=100.0).contains(&reading.soc_pct)
+                && reading.capacity_kwh.is_finite()
+                && reading.capacity_kwh > 0.0
+                && (pb::Status::Ok as i32..=pb::Status::Offline as i32).contains(&reading.status);
+            valid.then_some(reading.power_kw).ok_or("out_of_range")
+        }
+        "datacenter" => {
+            let reading = pb::DatacenterReading::decode(payload).map_err(|_| "bad_payload")?;
+            if reading.asset_id != event.routing_key {
+                return Err("bad_payload");
+            }
+            let valid = (0.0..=100_000.0).contains(&reading.power_kw)
+                && (pb::Status::Ok as i32..=pb::Status::Offline as i32).contains(&reading.status);
+            valid.then_some(reading.power_kw).ok_or("out_of_range")
+        }
         "synth-small" => {
             let reading = pb::SynthSmall::decode(payload).map_err(|_| "bad_payload")?;
             (reading.value.is_finite() && reading.pad.len() <= 256)
@@ -145,10 +166,19 @@ pub fn project_primary_value(event: &pb::Event) -> anyhow::Result<f64> {
     let payload = event.payload.clone();
     Ok(match event.profile.as_str() {
         "solar" => pb::SolarReading::decode(payload)?.power_kw,
+        "ess" => pb::EssReading::decode(payload)?.power_kw,
+        "datacenter" => pb::DatacenterReading::decode(payload)?.power_kw,
         "synth-small" => pb::SynthSmall::decode(payload)?.value,
         "synth-large" => pb::SynthLarge::decode(payload)?.value,
         _ => anyhow::bail!("cannot decode payload for unknown profile"),
     })
+}
+
+pub fn project_soc_pct(event: &pb::Event) -> anyhow::Result<Option<f64>> {
+    if event.profile != "ess" {
+        return Ok(None);
+    }
+    Ok(Some(pb::EssReading::decode(event.payload.clone())?.soc_pct))
 }
 
 #[cfg(test)]

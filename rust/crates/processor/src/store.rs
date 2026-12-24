@@ -84,7 +84,7 @@ WITH touched AS (
 INSERT INTO jammy.incidents (routing_key, profile, kind, window_start, window_end, details)
 SELECT routing_key, profile, 'drop', minute - interval '4 minutes', minute + interval '1 minute',
        jsonb_build_object('last_mean', last_mean, 'window_mean', window_mean, 'ratio', $4::double precision)
-FROM means WHERE window_mean > 0 AND last_mean <= window_mean * $4
+FROM means WHERE profile NOT IN ('ess', 'datacenter') AND window_mean > 0 AND last_mean <= window_mean * $4
 ORDER BY profile, routing_key, minute
 ON CONFLICT (routing_key, kind, window_start) DO NOTHING";
 
@@ -97,10 +97,11 @@ FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::double precision[], $
 ON CONFLICT (routing_key, kind, window_start) DO NOTHING";
 
 const LATEST: &str = "
-INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time)
-SELECT * FROM unnest($1::text[], $2::text[], $3::double precision[], $4::timestamptz[])
+INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time, soc_pct)
+SELECT * FROM unnest($1::text[], $2::text[], $3::double precision[], $4::timestamptz[], $5::double precision[])
 ON CONFLICT (routing_key) DO UPDATE SET
-profile=EXCLUDED.profile, primary_value=EXCLUDED.primary_value, event_time=EXCLUDED.event_time, updated_at=now()
+profile=EXCLUDED.profile, primary_value=EXCLUDED.primary_value, event_time=EXCLUDED.event_time,
+soc_pct=EXCLUDED.soc_pct, updated_at=now()
 WHERE latest_state.event_time < EXCLUDED.event_time";
 
 impl Store {
@@ -295,11 +296,12 @@ impl Store {
             .collect();
         let values: Vec<_> = latest.values().map(|event| event.value).collect();
         let times: Vec<_> = latest.values().map(|event| event.time).collect();
+        let charge: Vec<_> = latest.values().map(|event| event.soc_pct).collect();
         let mut client = self.acquire().await?;
         let work = async {
             let tx = self.begin(&mut client).await?;
             let upsert = tx.prepare_cached(LATEST).await?;
-            tx.execute(&upsert, &[&keys, &profiles, &values, &times])
+            tx.execute(&upsert, &[&keys, &profiles, &values, &times, &charge])
                 .await?;
             self.finish(tx).await
         };
