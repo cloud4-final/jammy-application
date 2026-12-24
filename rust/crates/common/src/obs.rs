@@ -7,7 +7,8 @@ use opentelemetry::propagation::{Extractor, Injector, TextMapPropagator};
 use opentelemetry::trace::TracerProvider;
 use opentelemetry::{Context, KeyValue};
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
-use opentelemetry_otlp::{LogExporter, SpanExporter, WithExportConfig};
+use opentelemetry_otlp::tonic_types::transport::ClientTlsConfig;
+use opentelemetry_otlp::{LogExporter, SpanExporter, WithExportConfig, WithTonicConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
@@ -157,16 +158,23 @@ impl Telemetry {
             if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
                 bail!("invalid OTEL_EXPORTER_OTLP_ENDPOINT");
             }
+            let tls = ClientTlsConfig::new().with_native_roots();
             let exporter = SpanExporter::builder()
                 .with_tonic()
-                .with_endpoint(&endpoint)
-                .build()?;
+                .with_endpoint(&endpoint);
+            let exporter = if parsed.scheme() == "https" {
+                exporter.with_tls_config(tls.clone()).build()?
+            } else {
+                exporter.build()?
+            };
             traces = traces.with_batch_exporter(exporter);
             if !logs_off {
-                let exporter = LogExporter::builder()
-                    .with_tonic()
-                    .with_endpoint(&endpoint)
-                    .build()?;
+                let exporter = LogExporter::builder().with_tonic().with_endpoint(&endpoint);
+                let exporter = if parsed.scheme() == "https" {
+                    exporter.with_tls_config(tls).build()?
+                } else {
+                    exporter.build()?
+                };
                 logs = Some(
                     SdkLoggerProvider::builder()
                         .with_resource(resource)
