@@ -2037,8 +2037,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "tempfile",
  "subtle",
+ "tempfile",
  "testkit",
  "thiserror",
  "tokio",
@@ -2762,6 +2762,7 @@ dependencies = [
  "aws-config",
  "aws-sdk-dynamodb",
  "aws-sdk-s3",
+ "axum",
  "bytes",
  "chrono",
  "deadpool-postgres",
@@ -2779,6 +2780,7 @@ dependencies = [
  "tokio",
  "tokio-postgres",
  "tokio-util",
+ "tower",
  "tracing",
 ]
 

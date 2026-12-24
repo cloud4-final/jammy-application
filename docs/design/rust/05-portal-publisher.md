@@ -30,6 +30,15 @@ Go는 작업 goroutine이 `ctx`를 확인해야 멈춘다. Rust는 future를 버
 - Tenant 8개를 동시에 올린다. Tenant 하나에 4초, 전체에 20초 제한을 둔다. 실패한 tenant는 자기 순서만 막는다.
 - 실패한 분은 최대 60분까지 memory에 두고 순서대로 다시 올린다.
 - Garage가 있으면 AWS 결과는 게시 결과에 영향을 주지 않는다. AWS만 쓰면 AWS 결과가 게시 결과다.
+- Garage가 실패해도 AWS에 올라간 분은 끝난 것으로 보고 다음 분으로 넘어간다. 다음 분이 닫히기 전까지는 같은 분을 Garage에 다시 올린다. 그래서 장애 동안의 분은 AWS에만 남을 수 있다.
+
+## 사본 읽기
+
+`PORTAL_RELAY_ADDR`를 주면 모든 replica가 AWS에 올린 tenant view를 HTTP로 읽어 준다. Garage가 멈췄을 때 `portal-web`이 여기서 읽는다.
+
+- AWS 자격 증명은 쓰기 권한이 있으므로 사용자가 접속하는 `portal-web`에 주지 않는다. `latest.json`과 1분 view만 읽을 수 있다.
+- 인증이 없다. NetworkPolicy로 `portal-web`만 접근하게 한다.
+- Garage가 멈춰도 이 경로는 살아 있어야 하므로 readiness에서 Garage 검사를 뺀다.
 
 ## 실시간 게시
 

@@ -6,19 +6,23 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use async_trait::async_trait;
+use axum::body::{Body, to_bytes};
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
 use flate2::read::GzDecoder;
+use http::Request;
 use jammy_common::obs::Metrics;
 use jammy_s3::{Objects, Reader, Source};
 use portal_publisher::aws::{Aws, Connect, Put, Store, Target, UPLOAD_TIMEOUT, Uploaded};
 use portal_publisher::live::{Current, Live, Readings};
 use portal_publisher::publish::{Asset, Outcome, Publisher, Summaries, TenantView};
+use portal_publisher::relay::Relay;
 use portal_publisher::settings::AwsSettings;
 use serde_json::{Value, json};
 use testkit::Database;
 use tokio::sync::Barrier;
 use tokio::time::{Instant, sleep, timeout};
+use tower::ServiceExt;
 
 const LATEST: &str = "portal/tenant/latest.json";
 const HISTORY: &str = "portal/tenant/1m/202612221059.json";
@@ -348,6 +352,61 @@ async fn garage_success_does_not_depend_on_aws_and_missed_minutes_follow() {
             .find(|line| line.starts_with(counter) && line.contains(&label));
         assert!(line.unwrap().ends_with(&format!(" {count}")), "{line:?}");
     }
+}
+
+#[tokio::test]
+async fn aws_keeps_receiving_minutes_while_garage_is_down() {
+    let cloud = Cloud::at_epoch(1);
+    let (rows, mut publisher, _) = publisher(&cloud, &["tenant"], true, 0);
+    rows.garage_down.store(true, SeqCst);
+    for index in 0..3 {
+        assert_eq!(publisher.publish(minute(index)).await, Outcome::Error);
+    }
+    assert_eq!(cloud.minutes("tenant"), 3);
+    assert_eq!(cloud.view(LATEST)["as_of"], "2026-12-22T11:02:00Z");
+    cloud.epoch.store(0, SeqCst);
+    for index in 3..5 {
+        assert_eq!(publisher.publish(minute(index)).await, Outcome::Error);
+    }
+    cloud.epoch.store(1, SeqCst);
+    rows.garage_down.store(false, SeqCst);
+    for _ in 0..2 {
+        assert_eq!(publisher.publish(minute(4)).await, Outcome::Ok);
+    }
+    assert_eq!((cloud.minutes("tenant"), rows.garage.load(SeqCst)), (5, 4));
+}
+
+#[tokio::test]
+async fn relay_serves_only_tenant_views() {
+    let cloud = Cloud::at_epoch(0);
+    cloud.set(LATEST, r#"{"tenant_id":"tenant"}"#);
+    cloud.set(HISTORY, "{}");
+    cloud.set(LIVE, "live");
+    let connect = Ready(cloud.clone(), AtomicUsize::new(1));
+    let router = Relay::new(Box::new(connect), "portal/").router();
+    let get = async |path: &str| {
+        let request = Request::get(path).body(Body::empty()).unwrap();
+        router.clone().oneshot(request).await.unwrap()
+    };
+    let latest = "/views/tenant/latest.json";
+    assert_eq!(get(latest).await.status(), 502);
+    let reply = get(latest).await;
+    assert_eq!(reply.status(), 200);
+    let body = to_bytes(reply.into_body(), 1024).await.unwrap();
+    assert_eq!(body, r#"{"tenant_id":"tenant"}"#);
+    for (path, status) in [
+        ("/views/tenant/1m/202612221059.json", 200),
+        ("/views/tenant/1m/202612221100.json", 404),
+        ("/views/other/latest.json", 404),
+        ("/views/_live/now.json.gz", 404),
+        ("/views/../portal/tenant/latest.json", 404),
+        ("/views/%2e%2e/latest.json", 404),
+        ("/views/tenant/1m/latest.json", 404),
+    ] {
+        assert_eq!(get(path).await.status(), status, "{path}");
+    }
+    *cloud.broken.lock().unwrap() = Some("tenant");
+    assert_eq!(get(latest).await.status(), 502);
 }
 
 #[tokio::test]

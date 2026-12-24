@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -16,7 +16,7 @@ use portal_web::input;
 use portal_web::live::{Hub, Object};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{self, Sites};
-use portal_web::source::{PublicStatus, Stored, Upstream};
+use portal_web::source::{Copied, PublicStatus, Source, Stored, Upstream};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -43,6 +43,7 @@ struct Settings {
     live_key: String,
     sites_file: String,
     operator_console: String,
+    copy: String,
 }
 
 fn variable(name: &str) -> String {
@@ -146,6 +147,7 @@ impl Settings {
             live_key: variable("PORTAL_LIVE_KEY"),
             sites_file: variable("PORTAL_ASSET_SITES_FILE"),
             operator_console: origin("OPERATOR_CONSOLE_URL")?,
+            copy: origin("PORTAL_COPY_URL")?,
         })
     }
 }
@@ -220,11 +222,22 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
         let stop = stop.clone();
         tokio::spawn(async move { stop.run_until_cancelled(live.run()).await });
     }
+    let mut source: Arc<dyn Source> = Arc::new(source);
+    if !settings.copy.is_empty() {
+        source = Arc::new(Copied {
+            primary: source,
+            client: httpclient::new()?,
+            origin: settings.copy,
+            bucket: bucket.clone(),
+            prefix: settings.status_prefix.clone(),
+            rest: Mutex::default(),
+        });
+    }
     let history = Cache::new(settings.users.len());
     let portal = Portal {
         users: settings.users,
         session_key: settings.session_key,
-        source: Arc::new(source),
+        source,
         status_bucket: bucket,
         status_prefix: settings.status_prefix,
         report_bucket: settings.report_bucket,

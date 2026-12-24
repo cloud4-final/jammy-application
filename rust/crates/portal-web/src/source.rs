@@ -1,3 +1,4 @@
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -8,11 +9,16 @@ use http_body_util::{BodyExt, Full, Limited};
 use jammy_common::httpclient::HttpClient;
 use jammy_s3::S3Error;
 use tokio::io::AsyncReadExt;
+use tokio::time::Instant;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_OBJECT: u64 = 1 << 20;
 const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_STATUS: usize = 8 << 10;
+const PRIMARY_TIMEOUT: Duration = Duration::from_secs(2);
+const PRIMARY_REST: Duration = Duration::from_secs(30);
+const COPY_TIMEOUT: Duration = Duration::from_secs(2);
+const COPY_ATTEMPTS: usize = 3;
 
 #[async_trait]
 pub trait Source: Send + Sync {
@@ -69,6 +75,101 @@ impl Source for aws_sdk_s3::Client {
             .filter_map(|item| item.key().map(str::to_owned))
             .collect();
         Ok((keys, result.is_truncated().unwrap_or(false)))
+    }
+}
+
+pub struct Copied {
+    pub primary: Arc<dyn Source>,
+    pub client: HttpClient,
+    pub origin: String,
+    pub bucket: String,
+    pub prefix: String,
+    pub rest: Mutex<Option<Instant>>,
+}
+
+impl Copied {
+    fn resting(&self) -> bool {
+        let rest = self.rest.lock().unwrap_or_else(PoisonError::into_inner);
+        rest.is_some_and(|until| Instant::now() < until)
+    }
+
+    fn rest(&self, until: Option<Instant>) -> bool {
+        let mut rest = self.rest.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *rest, until).is_some() != until.is_some()
+    }
+
+    async fn first(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>> {
+        if self.resting() {
+            bail!("portal storage is resting after a failure");
+        }
+        let result = tokio::time::timeout(PRIMARY_TIMEOUT, self.primary.read(bucket, key)).await;
+        let result = result.context("object read timed out").flatten();
+        match &result {
+            Ok(_) if self.rest(None) => tracing::info!("portal storage is back"),
+            Ok(_) => {}
+            Err(error) => {
+                if self.rest(Some(Instant::now() + PRIMARY_REST)) {
+                    tracing::warn!(
+                        error = format!("{error:#}"),
+                        "portal storage failed, reading the AWS copy"
+                    );
+                }
+            }
+        }
+        result
+    }
+
+    async fn copy(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        let mut result = self.fetch(name).await;
+        for _ in 1..COPY_ATTEMPTS {
+            if result.is_ok() {
+                break;
+            }
+            result = self.fetch(name).await;
+        }
+        result
+    }
+
+    async fn fetch(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        let url = format!("{}/views/{name}", self.origin);
+        let request = Request::get(url).body(Full::default())?;
+        let fetch = async {
+            let response = self.client.request(request).await?;
+            match response.status() {
+                StatusCode::OK => {}
+                StatusCode::NOT_FOUND => return Ok(None),
+                status => bail!("portal copy returned {}", status.as_u16()),
+            }
+            let body = Limited::new(response.into_body(), MAX_OBJECT as usize);
+            match body.collect().await {
+                Ok(body) => Ok(Some(body.to_bytes().into())),
+                Err(error) => bail!("read portal copy: {error}"),
+            }
+        };
+        tokio::time::timeout(COPY_TIMEOUT, fetch)
+            .await
+            .context("portal copy timed out")?
+    }
+}
+
+#[async_trait]
+impl Source for Copied {
+    async fn read(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>> {
+        let name = key
+            .strip_prefix(&self.prefix)
+            .filter(|_| bucket == self.bucket);
+        let Some(name) = name else {
+            return self.primary.read(bucket, key).await;
+        };
+        match self.first(bucket, key).await {
+            Ok(Some(data)) => Ok(Some(data)),
+            Ok(None) => Ok(self.copy(name).await.unwrap_or_default()),
+            Err(error) => self.copy(name).await.context(format!("{error:#}")),
+        }
+    }
+
+    async fn list_report_objects(&self, bucket: &str, prefix: &str) -> Result<(Vec<String>, bool)> {
+        self.primary.list_report_objects(bucket, prefix).await
     }
 }
 

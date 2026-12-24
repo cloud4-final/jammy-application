@@ -69,3 +69,12 @@ Live는 `AWS_CA_BUNDLE`이 아니라 `SSL_CERT_FILE`로 Garage 인증서를 준�
 - 추이 JSON에서 소수부가 없는 실수를 `6`이 아니라 `6.0`으로 쓴다. 값은 같다.
 - `PORTAL_USERS_FILE`, `S3_BUCKET`, `S3_ENDPOINT`가 없으면 `<이름> is required` 한 줄을 남기고 끝난다. Go는 JSON log로 남긴다.
 - `PUBLIC_STATUS_URL`이 redirect를 돌려주면 따라가지 않고 실패로 본다.
+
+## 저장소 장애
+
+`PORTAL_COPY_URL`을 주면 Garage에서 읽지 못한 tenant view를 `portal-publisher`가 AWS에 올린 사본에서 읽는다.
+
+- Garage가 실패하거나 2초 안에 답하지 않으면 사본을 읽고, 30초 동안은 Garage를 거치지 않는다.
+- Garage에 객체가 없을 때도 사본을 찾는다. 장애 동안의 1분 view는 AWS에만 있을 수 있기 때문이다.
+- 사본 읽기는 2초씩 최대 3번 시도한다. 죽은 node의 replica로 연결될 수 있기 때문이다.
+- 정산 리포트는 사본이 없다. Garage가 멈추면 볼 수 없다.

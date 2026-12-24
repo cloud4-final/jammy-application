@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use aws_sdk_s3::config::Credentials;
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::Path;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use base64::Engine;
@@ -24,7 +25,7 @@ use portal_web::history::Cache;
 use portal_web::live::{Hub, Object, Objects};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{Site, Sites};
-use portal_web::source::{PublicStatus, Source, Upstream};
+use portal_web::source::{Copied, PublicStatus, Source, Upstream};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{Instant, sleep, timeout};
@@ -864,6 +865,81 @@ async fn proxies_only_a_valid_public_status() {
         };
         assert_eq!(reply.body, expected);
     }
+}
+
+type Views = Arc<Mutex<HashMap<String, String>>>;
+
+async fn copied(primary: Arc<Fake>, copies: &Views) -> Copied {
+    let views = copies.clone();
+    let requests = Arc::new(AtomicI64::new(0));
+    let view = async move |Path(name): Path<String>| {
+        if requests.fetch_add(1, SeqCst) % 2 == 0 {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let body = views.lock().unwrap().get(&name).cloned();
+        body.ok_or(StatusCode::NOT_FOUND)
+    };
+    let router = Router::new().route("/views/{*name}", get(view));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    Copied {
+        primary,
+        client: jammy_common::httpclient::new().unwrap(),
+        origin,
+        bucket: "views".into(),
+        prefix: "portal/".into(),
+        rest: Mutex::default(),
+    }
+}
+
+#[tokio::test]
+async fn views_come_from_the_copy_while_the_storage_is_down() {
+    let latest = "portal/tenant-a/latest.json";
+    let history = "portal/tenant-a/1m/202612221059.json";
+    let primary = Arc::new(Fake::default());
+    primary.put(latest, "primary");
+    let copies = Views::default();
+    let source = copied(primary.clone(), &copies).await;
+    let read = async |key| source.read("views", key).await.unwrap();
+    assert_eq!(read(latest).await.unwrap(), b"primary");
+    assert_eq!(read(history).await, None);
+    {
+        let mut copies = copies.lock().unwrap();
+        copies.insert("tenant-a/latest.json".into(), "copy".into());
+        copies.insert("tenant-a/1m/202612221059.json".into(), "minute".into());
+    }
+    assert_eq!(read(latest).await.unwrap(), b"primary");
+    assert_eq!(read(history).await.unwrap(), b"minute");
+    *primary.delay.lock().unwrap() = Duration::from_secs(60);
+    let started = Instant::now();
+    assert_eq!(read(latest).await.unwrap(), b"copy");
+    assert!((2..4).contains(&started.elapsed().as_secs()));
+    primary.reads();
+    let started = Instant::now();
+    assert_eq!(read(latest).await.unwrap(), b"copy");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(primary.reads().is_empty());
+    *primary.delay.lock().unwrap() = Duration::ZERO;
+    *source.rest.lock().unwrap() = Some(Instant::now());
+    assert_eq!(read(latest).await.unwrap(), b"primary");
+    primary.down(true);
+    assert!(source.read("reports", "published/a").await.is_err());
+    copies.lock().unwrap().clear();
+    assert_eq!(read(latest).await, None);
+}
+
+#[tokio::test]
+async fn both_stores_down_is_an_error() {
+    let primary = Arc::new(Fake::default());
+    primary.down(true);
+    let mut source = copied(primary, &Views::default()).await;
+    source.origin = "http://127.0.0.1:1".into();
+    let client = Client::new(Portal {
+        source: Arc::new(source),
+        ..portal(Arc::default())
+    });
+    assert_eq!(client.get("/plants").await.status, 502);
 }
 
 #[tokio::test]
