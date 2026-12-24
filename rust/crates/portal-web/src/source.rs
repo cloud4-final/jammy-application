@@ -15,13 +15,17 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_OBJECT: u64 = 1 << 20;
 const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_STATUS: usize = 8 << 10;
-const PRIMARY_TIMEOUT: Duration = Duration::from_secs(2);
-const PRIMARY_REST: Duration = Duration::from_secs(30);
+const PATIENCE: Duration = Duration::from_secs(2);
+const PRIMARY_TIMEOUT: Duration = Duration::from_secs(1);
+pub const PRIMARY_REST: Duration = Duration::from_secs(30);
 const COPY_TIMEOUT: Duration = Duration::from_secs(2);
 const COPY_ATTEMPTS: usize = 3;
 
 #[async_trait]
 pub trait Source: Send + Sync {
+    fn patience(&self) -> Duration {
+        PATIENCE
+    }
     async fn read(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>>;
     async fn list_report_objects(
         &self,
@@ -93,9 +97,14 @@ impl Copied {
         rest.is_some_and(|until| Instant::now() < until)
     }
 
-    fn rest(&self, until: Option<Instant>) -> bool {
+    fn failed(&self) -> bool {
         let mut rest = self.rest.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::replace(&mut *rest, until).is_some() != until.is_some()
+        rest.replace(Instant::now() + PRIMARY_REST).is_none()
+    }
+
+    fn recovered(&self) -> bool {
+        let mut rest = self.rest.lock().unwrap_or_else(PoisonError::into_inner);
+        rest.take_if(|until| *until <= Instant::now()).is_some()
     }
 
     async fn first(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>> {
@@ -105,10 +114,10 @@ impl Copied {
         let result = tokio::time::timeout(PRIMARY_TIMEOUT, self.primary.read(bucket, key)).await;
         let result = result.context("object read timed out").flatten();
         match &result {
-            Ok(_) if self.rest(None) => tracing::info!("portal storage is back"),
+            Ok(_) if self.recovered() => tracing::info!("portal storage is back"),
             Ok(_) => {}
             Err(error) => {
-                if self.rest(Some(Instant::now() + PRIMARY_REST)) {
+                if self.failed() {
                     tracing::warn!(
                         error = format!("{error:#}"),
                         "portal storage failed, reading the AWS copy"
@@ -154,6 +163,10 @@ impl Copied {
 
 #[async_trait]
 impl Source for Copied {
+    fn patience(&self) -> Duration {
+        PRIMARY_TIMEOUT + COPY_TIMEOUT * COPY_ATTEMPTS as u32 + Duration::from_secs(1)
+    }
+
     async fn read(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>> {
         let name = key
             .strip_prefix(&self.prefix)

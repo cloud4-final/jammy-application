@@ -25,7 +25,7 @@ use portal_web::history::Cache;
 use portal_web::live::{Hub, Object, Objects};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{Site, Sites};
-use portal_web::source::{Copied, PublicStatus, Source, Upstream};
+use portal_web::source::{Copied, PRIMARY_REST, PublicStatus, Source, Upstream};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{Instant, sleep, timeout};
@@ -914,7 +914,9 @@ async fn views_come_from_the_copy_while_the_storage_is_down() {
     *primary.delay.lock().unwrap() = Duration::from_secs(60);
     let started = Instant::now();
     assert_eq!(read(latest).await.unwrap(), b"copy");
-    assert!((2..4).contains(&started.elapsed().as_secs()));
+    assert!((1..3).contains(&started.elapsed().as_secs()));
+    let rest = source.rest.lock().unwrap().unwrap() - Instant::now();
+    assert!(rest > Duration::from_secs(25) && rest <= PRIMARY_REST);
     primary.reads();
     let started = Instant::now();
     assert_eq!(read(latest).await.unwrap(), b"copy");
@@ -927,6 +929,23 @@ async fn views_come_from_the_copy_while_the_storage_is_down() {
     assert!(source.read("reports", "published/a").await.is_err());
     copies.lock().unwrap().clear();
     assert_eq!(read(latest).await, None);
+}
+
+#[tokio::test]
+async fn pages_wait_for_the_copy_when_the_storage_hangs() {
+    let primary = Arc::new(Fake::default());
+    *primary.delay.lock().unwrap() = Duration::from_secs(60);
+    let copies = Views::default();
+    copies.lock().unwrap().insert(
+        "tenant-a/latest.json".into(),
+        json!({"tenant_id": "tenant-a", "minute": "2026-12-22T10:59:00+00:00", "assets": []})
+            .to_string(),
+    );
+    let client = Client::new(Portal {
+        source: Arc::new(copied(primary, &copies).await),
+        ..portal(Arc::default())
+    });
+    assert_eq!(client.get("/status").await.status, 200);
 }
 
 #[tokio::test]

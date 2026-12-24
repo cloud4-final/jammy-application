@@ -74,7 +74,7 @@ Live는 `AWS_CA_BUNDLE`이 아니라 `SSL_CERT_FILE`로 Garage 인증서를 준�
 
 `PORTAL_COPY_URL`을 주면 Garage에서 읽지 못한 tenant view를 `portal-publisher`가 AWS에 올린 사본에서 읽는다.
 
-- Garage가 실패하거나 2초 안에 답하지 않으면 사본을 읽고, 30초 동안은 Garage를 거치지 않는다.
+- Garage가 실패하거나 1초 안에 답하지 않으면 사본을 읽고, 30초 동안은 Garage를 거치지 않는다.
 - Garage에 객체가 없을 때도 사본을 찾는다. 장애 동안의 1분 view는 AWS에만 있을 수 있기 때문이다.
 - 사본 읽기는 2초씩 최대 3번 시도한다. 죽은 node의 replica로 연결될 수 있기 때문이다.
 - 정산 리포트는 사본이 없다. Garage가 멈추면 볼 수 없다.
