@@ -649,12 +649,73 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "1.000",
         "0.000",
         "미이행",
+        "B1 정산 리포트",
+        "decision-filter",
+        "정산 근거",
+        "미게시",
     ] {
         assert!(html.body.contains(text), "missing {text}");
     }
     let raw = client.get("/reports/latest").await;
     assert_eq!(raw.status, 200);
     assert_eq!(serde_json::from_str::<Value>(&raw.body).unwrap(), report);
+}
+
+#[tokio::test]
+async fn shows_sample_flex_evidence_separately_from_settled_contributions() {
+    let fake = Arc::new(Fake::default());
+    let mut report = json!({
+        "schema_version": 1, "month": "2026-12", "sample_only": true,
+        "operating_results": [{
+            "instruction_id": "ess-01", "kind": "ess_charge", "asset_id": "ess-a",
+            "requested_kw": 20, "observed_kw": 20, "energy_kwh": 5, "final_soc_pct": 55,
+            "decision": "compliant"
+        }, {
+            "instruction_id": "shift-01", "kind": "datacenter_load_shift", "asset_id": "dc-a",
+            "job_id": "work-1", "deadline_met": true, "decision": "compliant"
+        }],
+        "delivery_evidence": [{
+            "instruction_id": "ess-01", "site": "B", "epoch": 8, "ack": "duplicate"
+        }],
+        "recommendations": [{
+            "job_id": "work-1", "forecast_version": "test-v1", "baseline_peak_kw": 125,
+            "recommended_peak_kw": 90, "deadline_met": true
+        }]
+    });
+    fake.put(
+        "published/tenant-a/latest.json",
+        json!({"tenant_id": "tenant-a", "report": report}),
+    );
+    let client = Client::new(Portal {
+        now: || "2026-12-23T03:10:00Z".parse().unwrap(),
+        report_prefix: "published/".into(),
+        ..portal(fake.clone())
+    });
+    let html = client.get("/reports").await;
+    assert_eq!(html.status, 200);
+    for text in [
+        "시험용 샘플",
+        "ESS 충전",
+        "5.000 kWh",
+        "종료 충전율 55.000%",
+        "데이터센터 작업 이동",
+        "마감 준수",
+        "중복 수신 · 추가 실행 0건",
+        "125.000 → 90.000",
+        "운영자 승인이 필요",
+    ] {
+        assert!(html.body.contains(text), "missing {text}");
+    }
+    assert!(!html.body.contains("CSV 내려받기"));
+
+    report["sample_only"] = false.into();
+    fake.put(
+        "published/tenant-a/latest.json",
+        json!({"tenant_id": "tenant-a", "report": report}),
+    );
+    let html = client.get("/reports").await;
+    assert_eq!(html.status, 200);
+    assert!(!html.body.contains("자원별 이행 근거"));
 }
 
 #[tokio::test]

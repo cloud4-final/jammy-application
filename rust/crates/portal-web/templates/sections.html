@@ -33,7 +33,7 @@ p{margin:.5rem 0 1rem}
 .status-bad{background:var(--bad-bg)}.status-bad h2::before{background:var(--bad)}
 .service-components .totals{margin:12px 18px}.service-components dd{margin:0;font-size:15px}
 @media(max-width:48rem){.hero-inner{grid-template-columns:1fr;gap:20px}.public-bar nav{margin-left:0}}
-</style>
+{% block page_styles %}{% endblock %}</style>
 {% block body %}
 <header class="public-nav"><div class="public-bar">
 {% call navigation::logo("JAMMY VPP", "/welcome") %}{% endcall %}
