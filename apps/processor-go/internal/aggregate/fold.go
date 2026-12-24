@@ -9,6 +9,7 @@ type Event struct {
 	Profile, RoutingKey string
 	Time                time.Time
 	Value               float64
+	SocPct              *float64
 }
 type Key struct {
 	Profile, RoutingKey string

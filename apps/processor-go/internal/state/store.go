@@ -294,18 +294,21 @@ func (s *Store) FlushLatest(ctx context.Context) error {
 	profiles := make([]string, 0, len(keys))
 	values := make([]float64, 0, len(keys))
 	times := make([]time.Time, 0, len(keys))
+	charge := make([]*float64, 0, len(keys))
 	for _, key := range keys {
 		event := latest[key]
 		profiles = append(profiles, event.Profile)
 		values = append(values, event.Value)
 		times = append(times, event.Time)
+		charge = append(charge, event.SocPct)
 	}
 	err := s.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time)
-        SELECT * FROM unnest($1::text[], $2::text[], $3::double precision[], $4::timestamptz[])
+		_, err := tx.Exec(ctx, `INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time, soc_pct)
+        SELECT * FROM unnest($1::text[], $2::text[], $3::double precision[], $4::timestamptz[], $5::double precision[])
         ON CONFLICT (routing_key) DO UPDATE SET
-        profile=EXCLUDED.profile,primary_value=EXCLUDED.primary_value,event_time=EXCLUDED.event_time,updated_at=now()
-        WHERE latest_state.event_time < EXCLUDED.event_time`, keys, profiles, values, times)
+        profile=EXCLUDED.profile,primary_value=EXCLUDED.primary_value,event_time=EXCLUDED.event_time,
+        soc_pct=EXCLUDED.soc_pct,updated_at=now()
+        WHERE latest_state.event_time < EXCLUDED.event_time`, keys, profiles, values, times, charge)
 		return err
 	})
 	if err != nil {

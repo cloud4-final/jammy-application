@@ -182,3 +182,18 @@ func ProjectPrimaryValue(event *pb.Event) (float64, error) {
 		return 0, fmt.Errorf("cannot decode payload for unknown profile")
 	}
 }
+
+// ProjectSocPct returns the ESS charge level. Other profiles have no charge level.
+func ProjectSocPct(event *pb.Event) (*float64, error) {
+	if event.GetProfile() != "ess" {
+		return nil, nil
+	}
+	var reading pb.EssReading
+	if err := proto.Unmarshal(event.Payload, &reading); err != nil {
+		return nil, err
+	}
+	if !inRange(reading.SocPct, 0, 100) {
+		return nil, fmt.Errorf("ESS charge level is outside 0–100")
+	}
+	return &reading.SocPct, nil
+}
