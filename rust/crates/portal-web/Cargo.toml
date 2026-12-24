@@ -25,7 +25,6 @@ rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-subtle = "2"
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

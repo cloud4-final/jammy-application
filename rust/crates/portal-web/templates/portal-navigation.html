@@ -22,7 +22,7 @@
 <noscript><style>@media(max-width:1024px){.side{position:static;width:auto;height:auto;transform:none;visibility:visible}.menu-btn{display:none}}</style></noscript>
 <div class="scrim" id="scrim"></div>
 {% endmacro %}
-{% macro topbar(page, tenant) %}
+{% macro topbar(page, tenant, session) %}
 <header class="topbar">
 <button class="icon-control menu-btn" id="menu-btn" type="button" aria-label="메뉴 열기" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 <nav class="crumb" aria-label="현재 위치">사업자 포털 › {% if page == "발전소 상세" %}<a href="/plants">발전소</a> › <b>상세</b>{% else if page == "월별 정산 자료" %}<a href="/reports">정산 리포트</a> › <b>월별 자료</b>{% else %}<b>{{ page }}</b>{% endif %}</nav>
@@ -30,5 +30,6 @@
 <a href="/service" class="icon-control" aria-label="공지 · 서비스 상태"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5zm5 3a2 2 0 0 0 4 0"/></svg></a>
 {% call theme() %}{% endcall %}
 {% if !tenant.is_empty() %}<a class="user" href="/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>{{ tenant }} <span class="role">사업자</span></a>{% endif %}
+{% if session %}<form action="/logout" method="post"><button type="submit" class="btn sm">로그아웃</button></form>{% endif %}
 </header>
 {% endmacro %}

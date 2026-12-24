@@ -245,6 +245,19 @@ tbody tr:hover { background: var(--tint); }
 .toolbar :is(input[type=search], select) { width: auto; }
 .toolbar input[type=search] { min-width: 250px; }
 .toolbar > p { margin-left: auto; }
+.login-page { box-sizing: border-box; margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "IBM Plex Sans KR", system-ui, sans-serif; word-break: keep-all; }
+.login-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 0 22px; background: var(--navy); }
+.login-bar .logo { padding: 0; color: #fff; }
+.login-bar a { padding: 8px 10px; border-radius: 8px; color: #cdd8ec; text-decoration: none; }
+.login-bar a:hover { background: #1b3260; color: #fff; }
+.login-bar :focus-visible { outline-color: #9cc0ff; }
+.login { box-sizing: border-box; width: min(400px, calc(100% - 28px)); margin: clamp(32px, 12vh, 120px) auto 32px; padding: 26px 28px 28px; }
+.login form { display: grid; }
+.login label { margin: 16px 0 6px; font-weight: 600; }
+.login input { box-sizing: border-box; min-height: 44px; font-size: 16px; }
+.login .btn { min-height: 44px; margin-top: 24px; font-family: inherit; }
+.login-note { margin: 14px 0 0; padding: 10px 12px; border-radius: 9px; background: var(--blue-bg); }
+.login-note.bad { background: var(--bad-bg); color: var(--bad); }
 @media (min-width: 1700px) {
   .board { grid-template-columns: minmax(0, 1fr) 400px; }
 }
@@ -408,6 +421,7 @@ main:focus{outline:none}
 <button type="button" class="icon-control" id="theme-toggle" aria-label="화면 테마 바꾸기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg></button>
 
 <a class="user" href="/account"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>tenant-a <span class="role">사업자</span></a>
+
 </header>
 
 <main class="work-page" id="content" tabindex="-1">
@@ -493,7 +507,7 @@ const loginEnded = response => {
   for (const id of ["now", "trend-panel", "overview"]) { const e = document.getElementById(id); if (e) e.hidden = true; }
   document.getElementById("metering-data").replaceChildren();
   const message = document.getElementById("metering-message"), link = document.createElement("a");
-  link.href = "/"; link.textContent = "다시 로그인";
+  link.href = "/login?expired=1&next=" + encodeURIComponent(location.pathname + location.search); link.textContent = "다시 로그인";
   message.replaceChildren("로그인이 만료되어 계량을 숨겼습니다. ", link);
   document.dispatchEvent(new Event("jammy:signed-out"));
   return true;

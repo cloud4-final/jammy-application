@@ -122,6 +122,7 @@ instruction-api does not connect to NATS.
 | `DASHBOARD_USERS_FILE` | — | Yes | Path to a JSON object mapping non-empty usernames (without `:`) to non-empty Basic auth passwords. |
 | `DASHBOARD_ASSET_SITES_FILE` | Empty | No | JSON file with the same format as `PORTAL_ASSET_SITES_FILE`, for every plant. Empty hides the location map. An unreadable file or a site outside the map also hides it, with a warning. Rust image only. |
 | `DASHBOARD_HMAC_SECRET` / `DASHBOARD_HMAC_SECRET_FILE` | — | Yes | Signing secret for the fixed key ID `dashboard` when forwarding `POST /v1/instructions` to `instruction-api`. |
+| `DASHBOARD_SESSION_KEY` / `DASHBOARD_SESSION_KEY_FILE` | Empty | No | Key that signs the login cookie: 32 random bytes in base64, such as `openssl rand -base64 32`. Any other format stops startup. Empty uses a random key per process, so a restart signs everyone out and several replicas do not accept each other's logins. Give every replica the same key. Rust image only. |
 | `INSTRUCTION_API_URL` | — | Yes | Base HTTP(S) origin URL for `instruction-api` (no path, userinfo, or fragment). |
 | `BUSINESS_PORTAL_URL` | Empty | No | HTTP(S) origin of the business portal. Adds links to that portal and its `/welcome` home. Empty hides them. Rust image only. |
 | `ALLOCATION_STATE_MAX_AGE` | `900s` | No | Maximum age for fresh solar `latest_state` readings in current output queries; match the dispatcher setting. |
@@ -243,6 +244,7 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | Variable | Default | Required | Use |
 | --- | --- | --- | --- |
 | `PORTAL_USERS_FILE` | — | Yes | Path to the JSON portal accounts. |
+| `PORTAL_SESSION_KEY` / `PORTAL_SESSION_KEY_FILE` | Empty | No | Key that signs the login cookie: 32 random bytes in base64, such as `openssl rand -base64 32`. Any other format stops startup. Empty uses a random key per process, so a restart signs everyone out and several replicas do not accept each other's logins. Give every replica the same key. Rust image only. |
 | `PORTAL_PREFIX` | `portal` | No | Prefix for tenant JSON views; match portal-publisher. |
 | `PORTAL_LISTEN_ADDR` | `:8080` | No | HTTP listen address. |
 | `PORTAL_REPORTS_BUCKET` | — | With `PORTAL_REPORTS_PREFIX` | Bucket for confirmed reports. |

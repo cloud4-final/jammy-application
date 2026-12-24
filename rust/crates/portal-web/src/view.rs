@@ -110,6 +110,7 @@ type MeteringState = (&'static str, &'static str, bool);
 pub struct HomePage<'a> {
     pub view: &'a Metering,
     pub map: Option<SiteMap>,
+    pub session: bool,
     pub reports: bool,
     pub status_card: bool,
     pub refresh: bool,

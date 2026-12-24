@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use jammy_common::config::{Common, duration, required};
 use jammy_common::dbx;
-use subtle::ConstantTimeEq;
+use jammy_common::login::{self, Accounts};
 use url::Url;
 
 use crate::sites::{self, Sites};
@@ -21,6 +21,7 @@ pub struct Settings {
     pub grace: Duration,
     pub sites: Sites,
     pub business_portal: String,
+    pub session_key: login::Key,
 }
 
 impl Users {
@@ -38,12 +39,11 @@ impl Users {
             }
         }
     }
+}
 
-    pub fn accepts(&self, name: &str, password: &[u8]) -> bool {
-        let expected = self.0.get(name);
-        let compared = expected.map_or("jammy-dashboard-unknown-user", String::as_str);
-        let matched = bool::from(password.ct_eq(compared.as_bytes()));
-        matched && expected.is_some()
+impl Accounts for Users {
+    fn password(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(String::as_str)
     }
 }
 
@@ -80,6 +80,7 @@ impl Settings {
             grace: duration("COMPLIANCE_GRACE_SECONDS", "120")?,
             sites: Sites::new(),
             business_portal: optional_origin("BUSINESS_PORTAL_URL")?,
+            session_key: login::key("DASHBOARD_SESSION_KEY")?,
         })
     }
 
@@ -162,12 +163,7 @@ mod tests {
         assert!(Users::load("/missing").is_err());
         let users = load(r#"{"a":"old","a":"p"}"#).unwrap();
         assert!(users.accepts("a", b"p"));
-        for (name, password) in [
-            ("a", "old"),
-            ("a", ""),
-            ("b", "p"),
-            ("b", "jammy-dashboard-unknown-user"),
-        ] {
+        for (name, password) in [("a", "old"), ("a", ""), ("b", "p"), ("b", "")] {
             assert!(!users.accepts(name, password.as_bytes()));
         }
     }

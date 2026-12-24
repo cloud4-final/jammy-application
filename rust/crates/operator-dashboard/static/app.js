@@ -90,6 +90,7 @@ let group;
 let measuredAt;
 let fetchedAt;
 let disconnected = false;
+let signedOut = false;
 let chartTableOpen = false;
 let timesEdited = false;
 const cached = new Map();
@@ -1463,8 +1464,23 @@ function currentRoute() {
   }[path] ?? {title: "화면을 찾을 수 없습니다", reads: [], page: () => [element("p", "주소를 확인하거나 메뉴에서 화면을 선택하세요.", "card empty")]};
 }
 
+function loginLink() {
+  return link("다시 로그인", `/login?expired=1${location.hash}`);
+}
+
+function endSession() {
+  signedOut = true;
+  activeRequest?.abort();
+  activeRequest = null;
+  disconnected = true;
+  showFreshness();
+  loadStatus.className = "failed";
+  loadStatus.replaceChildren("로그인이 만료되어 갱신을 멈췄습니다. ", loginLink());
+}
+
 async function read(path, signal) {
   const response = await fetch(path, {signal});
+  if (response.status === 401) endSession();
   if (response.status === 404) throw Object.assign(new Error("요청한 항목을 찾을 수 없습니다. ID를 확인하세요."), {missing: true});
   if (!response.ok) throw new Error(`데이터를 불러오지 못했습니다 (${response.status}). 자동으로 다시 시도합니다.`);
   return {data: await response.json(), basis: response.headers.get("X-Jammy-As-Of")};
@@ -1540,6 +1556,10 @@ function reading() {
 }
 
 async function refresh() {
+  if (signedOut) {
+    endSession();
+    return;
+  }
   if (activeRequest) return;
   const controller = new AbortController();
   activeRequest = controller;
@@ -1745,6 +1765,11 @@ async function sendDraft() {
       closeDraft.textContent = "새 지시 작성";
       void refresh();
     } else {
+      if (response.status === 401) {
+        endSession();
+        report(["로그인이 만료되어 전송하지 않았습니다. ", loginLink()]);
+        return;
+      }
       if (response.status < 500) {
         retry = undefined;
         editDraft();
@@ -1939,11 +1964,12 @@ for (const menu of document.querySelectorAll(".switch")) {
 
 async function showUser() {
   try {
-    const {user, business_portal: portal} = (await read("/api/session")).data;
+    const {user, session, business_portal: portal} = (await read("/api/session")).data;
     byId("uname").textContent = user;
     byId("user").hidden = false;
+    byId("logout").hidden = !session;
     if (!portal) return;
-    byId("to-business").href = `${portal}/`;
+    byId("to-business").href = `${portal}/login`;
     byId("to-home").href = byId("home-link").href = `${portal}/welcome`;
     byId("logo").setAttribute("aria-label", "관제 개요");
     byId("logo-name").hidden = true;
@@ -2010,7 +2036,7 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("resize", () => {
   if (rendered) render();
 });
-window.setInterval(() => { if (!document.hidden) refresh(); }, 2_000);
+window.setInterval(() => { if (!document.hidden && !signedOut) refresh(); }, 2_000);
 window.setInterval(showClock, 1_000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 window.addEventListener("load", () => themeToggle.setAttribute("aria-pressed", String(isDark())));

@@ -29,11 +29,31 @@
 
 `templates/portal-shared.css.html`은 운영자 콘솔의 `static/shared.css`와 내용이 같다. 왼쪽 메뉴, 상단 줄, 카드, 열 너비는 이 파일에서만 정한다. 한쪽을 고치면 다른 쪽에도 그대로 복사한다. 처음에는 밝은 화면이며, 사용자가 고른 어두운 화면만 browser에 기억한다.
 
+## 로그인
+
+두 포털은 `jammy_common::login` 하나를 함께 쓴다. 흐름은 홈, 포털 선택, 로그인, 포털, 로그아웃, 홈이다.
+
+- `/login`은 로그인 화면이고 `POST /login`이 cookie를 준다. `POST /logout`은 cookie를 지우고 홈으로 보낸다.
+- 로그인하지 않은 browser가 화면을 열면 `/login?next=<원래 주소>`로 보낸다. `/`에서는 홈을 보인다. `next`는 같은 사이트의 경로만 쓰고, 나머지는 `/`로 바꾼다.
+- cookie는 계정 이름, 만료 시각, HMAC-SHA256 서명으로 된다. 8시간 뒤 만료한다. 비밀번호는 넣지 않는다. 서명에 비밀번호 hash를 섞으므로 비밀번호를 바꾸거나 계정을 지우면 그 계정의 cookie도 무효가 된다.
+- cookie 이름은 `jammy_portal_session`과 `jammy_operator_session`이다. 서명에 cookie 이름을 섞으므로 두 포털의 cookie를 서로 바꿔 쓸 수 없다.
+- `HttpOnly`, `SameSite=Lax`를 붙인다. `X-Forwarded-Proto`가 `https`이면 `Secure`도 붙인다. 이 header가 없으면 http로 본다.
+- `POST /login`과 `POST /logout`은 `Origin`이 `X-Forwarded-Proto`와 `Host`로 만든 주소와 같아야 한다. 앞단 proxy는 browser가 쓴 `Host`를 넘겨야 한다. 감축 지시 입력은 전부터 `Origin`을 검사한다.
+- 같은 계정은 5번째, 같은 접속 주소는 20번째 실패부터 다음 시도를 1초, 2초, 4초로 늘려 최대 30초 늦춘다. 그 사이에는 429를 준다. 접속 주소는 `X-Forwarded-For`의 마지막 값이고, 없으면 연결 주소다. 15분 동안 실패가 없으면 잊는다.
+- Basic auth는 그대로 받는다. `ssh-login`, `curl`이 쓴다. Basic auth로 들어온 화면에는 로그아웃 단추가 없다.
+- browser가 보낸 요청의 401에는 `WWW-Authenticate`를 넣지 않는다. 화면의 `fetch`와 SSE가 받는 401에도 이 header가 있으면 browser가 자체 로그인 창을 연다. `Accept`에 `text/html`이 있거나 `User-Agent`에 `Mozilla/`가 있으면 browser로 본다.
+
+알려진 한계:
+
+- 서버는 로그인 목록을 두지 않는다. 로그아웃은 그 browser의 cookie만 지운다. 복사된 cookie는 만료되거나 비밀번호가 바뀔 때까지 쓸 수 있다.
+- 실패 횟수는 process마다 따로 센다. Basic auth 실패는 세지 않는다.
+- 이미 열린 SSE 연결은 로그인이 만료되어도 연결 수명인 약 15분까지 이어진다.
+
 ## 화면 이동과 오류 화면
 
 - `/service`는 로그인한 사용자의 공지와 서비스 상태 화면이다. 공개 주소 `/notices`와 `/service-status`는 로그인 없이 그대로 열린다. 공지 자료를 받는 곳이 없어 "등록된 공지가 없습니다"만 보인다.
 - `/welcome`은 두 포털의 홈이다. `OPERATOR_CONSOLE_URL`이 있을 때만 운영자 콘솔 입구와 포털 전환 메뉴를 보인다. `/welcome`은 공개 화면이라 이 주소도 공개된다. 인터넷에 여는 포털에서는 비워 둔다.
-- 4xx와 5xx 글자 응답은 `Accept`에 `text/html`이 있을 때만 포털 모양 화면으로 바꾼다. status와 `WWW-Authenticate`는 그대로다. 로그인하지 않은 요청에는 메뉴와 사업자 이름을 보이지 않는다.
+- 4xx와 5xx 글자 응답은 `Accept`에 `text/html`이 있을 때만 포털 모양 화면으로 바꾼다. status는 그대로다. 로그인하지 않은 요청에는 메뉴와 사업자 이름을 보이지 않는다.
 - 글꼴은 `/fonts/`에서 로그인 없이 제공하고 하루 동안 cache한다. 외부 주소를 부르지 않는다.
 
 ## 비밀값 입력

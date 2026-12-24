@@ -1,8 +1,13 @@
 use askama::Template;
 
+use crate::portal::Viewer;
 use crate::sites::{Site, SiteMap};
 use crate::status::StatusLabels;
 use crate::view::{Asset, Metering};
+
+#[derive(Template)]
+#[template(path = "login-head.html")]
+pub(crate) struct LoginHead;
 
 #[derive(Template)]
 #[template(path = "welcome.html")]
@@ -21,7 +26,7 @@ pub(crate) struct ServicePage {
 #[template(path = "service.html")]
 pub(crate) struct PortalService<'a> {
     pub status: StatusLabels,
-    pub tenant: &'a str,
+    pub viewer: &'a Viewer,
     pub console: &'a str,
 }
 
@@ -32,7 +37,7 @@ pub(crate) struct Problem<'a> {
     pub message: &'a str,
     pub page: &'a str,
     pub back: (&'a str, &'a str),
-    pub tenant: &'a str,
+    pub viewer: &'a Viewer,
     pub console: &'a str,
 }
 
@@ -48,6 +53,7 @@ pub(crate) struct PublicProblem<'a> {
 #[template(path = "plants.html")]
 pub(crate) struct PlantsPage<'a> {
     pub view: &'a Metering,
+    pub viewer: &'a Viewer,
     pub map: Option<SiteMap>,
     pub selected: Option<&'a Asset>,
     pub site: Option<&'a Site>,
@@ -58,8 +64,7 @@ pub(crate) struct PlantsPage<'a> {
 #[derive(Template)]
 #[template(path = "account.html")]
 pub(crate) struct AccountPage<'a> {
-    pub username: &'a str,
-    pub tenant: &'a str,
+    pub viewer: &'a Viewer,
     pub console: &'a str,
 }
 

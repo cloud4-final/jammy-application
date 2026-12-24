@@ -3,7 +3,7 @@
 ## 유지하는 계약
 
 - Go가 만든 `testdata/api_golden`과 `error_bodies_golden.json`을 byte 단위로 맞춘다. 숫자는 소수 셋째 자리에서 half-even으로 반올림한 문자열이다.
-- 화면과 API는 모두 Basic auth 뒤에 둔다. 설정에 없는 사용자 이름과 password는 log에 남기지 않는다.
+- 화면과 API는 모두 로그인 뒤에 둔다. 로그인 cookie나 Basic auth를 받는다. 로그인 화면이 쓰는 CSS, 글꼴, `theme.js`, `login.js`, `favicon.svg`만 로그인 없이 준다. 로그인 규칙은 `07-portal-web.md`의 "로그인"과 같다. 설정에 없는 사용자 이름과 password는 log에 남기지 않는다.
 - 명령 제출은 `Origin`과 `Host`가 같을 때만 받는다. 받은 body를 바꾸지 않고 server에서 HMAC으로 서명해 instruction-api로 보낸다. Redirect는 따라가지 않는다.
 - 조회 하나는 `REPEATABLE READ READ ONLY` transaction 하나로 읽는다. 응답 안의 값은 모두 같은 시점이다.
 
@@ -38,7 +38,7 @@ Rust는 같은 connection에 query를 연달아 보낸다(pipelining). Transacti
 
 `/api/sites`는 `DASHBOARD_ASSET_SITES_FILE`의 발전소 위치를 돌려준다. `jammy.assets`에 위치 column이 없어서 file로 받으며, 형식은 `PORTAL_ASSET_SITES_FILE`과 같다. File이 없으면 화면에 지도가 나오지 않는다. 지도 윤곽(`static/korea.svg`)은 public domain인 Natural Earth 1:10m 시도 경계를 줄여 만들었다.
 
-`/api/session`은 Basic auth로 확인한 사용자 이름과 `BUSINESS_PORTAL_URL`을 `{"business_portal": ..., "user": ...}`로 돌려준다. 이름은 화면 상단에, 주소는 포털 전환 메뉴와 홈 링크에 쓴다. 주소가 비어 있으면 둘 다 숨긴다.
+`/api/session`은 로그인한 사용자 이름, cookie 로그인 여부, `BUSINESS_PORTAL_URL`을 `{"business_portal": ..., "session": ..., "user": ...}`로 돌려준다. `session`이 참일 때만 로그아웃 단추를 보인다. 이름은 화면 상단에, 주소는 포털 전환 메뉴와 홈 링크에 쓴다. 주소가 비어 있으면 둘 다 숨긴다.
 
 글꼴은 IBM Plex Sans KR 1.1.0(npm `@ibm/plex-sans-kr`)의 400·600·700 원본 woff2를 고치지 않고 binary에 담아 제공한다. SIL OFL 1.1 전문은 `static/IBMPlexSansKR-LICENSE.txt`에 있다.
 
