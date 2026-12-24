@@ -48,7 +48,8 @@ RUN set -eu; \
     mkdir /out/stage
 
 FROM build AS commands
-RUN mkdir /out/replayer /out/migrate; \
+RUN mkdir /out/archiver /out/replayer /out/migrate; \
+    ln -s /app /out/archiver/archiver; \
     ln -s /app /out/replayer/replayer; \
     printf '%s\n' '#!/bin/sh' 'exec /app selected' > /out/replayer/replayer-selected; \
     chmod 0555 /out/replayer/replayer-selected; \
@@ -75,9 +76,11 @@ COPY --from=signing-helper --chown=65532:65532 /out/stage /stage
 COPY --from=signing-helper /out/aws_signing_helper /usr/local/bin/aws_signing_helper
 COPY --from=credential-process-shell /usr/bin/dash /bin/sh
 
-FROM aws AS image-archiver-go
 FROM aws AS image-dispatcher
 FROM aws AS image-portal-publisher
+
+FROM aws AS image-archiver-go
+COPY --from=commands /out/archiver/ /
 
 FROM aws AS image-replayer-go
 COPY --from=commands /out/replayer/ /
