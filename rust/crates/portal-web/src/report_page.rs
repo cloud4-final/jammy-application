@@ -2,6 +2,8 @@ use askama::Template;
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::Deserialize;
 
+use crate::portal::Viewer;
+
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct SettlementReport {
@@ -132,14 +134,14 @@ pub(crate) struct ReportPage<'a> {
     pub has_raw: bool,
     pub month: &'a str,
     pub version: &'a str,
-    pub tenant: &'a str,
+    pub viewer: &'a Viewer,
     pub console: &'a str,
 }
 
 #[derive(Template)]
 #[template(path = "report-archive.html")]
 pub(crate) struct ArchivePage<'a> {
-    pub tenant: &'a str,
+    pub viewer: &'a Viewer,
     pub console: &'a str,
     pub month: String,
     pub versions: Vec<String>,

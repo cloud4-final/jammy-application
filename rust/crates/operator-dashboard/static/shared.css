@@ -239,6 +239,19 @@ tbody tr:hover { background: var(--tint); }
 .toolbar :is(input[type=search], select) { width: auto; }
 .toolbar input[type=search] { min-width: 250px; }
 .toolbar > p { margin-left: auto; }
+.login-page { box-sizing: border-box; margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "IBM Plex Sans KR", system-ui, sans-serif; word-break: keep-all; }
+.login-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 0 22px; background: var(--navy); }
+.login-bar .logo { padding: 0; color: #fff; }
+.login-bar a { padding: 8px 10px; border-radius: 8px; color: #cdd8ec; text-decoration: none; }
+.login-bar a:hover { background: #1b3260; color: #fff; }
+.login-bar :focus-visible { outline-color: #9cc0ff; }
+.login { box-sizing: border-box; width: min(400px, calc(100% - 28px)); margin: clamp(32px, 12vh, 120px) auto 32px; padding: 26px 28px 28px; }
+.login form { display: grid; }
+.login label { margin: 16px 0 6px; font-weight: 600; }
+.login input { box-sizing: border-box; min-height: 44px; font-size: 16px; }
+.login .btn { min-height: 44px; margin-top: 24px; font-family: inherit; }
+.login-note { margin: 14px 0 0; padding: 10px 12px; border-radius: 9px; background: var(--blue-bg); }
+.login-note.bad { background: var(--bad-bg); color: var(--bad); }
 @media (min-width: 1700px) {
   .board { grid-template-columns: minmax(0, 1fr) 400px; }
 }

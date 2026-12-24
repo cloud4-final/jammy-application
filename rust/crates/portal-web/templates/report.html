@@ -1,7 +1,7 @@
 {% extends "workspace.html" %}
 {% block title %}정산 리포트 · JAMMY{% endblock %}
 {% block portal_side %}{% call navigation::sidebar("reports", console) %}{% endcall %}{% endblock %}
-{% block portal_top %}{% call navigation::topbar("정산 리포트", tenant) %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("정산 리포트", viewer.tenant.as_str(), viewer.session) %}{% endcall %}{% endblock %}
 {% block content %}
 <header class="page-heading"><h1>정산 리포트</h1>
 <div class="actions">{% if let Some(report) = report %}<span class="asof">{{ report.month }} · 정산 데이터 기준 {{ self::kst(&report.source.snapshot_at_utc) }}</span>{% endif %}<a class="btn" href="/reports/archive">월별 정산 자료</a>{% if has_raw %}<a class="btn" href="/reports/latest{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">원본 JSON</a>{% endif %}{% if report.is_some() %}<a class="btn primary" href="/reports.csv{% if !version.is_empty() %}?month={{ month }}&amp;version={{ version }}{% endif %}">CSV 내려받기</a>{% endif %}</div></header>

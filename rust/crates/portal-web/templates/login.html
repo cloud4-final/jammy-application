@@ -7,7 +7,7 @@ const loginEnded = response => {
   for (const id of ["now", "trend-panel", "overview"]) { const e = document.getElementById(id); if (e) e.hidden = true; }
   document.getElementById("metering-data").replaceChildren();
   const message = document.getElementById("metering-message"), link = document.createElement("a");
-  link.href = "/"; link.textContent = "다시 로그인";
+  link.href = "/login?expired=1&next=" + encodeURIComponent(location.pathname + location.search); link.textContent = "다시 로그인";
   message.replaceChildren("로그인이 만료되어 계량을 숨겼습니다. ", link);
   document.dispatchEvent(new Event("jammy:signed-out"));
   return true;

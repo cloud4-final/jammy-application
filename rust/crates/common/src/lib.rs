@@ -14,6 +14,7 @@ pub mod kube;
 pub mod lease;
 pub mod leasefence;
 pub mod lifecycle;
+pub mod login;
 pub mod logx;
 pub mod natsx;
 pub mod obs;

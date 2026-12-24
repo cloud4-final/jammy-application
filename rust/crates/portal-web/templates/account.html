@@ -1,7 +1,7 @@
 {% extends "workspace.html" %}
 {% block title %}계정 · JAMMY{% endblock %}
 {% block portal_side %}{% call navigation::sidebar("account", console) %}{% endcall %}{% endblock %}
-{% block portal_top %}{% call navigation::topbar("계정 설정", tenant) %}{% endcall %}{% endblock %}
+{% block portal_top %}{% call navigation::topbar("계정 설정", viewer.tenant.as_str(), viewer.session) %}{% endcall %}{% endblock %}
 {% block content %}
-<header class="page-heading"><h1>계정 설정</h1></header><section class="card"><header><h2>로그인 정보</h2></header><dl class="totals"><div><dt>사업자</dt><dd>{{ tenant }}</dd></div><div><dt>계정</dt><dd>{{ username }}</dd></div></dl></section>
+<header class="page-heading"><h1>계정 설정</h1></header><section class="card"><header><h2>로그인 정보</h2></header><dl class="totals"><div><dt>사업자</dt><dd>{{ viewer.tenant }}</dd></div><div><dt>계정</dt><dd>{{ viewer.name }}</dd></div></dl></section>
 {% endblock %}

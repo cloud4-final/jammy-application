@@ -10,7 +10,7 @@ use jammy_common::admin::Admin;
 use jammy_common::config::{Common, lookup, positive_duration};
 use jammy_common::httpserver::{self, Limits};
 use jammy_common::obs::Telemetry;
-use jammy_common::{httpclient, lifecycle};
+use jammy_common::{httpclient, lifecycle, login};
 use portal_web::history::Cache;
 use portal_web::input;
 use portal_web::live::{Hub, Object};
@@ -33,6 +33,7 @@ struct Settings {
     shutdown_timeout: Duration,
     address: String,
     users: HashMap<String, Account>,
+    session_key: login::Key,
     status_bucket: String,
     status_prefix: String,
     report_bucket: String,
@@ -135,6 +136,7 @@ impl Settings {
             shutdown_timeout,
             address,
             users,
+            session_key: login::key("PORTAL_SESSION_KEY")?,
             status_bucket,
             status_prefix,
             report_bucket,
@@ -221,6 +223,7 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
     let history = Cache::new(settings.users.len());
     let portal = Portal {
         users: settings.users,
+        session_key: settings.session_key,
         source: Arc::new(source),
         status_bucket: bucket,
         status_prefix: settings.status_prefix,

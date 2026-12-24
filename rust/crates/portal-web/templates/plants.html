@@ -1,7 +1,7 @@
 {% extends "workspace.html" %}
 {% block title %}발전소 · JAMMY{% endblock %}
 {% block portal_side %}{% call navigation::sidebar("plants", console) %}{% endcall %}{% endblock %}
-{% block portal_top %}{% if selected.is_some() %}{% call navigation::topbar("발전소 상세", view.tenant_id.as_str()) %}{% endcall %}{% else %}{% call navigation::topbar("발전소", view.tenant_id.as_str()) %}{% endcall %}{% endif %}{% endblock %}
+{% block portal_top %}{% if selected.is_some() %}{% call navigation::topbar("발전소 상세", view.tenant_id.as_str(), viewer.session) %}{% endcall %}{% else %}{% call navigation::topbar("발전소", view.tenant_id.as_str(), viewer.session) %}{% endcall %}{% endif %}{% endblock %}
 {% block content %}
 {% if let Some(asset) = selected %}<header class="page-heading"><h1>{{ asset.asset_id }}</h1>{% if let Some(end) = view.coverage_end() %}<div class="actions"><span class="asof">{{ end.format("%m/%d %H:%M") }} 기준</span></div>{% endif %}</header>
 <div class="grid wide"><section class="card"><h2 class="metric">현재 출력 {% if asset.avg_kw < 0.0 %}<span class="tag ok">충전</span>{% else if asset.avg_kw > 0.0 %}<span class="tag plain">발전</span>{% else %}<span class="tag mute">출력 없음</span>{% endif %}</h2>

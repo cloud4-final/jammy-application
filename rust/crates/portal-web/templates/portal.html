@@ -66,7 +66,7 @@ main:focus{outline:none}
 <div class="shell" id="shell">
 {% call navigation::sidebar("home", console) %}{% endcall %}
 <div>
-{% call navigation::topbar("대시보드", view.tenant_id.as_str()) %}{% endcall %}
+{% call navigation::topbar("대시보드", view.tenant_id.as_str(), session) %}{% endcall %}
 <main class="work-page" id="content" tabindex="-1">
 <header class="page-heading"><h1>{{ view.tenant_id }} 발전소</h1>
 <details id="service-status" class="state" data-state="checking"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path id="status-icon" d="M12 7v5l3 2"/></svg><h2 id="status-title" role="status" aria-live="polite">상태를 확인하는 중입니다</h2></summary>
