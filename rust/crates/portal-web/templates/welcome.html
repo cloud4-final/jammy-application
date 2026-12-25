@@ -1,15 +1,18 @@
 {% extends "sections.html" %}
 {% block title %}JAMMY VPP{% endblock %}
 {% block public_links %}<a href="/welcome" aria-current="page">홈</a><a href="/service-status">서비스 상태</a><a href="/login">사업자 포털</a>{% endblock %}
+{% block page_styles %}{% include "welcome.css.html" %}{% endblock %}
 {% block content %}
-<section class="hero-band"><div class="hero-inner">
-<div><h1>태양광·ESS·AI 데이터센터를 하나의 VPP로</h1>
-<p>태양광 발전, ESS 충·방전, AI 데이터센터의 전력 수요를 함께 살핍니다. 사업자 포털에서 내 설비의 계량과 태양광 감축 이행을 확인할 수 있습니다.</p></div>
-{% include "welcome-illustration.html" %}
-</div></section>
-<div class="grid entries">
-<section class="card entry"><h2>사업자 포털</h2><p>발전사업자가 내 발전소의 출력과 정산 리포트를 확인합니다.</p><a class="btn primary" href="/login">사업자 포털 열기</a></section>
-{% if !console.is_empty() %}<section class="card entry"><h2>운영자 콘솔</h2><p>관제 담당자가 전체 발전소를 살피고 감축 지시를 내립니다.</p><a class="btn primary" href="{{ console }}/">운영자 콘솔 열기</a></section>{% endif %}
-</div>
+<section class="vpp-welcome" aria-labelledby="welcome-title">
+  <div class="vpp-intro">
+    <h1 id="welcome-title">태양광·ESS·AI 데이터센터를 하나의 VPP로</h1>
+    <p>발전·저장·전력 수요를 한곳에서 살피고, 계량에서 태양광 감축 이행과 정산까지 확인합니다.</p>
+    <div class="actions">
+      <a class="btn primary" href="/login">사업자 포털 열기</a>
+      {% if !console.is_empty() %}<a class="btn" href="{{ console }}/">운영자 콘솔 열기</a>{% endif %}
+    </div>
+  </div>
+  {% include "welcome-illustration.html" %}
+</section>
 <p class="small-status">접속이 안 되거나 계량이 늦으면 <a href="/service-status">서비스 상태</a>를 확인해 주세요.</p>
 {% endblock %}
