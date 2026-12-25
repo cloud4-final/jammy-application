@@ -21,6 +21,7 @@ pub struct Settings {
     pub grace: Duration,
     pub sites: Sites,
     pub business_portal: String,
+    pub recovery_center: String,
     pub session_key: login::Key,
 }
 
@@ -80,6 +81,7 @@ impl Settings {
             grace: duration("COMPLIANCE_GRACE_SECONDS", "120")?,
             sites: Sites::new(),
             business_portal: optional_origin("BUSINESS_PORTAL_URL")?,
+            recovery_center: optional_origin("RECOVERY_CENTER_ORIGIN")?,
             session_key: login::key("DASHBOARD_SESSION_KEY")?,
         })
     }

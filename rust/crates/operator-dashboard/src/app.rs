@@ -417,6 +417,7 @@ impl Inner {
                 let portal = &self.settings.business_portal;
                 let session = json!({
                     "user": user.name, "session": user.session, "business_portal": portal,
+                    "recovery_center": self.settings.recovery_center,
                 });
                 json_response(200, "application/json", &session)
             }
