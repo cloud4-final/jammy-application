@@ -1180,10 +1180,13 @@ async fn map_resources_only_show_registered_load_and_storage_measurements() {
     );
     assert!(rows[0].current_power_kw.is_none());
     assert_eq!((&*rows[1].asset_id, &*rows[1].profile), ("ess-map", "ess"));
-    assert_eq!(
-        serde_json::to_value(&rows[1]).unwrap()["current_power_kw"],
-        "-5"
-    );
+    let charge = serde_json::to_value(&rows[1]).unwrap();
+    let power: f64 = charge["current_power_kw"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(power, -5.0);
 }
 
 fn browse(method: &str, path: &str, cookie: &str, origin: &str, body: &str) -> Request<Body> {
