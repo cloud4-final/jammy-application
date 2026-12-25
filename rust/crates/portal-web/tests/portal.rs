@@ -325,7 +325,8 @@ async fn pages_match_saved_html() {
     let view = json!({
         "tenant_id": "tenant-a", "minute": "2026-12-20T23:00:00.120Z", "assets": [
             {"asset_id": "plant-a", "count": 60, "avg_kw": 412.345, "min_kw": 0.125, "max_kw": 500},
-            {"asset_id": id, "count": 59, "avg_kw": -120.5, "min_kw": -130, "max_kw": -0.001},
+            {"asset_id": id, "count": 59, "avg_kw": -120.5, "min_kw": -130, "max_kw": -0.001, "kind": "ess"},
+            {"asset_id": "hall-a", "count": 59, "avg_kw": 18.5, "min_kw": 18, "max_kw": 19, "kind": "datacenter"},
             {"asset_id": "plant-z", "count": 1, "avg_kw": 10, "min_kw": 10, "max_kw": 10},
         ]
     });
@@ -333,11 +334,13 @@ async fn pages_match_saved_html() {
         name: name.into(),
         lat,
         lon,
+        test_location: true,
     };
     let sites = || {
         Sites::from([
             ("plant-a".to_owned(), site("전남 <해남>", 34.57, 126.6)),
             (id.to_owned(), site("경북 포항", 36.02, 129.34)),
+            ("hall-a".to_owned(), site("대전 데이터센터", 36.35, 127.38)),
             ("other".to_owned(), site("서울", 37.56, 126.97)),
         ])
     };

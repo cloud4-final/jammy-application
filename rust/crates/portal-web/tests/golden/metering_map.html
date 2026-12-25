@@ -1,11 +1,41 @@
 <div class="card metering-card" data-state="delayed">
 <p class="metering-heading"><span class="badge" aria-hidden="true"></span><strong>계량 반영 지연</strong></p>
 <p class="muted">계량 반영 기준 <time datetime="2026-12-21T08:01:00+09:00">12/21 08:01 KST</time></p>
-</div><div class="kpis"><div><span>순평균 출력</span><b>301.8 kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>3곳</b></div><div><span>계량 건수</span><b>120건</b></div></div><ul class="resources" aria-label="자원별 전력"><li data-resource="solar"><span>태양광 3곳</span><b>301.8 kW</b><small>발전</small></li></ul>
+</div><div class="kpis"><div><span>순평균 출력</span><b>301.8 kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>4곳</b></div><div><span>계량 건수</span><b>179건</b></div></div><ul class="resources" aria-label="자원별 전력"><li data-resource="solar"><span>태양광 2곳</span><b>422.3 kW</b><small>발전</small></li><li data-resource="ess"><span>ESS 1곳</span><b>120.5 kW</b><small>충전 중</small></li><li data-resource="datacenter"><span>데이터센터 1곳</span><b>18.5 kW</b><small>소비</small></li></ul>
 <p hidden>집계 시각 <time datetime="2026-12-20T23:00:00.120Z">2026-12-21T08:00:00.12+09:00</time></p>
-<div class="scroll plant-table"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th class="num">평균 kW</th><th class="num">최소 kW</th><th class="num">최대 kW</th><th class="num">계량 건수</th></tr></thead>
-<tbody><tr><td>plant-a</td><td class="bar"><div class="meter"><i style="width:100%"></i></div></td><td class="num">412.35</td><td class="num">0.12</td><td class="num">500.00</td><td class="num">60</td></tr><tr><td>ess&#60;c&#62;&#38;&#34;&#39;+</td><td class="bar"><div class="meter"><i style="width:29%"></i></div></td><td class="num">-120.50</td><td class="num">-130.00</td><td class="num">-0.00</td><td class="num">59</td></tr><tr><td>plant-z</td><td class="bar"><div class="meter"><i style="width:2%"></i></div></td><td class="num">10.00</td><td class="num">10.00</td><td class="num">10.00</td><td class="num">1</td></tr></tbody></table></div>
-<div class="map"><svg viewBox="-8 -6 272 436" role="img" aria-label="등록된 발전소 위치와 최근 집계 평균 출력"><path class="rough" d="M60.0 68.4 L84.0 52.1 L114.0 29.8 L144.0 26.0 L165.0 7.4 L180.0 37.2 L198.0 70.7 L216.0 100.4 L228.0 126.5 L231.0 156.2 L237.0 200.9 L231.0 230.6 L222.0 253.0 L207.0 271.6 L180.0 282.7 L168.0 290.2 L144.0 286.4 L126.0 297.6 L102.0 312.5 L84.0 312.5 L54.0 327.4 L45.0 290.2 L48.0 238.1 L60.0 204.6 L54.0 178.6 L33.0 137.6 L42.0 128.0 L51.0 126.5 L60.0 93.0 Z"/><path class="rough" d="M33.0 401.8 L54.0 409.2 L81.0 398.0 L72.0 383.2 L42.0 386.9 Z"/><use class="land" href="#korea"/>
-<g role="img" aria-label="plant-a 전남 &#60;해남&#62;" class="mark"><circle class="area" cx="60.0" cy="307.3" r="18.0"/><circle class="pin" cx="60.0" cy="307.3" r="2.5"/><text class="name" x="81.0" y="311.3">plant-a</text></g><g role="img" aria-label="ess&#60;c&#62;&#38;&#34;&#39;+ 경북 포항" class="mark charging"><circle class="area" cx="224.4" cy="199.4" r="12.0"/><circle class="pin" cx="224.4" cy="199.4" r="2.5"/><text class="name" x="209.4" y="203.4" text-anchor="end">ess&#60;c&#62;&#38;&#34;&#39;+</text></g></svg>
-<ul><li><b>plant-a</b> 전남 &#60;해남&#62;</li><li><b>ess&#60;c&#62;&#38;&#34;&#39;+</b> 경북 포항 · 충전 방향</li><li><b>plant-z</b> 위치 미등록</li></ul>
-<div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 위에 표시된 계량 반영 시각 기준입니다.</div></div>
+<div class="scroll plant-table"><table><thead><tr><th>설비</th><th class="bar">평균 출력</th><th class="num">평균 kW</th><th class="num">최소 kW</th><th class="num">최대 kW</th><th class="num">계량 건수</th></tr></thead>
+<tbody><tr><td>plant-a</td><td class="bar"><div class="meter"><i style="width:100%"></i></div></td><td class="num">412.35</td><td class="num">0.12</td><td class="num">500.00</td><td class="num">60</td></tr><tr data-kind="ess"><td>ess&#60;c&#62;&#38;&#34;&#39;+</td><td class="bar"><div class="meter"><i style="width:29%"></i></div></td><td class="num">-120.50</td><td class="num">-130.00</td><td class="num">-0.00</td><td class="num">59</td></tr><tr data-kind="datacenter"><td>hall-a</td><td class="bar"><div class="meter"><i style="width:4%"></i></div></td><td class="num">18.50</td><td class="num">18.00</td><td class="num">19.00</td><td class="num">59</td></tr><tr><td>plant-z</td><td class="bar"><div class="meter"><i style="width:2%"></i></div></td><td class="num">10.00</td><td class="num">10.00</td><td class="num">10.00</td><td class="num">1</td></tr></tbody></table></div>
+<div class="map"><svg viewBox="-8 -6 272 436" role="img" aria-label="설비 위치와 최근 집계 평균 출력"><path class="rough" d="M60.0 68.4 L84.0 52.1 L114.0 29.8 L144.0 26.0 L165.0 7.4 L180.0 37.2 L198.0 70.7 L216.0 100.4 L228.0 126.5 L231.0 156.2 L237.0 200.9 L231.0 230.6 L222.0 253.0 L207.0 271.6 L180.0 282.7 L168.0 290.2 L144.0 286.4 L126.0 297.6 L102.0 312.5 L84.0 312.5 L54.0 327.4 L45.0 290.2 L48.0 238.1 L60.0 204.6 L54.0 178.6 L33.0 137.6 L42.0 128.0 L51.0 126.5 L60.0 93.0 Z"/><path class="rough" d="M33.0 401.8 L54.0 409.2 L81.0 398.0 L72.0 383.2 L42.0 386.9 Z"/><use class="land" href="#korea"/>
+
+<g role="img" aria-label="전남 &#60;해남&#62; · 태양광" class="mark" data-map-kind="solar">
+  <title>전남 &#60;해남&#62; · plant-a · 시연용 좌표</title>
+  <circle class="area" cx="60.0" cy="307.3" r="18.0"/>
+  <g transform="translate(60.0 307.3)"><circle class="pin kind-pin" r="4"/>
+  </g>
+  <text class="name" x="81.0" y="311.3">전남 &#60;해남&#62;</text>
+</g>
+
+<g role="img" aria-label="경북 포항 · ESS" class="mark charging" data-map-kind="ess">
+  <title>경북 포항 · ess&#60;c&#62;&#38;&#34;&#39;+ · 시연용 좌표</title>
+  <circle class="area" cx="224.4" cy="199.4" r="12.0"/>
+  <g transform="translate(224.4 199.4)"><rect class="pin kind-pin" x="-4" y="-4" width="8" height="8" rx="1"/>
+  </g>
+  <text class="name" x="209.4" y="203.4" text-anchor="end">경북 포항</text>
+</g>
+
+<g role="img" aria-label="대전 데이터센터 · 데이터센터" class="mark" data-map-kind="datacenter">
+  <title>대전 데이터센터 · hall-a · 시연용 좌표</title>
+  <circle class="area" cx="106.8" cy="174.8" r="7.8"/>
+  <g transform="translate(106.8 174.8)"><path class="pin kind-pin" d="M0 -6 6 0 0 6 -6 0Z"/>
+  </g>
+  <text class="name" x="117.6" y="178.8">대전 데이터센터</text>
+</g>
+</svg>
+<div class="resource-map-legend" aria-label="자원 종류">
+  <span data-map-kind="solar"><i aria-hidden="true"></i>태양광</span>
+  <span data-map-kind="ess"><i aria-hidden="true"></i>ESS</span>
+  <span data-map-kind="datacenter"><i aria-hidden="true"></i>데이터센터</span>
+</div>
+<p class="resource-map-note">이 지도에는 시연용 개략 위치가 포함됩니다.</p>
+<ul><li data-place="전남 &#60;해남&#62;"><b>plant-a</b> 전남 &#60;해남&#62;</li><li data-place="경북 포항"><b>ess&#60;c&#62;&#38;&#34;&#39;+</b> 경북 포항 · 충전 방향</li><li data-place="대전 데이터센터"><b>hall-a</b> 대전 데이터센터</li><li data-place="위치 미등록"><b>plant-z</b> 위치 미등록</li></ul>
+<div class="muted">둘레의 크기는 최근 1분 평균 전력의 크기를 나타냅니다. ESS 충전은 목록에 별도로 표시됩니다.</div></div>

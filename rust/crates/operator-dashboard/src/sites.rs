@@ -14,6 +14,10 @@ pub struct Site {
     pub name: String,
     pub lat: f64,
     pub lon: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub test_location: bool,
 }
 
 pub type Sites = BTreeMap<String, Site>;

@@ -1,9 +1,28 @@
 {% include "metering-card.html" %}{% if !view.assets.is_empty() %}<div class="kpis"><div><span>순평균 출력</span><b>{{ "{:.1}"|format(view.total_kw()) }} kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>{{ view.assets.len() }}곳</b></div><div><span>계량 건수</span><b>{{ view.total_count() }}건</b></div></div>{% endif %}{% if !view.assets.is_empty() %}<ul class="resources" aria-label="자원별 전력">{% for resource in view.resources() %}<li data-resource="{{ resource.kind }}"><span>{{ resource.label }} {{ resource.count }}곳</span><b>{{ "{:.1}"|format(resource.kw) }} kW</b><small>{{ resource.caption }}</small></li>{% endfor %}</ul>{% endif %}
 {% if let Some(end) = view.coverage_end() %}<p hidden>집계 시각 <time datetime="{{ view.minute }}">{{ view.minute_kst() }}</time></p>{% if metering_state.is_none() %}<div class="muted">이 화면의 계량 <time datetime="{{ end.format("%Y-%m-%dT%H:%M:%S%:z") }}">{{ end.format("%m/%d %H:%M KST") }}</time>까지 반영</div>{% endif %}{% endif %}
-{% if !view.assets.is_empty() %}<div class="scroll plant-table"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th class="num">평균 kW</th><th class="num">최소 kW</th><th class="num">최대 kW</th><th class="num">계량 건수</th></tr></thead>
+{% if !view.assets.is_empty() %}<div class="scroll plant-table"><table><thead><tr><th>설비</th><th class="bar">평균 출력</th><th class="num">평균 kW</th><th class="num">최소 kW</th><th class="num">최대 kW</th><th class="num">계량 건수</th></tr></thead>
 <tbody>{% let max_kw = view.max_kw() %}{% for asset in &view.assets %}<tr{% if asset.kind != "solar" %} data-kind="{{ asset.kind }}"{% endif %}><td>{{ asset.asset_id }}</td><td class="bar"><div class="meter"><i style="width:{{ self::percent(*asset.avg_kw, *max_kw) }}%"></i></div></td><td class="num">{{ "{:.2}"|format(asset.avg_kw) }}</td><td class="num">{{ "{:.2}"|format(asset.min_kw) }}</td><td class="num">{{ "{:.2}"|format(asset.max_kw) }}</td><td class="num">{{ asset.count }}</td></tr>{% endfor %}</tbody></table></div>
-{% if let Some(map) = map %}<div class="map"><svg viewBox="-8 -6 272 436" role="img" aria-label="등록된 발전소 위치와 최근 집계 평균 출력">{% for land in &map.land %}<path class="rough" d="{{ land }}"/>{% endfor %}<use class="land" href="#korea"/>
-{% for point in &map.points %}<g role="img" aria-label="{{ point.id }} {{ point.name }}" class="mark{% if point.charging %} charging{% endif %}"><circle class="area" cx="{{ "{:.1}"|format(point.x) }}" cy="{{ "{:.1}"|format(point.y) }}" r="{{ "{:.1}"|format(point.r) }}"/><circle class="pin" cx="{{ "{:.1}"|format(point.x) }}" cy="{{ "{:.1}"|format(point.y) }}" r="2.5"/><text class="name" x="{% if point.label_on_left %}{{ "{:.1}"|format(point.x - point.r - 3.0) }}{% else %}{{ "{:.1}"|format(point.x + point.r + 3.0) }}{% endif %}" y="{{ "{:.1}"|format(point.y + 4.0) }}"{% if point.label_on_left %} text-anchor="end"{% endif %}>{{ point.id }}</text></g>{% endfor %}</svg>
-<ul>{% for point in &map.points %}<li><b>{{ point.id }}</b> {{ point.name }}{% if point.charging %} · 충전 방향{% endif %}</li>{% endfor %}{% for id in &map.unplaced %}<li><b>{{ id }}</b> 위치 미등록</li>{% endfor %}</ul>
-<div class="muted">등록 좌표를 바탕으로 그린 개략 지도입니다. 원이 클수록 최근 1분 평균 출력의 절댓값이 큽니다. 초록은 음수 출력(충전 방향)입니다. 위에 표시된 계량 반영 시각 기준입니다.</div></div>{% endif %}
+{% if let Some(map) = map %}<div class="map"><svg viewBox="-8 -6 272 436" role="img" aria-label="설비 위치와 최근 집계 평균 출력">{% for land in &map.land %}<path class="rough" d="{{ land }}"/>{% endfor %}<use class="land" href="#korea"/>
+{% for point in &map.points %}
+<g role="img" aria-label="{{ point.name }} · {{ point.kind_label }}" class="mark{% if point.charging %} charging{% endif %}" data-map-kind="{{ point.kind }}">
+  <title>{{ point.name }} · {{ point.id }}{% if point.test_location %} · 시연용 좌표{% endif %}</title>
+  <circle class="area" cx="{{ "{:.1}"|format(point.x) }}" cy="{{ "{:.1}"|format(point.y) }}" r="{{ "{:.1}"|format(point.r) }}"/>
+  <g transform="translate({{ "{:.1}"|format(point.x) }} {{ "{:.1}"|format(point.y) }})">
+    {%- match point.kind %}
+    {%- when "ess" %}<rect class="pin kind-pin" x="-4" y="-4" width="8" height="8" rx="1"/>
+    {%- when "datacenter" %}<path class="pin kind-pin" d="M0 -6 6 0 0 6 -6 0Z"/>
+    {%- else %}<circle class="pin kind-pin" r="4"/>
+    {%- endmatch %}
+  </g>
+  <text class="name" x="{% if point.label_on_left %}{{ "{:.1}"|format(point.x - point.r - 3.0) }}{% else %}{{ "{:.1}"|format(point.x + point.r + 3.0) }}{% endif %}" y="{{ "{:.1}"|format(point.y + 4.0) }}"{% if point.label_on_left %} text-anchor="end"{% endif %}>{{ point.name }}</text>
+</g>
+{% endfor %}</svg>
+<div class="resource-map-legend" aria-label="자원 종류">
+  <span data-map-kind="solar"><i aria-hidden="true"></i>태양광</span>
+  <span data-map-kind="ess"><i aria-hidden="true"></i>ESS</span>
+  <span data-map-kind="datacenter"><i aria-hidden="true"></i>데이터센터</span>
+</div>
+{% if map.has_test_locations() %}<p class="resource-map-note">이 지도에는 시연용 개략 위치가 포함됩니다.</p>{% endif %}
+<ul>{% for point in &map.points %}<li data-place="{{ point.name }}"><b>{{ point.id }}</b> {{ point.name }}{% if point.charging %} · 충전 방향{% endif %}</li>{% endfor %}{% for id in &map.unplaced %}<li data-place="위치 미등록"><b>{{ id }}</b> 위치 미등록</li>{% endfor %}</ul>
+<div class="muted">둘레의 크기는 최근 1분 평균 전력의 크기를 나타냅니다. ESS 충전은 목록에 별도로 표시됩니다.</div></div>{% endif %}
 {% else %}<p>표시할 계량이 없습니다.</p>{% endif %}

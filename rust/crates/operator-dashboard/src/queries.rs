@@ -87,6 +87,14 @@ record!(RankingRow {
     updated_at: Time,
 });
 
+record!(MapResource {
+    asset_id: String,
+    tenant_id: String,
+    profile: String,
+    capacity_kw: Decimal,
+    current_power_kw: Option<Decimal>,
+});
+
 record!(Anomaly {
     details: Details,
     kind: String,
@@ -301,6 +309,13 @@ pub async fn instructions(pool: &Pool, limit: i32) -> Result<Vec<InstructionRow>
 
 pub async fn ranking(pool: &Pool, max_age: f64) -> Result<Vec<RankingRow>> {
     list(pool, sql::RANKING, [&max_age]).await
+}
+
+pub async fn map_resources(pool: &Pool, max_age: f64, ids: &[String]) -> Result<Vec<MapResource>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    list(pool, sql::MAP_RESOURCES, [&max_age, &ids]).await
 }
 
 pub async fn anomalies(pool: &Pool, minutes: i32) -> Result<Vec<Anomaly>> {
