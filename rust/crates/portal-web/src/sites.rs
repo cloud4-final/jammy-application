@@ -139,7 +139,7 @@ pub fn place(view: &Metering, sites: &Sites) -> Option<SiteMap> {
             x,
             y: y(site.lat),
             r: 5.0 + 13.0 * share,
-            charging: asset.avg_kw < 0.0,
+            charging: asset.avg_kw < 0.0 && !asset.is_load(),
             label_on_left: x > map.width * 0.6,
         });
     }

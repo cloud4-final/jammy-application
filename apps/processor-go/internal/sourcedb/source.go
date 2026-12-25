@@ -6,13 +6,16 @@ import (
 
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/aggregate"
 	"github.com/cloud4-final/jammy-application/apps/processor-go/internal/state"
+	"github.com/cloud4-final/jammy-application/libs/go/gate"
+	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 	"github.com/jackc/pgx/v5"
 )
 
 // Qualify the sort column so PostgreSQL uses the xid8 cursor index and
 // orders the native column instead of the text expression in the projection.
 const cursorQuery = `
-	SELECT ingest_xid::text, event_id, profile, routing_key, event_time, primary_value, received_at
+	SELECT ingest_xid::text, event_id, profile, routing_key, event_time, primary_value, received_at,
+	       CASE WHEN profile = 'ess' THEN payload END
 	FROM jammy.raw_events
 	WHERE (ingest_xid, event_id) > ($1::text::xid8, $2)
 	  AND ingest_xid < pg_snapshot_xmin(pg_current_snapshot())
@@ -40,7 +43,12 @@ func Poll(ctx context.Context, store *state.Store, limit int) (int, time.Time, e
 		defer rows.Close()
 		for rows.Next() {
 			var e aggregate.Event
-			if err := rows.Scan(&xid, &eventID, &e.Profile, &e.RoutingKey, &e.Time, &e.Value, &receivedAt); err != nil {
+			var payload []byte
+			if err := rows.Scan(&xid, &eventID, &e.Profile, &e.RoutingKey, &e.Time, &e.Value, &receivedAt, &payload); err != nil {
+				return err
+			}
+			e.SocPct, err = gate.ProjectSocPct(&pb.Event{Profile: e.Profile, Payload: payload})
+			if err != nil {
 				return err
 			}
 			events = append(events, e)

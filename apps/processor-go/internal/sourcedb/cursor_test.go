@@ -67,6 +67,10 @@ func TestDBModeCursorProgressExact(t *testing.T) {
 	check(err)
 	_, err = pool.Exec(ctx, string(cursor))
 	check(err)
+	energyProfiles, err := os.ReadFile(filepath.Join(migrations, "0009_energy_profiles.up.sql"))
+	check(err)
+	_, err = pool.Exec(ctx, string(energyProfiles))
+	check(err)
 
 	older, err := pool.Begin(ctx)
 	check(err)

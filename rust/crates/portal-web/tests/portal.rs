@@ -386,6 +386,46 @@ async fn pages_match_saved_html() {
 }
 
 #[tokio::test]
+async fn separates_solar_storage_and_datacenter_power() {
+    let fake = Arc::new(Fake::default());
+    fake.put(
+        "portal/tenant-a/latest.json",
+        json!({
+            "tenant_id": "tenant-a", "minute": "2026-12-23T03:09:00Z",
+            "assets": [
+                {"asset_id": "plant-a", "count": 12, "avg_kw": 100},
+                {"asset_id": "ess-a", "count": 12, "avg_kw": -20, "kind": "ess", "soc_pct": 62.5},
+                {"asset_id": "hall-a", "count": 12, "avg_kw": 300, "kind": "datacenter"},
+            ]
+        }),
+    );
+    let client = Client::new(portal(fake));
+    let status = client.get("/status").await.body;
+    for want in [
+        "<b>80.0 kW</b><small>ESS 충전 시 차감</small>",
+        "<span>태양광 1곳</span><b>100.0 kW</b><small>발전</small>",
+        "<span>ESS 1곳</span><b>20.0 kW</b><small>충전 중 · 충전율 62.5%</small>",
+        "<span>데이터센터 1곳</span><b>300.0 kW</b><small>소비</small>",
+        "data-kind=\"datacenter\"",
+    ] {
+        assert!(status.contains(want), "{want}");
+    }
+    let plants = client.get("/plants").await.body;
+    for want in [
+        "<span class=\"tag plain\">발전</span>",
+        "<span class=\"tag ok\">충전</span>",
+        "<span class=\"tag info\">소비</span>",
+    ] {
+        assert!(plants.contains(want), "{want}");
+    }
+    let hall = client.get("/plants?asset=hall-a").await.body;
+    assert!(hall.contains("<dt>종류</dt><dd>데이터센터</dd>"));
+    assert!(hall.contains("비중</dt><dd>—</dd>"));
+    let storage = client.get("/plants?asset=ess-a").await.body;
+    assert!(storage.contains("<dt>충전율</dt><dd>62.5%</dd>"));
+}
+
+#[tokio::test]
 async fn preview_pages_use_public_status_and_authenticated_plant_data() {
     let fake = Arc::new(Fake::default());
     fake.put(
@@ -470,6 +510,17 @@ async fn portal_pages_keep_the_menu_and_public_pages_hide_the_tenant() {
     assert!(client.get("/welcome").await.body.contains(console));
     let home = alone.get("/welcome").await.body;
     assert!(home.contains("사업자 포털 열기") && !home.contains("운영자 콘솔"));
+    for illustration in [
+        "/assets/vpp-energy-campus.jpg",
+        "/assets/vpp-reference-panels.jpg",
+    ] {
+        assert!(home.contains(illustration));
+        let asset = alone.call("GET", illustration, "", "").await;
+        assert_eq!(
+            (asset.status, header(&asset, "content-type")),
+            (200, "image/jpeg")
+        );
+    }
     let font = client
         .call("GET", "/fonts/IBMPlexSansKR-Regular.woff2", "", "")
         .await;
@@ -477,6 +528,54 @@ async fn portal_pages_keep_the_menu_and_public_pages_hide_the_tenant() {
         (font.status, &font.headers["content-type"]),
         (200, &"font/woff2".parse().unwrap())
     );
+}
+
+#[tokio::test]
+async fn public_metering_probe_reports_freshness_without_exposing_metering() {
+    use portal_web::source::MeteringStatus;
+
+    fn now() -> DateTime<Utc> {
+        "2026-12-25T02:44:00Z".parse().unwrap()
+    }
+
+    for (tenant, minute, expected) in [
+        ("tenant-test", "2026-12-25T02:43:00Z", Some("fresh")),
+        ("tenant-test", "2026-12-25T02:39:00Z", Some("stale")),
+        ("tenant-test", "2026-12-25T02:46:00Z", Some("checking")),
+        ("other-tenant", "2026-12-25T02:43:00Z", None),
+    ] {
+        let object = serde_json::json!({
+            "tenant_id": tenant,
+            "minute": minute,
+            "assets": [{"asset_id": "private-asset", "avg_kw": 177.5}],
+        });
+        let source = Arc::new(Fake::default());
+        source.put("portal/tenant-test/latest.json", object);
+        let probe = MeteringStatus {
+            source,
+            bucket: "views".into(),
+            key: "portal/tenant-test/latest.json".into(),
+            tenant: "tenant-test".into(),
+            now,
+        };
+        let client = Client::new(Portal {
+            public_status: Some(Arc::new(probe)),
+            now,
+            ..portal(Arc::default())
+        });
+        let result = client.call("GET", "/public/status", "", "").await;
+        if let Some(expected) = expected {
+            assert_eq!(result.status, 200);
+            let data: Value = serde_json::from_str(&result.body).unwrap();
+            assert_eq!(data["service"]["state"], "available");
+            assert_eq!(data["data"]["state"], expected);
+            for value in ["private-asset", "tenant-test", "177.5"] {
+                assert!(!result.body.contains(value));
+            }
+        } else {
+            assert_eq!(result.status, 503);
+        }
+    }
 }
 
 #[tokio::test]
@@ -610,12 +709,73 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "1.000",
         "0.000",
         "미이행",
+        "B1 정산 리포트",
+        "decision-filter",
+        "정산 근거",
+        "미게시",
     ] {
         assert!(html.body.contains(text), "missing {text}");
     }
     let raw = client.get("/reports/latest").await;
     assert_eq!(raw.status, 200);
     assert_eq!(serde_json::from_str::<Value>(&raw.body).unwrap(), report);
+}
+
+#[tokio::test]
+async fn shows_sample_flex_evidence_separately_from_settled_contributions() {
+    let fake = Arc::new(Fake::default());
+    let mut report = json!({
+        "schema_version": 1, "month": "2026-12", "sample_only": true,
+        "operating_results": [{
+            "instruction_id": "ess-01", "kind": "ess_charge", "asset_id": "ess-a",
+            "requested_kw": 20, "observed_kw": 20, "energy_kwh": 5, "final_soc_pct": 55,
+            "decision": "compliant"
+        }, {
+            "instruction_id": "shift-01", "kind": "datacenter_load_shift", "asset_id": "dc-a",
+            "job_id": "work-1", "deadline_met": true, "decision": "compliant"
+        }],
+        "delivery_evidence": [{
+            "instruction_id": "ess-01", "site": "B", "epoch": 8, "ack": "duplicate"
+        }],
+        "recommendations": [{
+            "job_id": "work-1", "forecast_version": "test-v1", "baseline_peak_kw": 125,
+            "recommended_peak_kw": 90, "deadline_met": true
+        }]
+    });
+    fake.put(
+        "published/tenant-a/latest.json",
+        json!({"tenant_id": "tenant-a", "report": report}),
+    );
+    let client = Client::new(Portal {
+        now: || "2026-12-23T03:10:00Z".parse().unwrap(),
+        report_prefix: "published/".into(),
+        ..portal(fake.clone())
+    });
+    let html = client.get("/reports").await;
+    assert_eq!(html.status, 200);
+    for text in [
+        "시험용 샘플",
+        "ESS 충전",
+        "5.000 kWh",
+        "종료 충전율 55.000%",
+        "데이터센터 작업 이동",
+        "마감 준수",
+        "중복 수신 · 추가 실행 0건",
+        "125.000 → 90.000",
+        "운영자 승인이 필요",
+    ] {
+        assert!(html.body.contains(text), "missing {text}");
+    }
+    assert!(!html.body.contains("CSV 내려받기"));
+
+    report["sample_only"] = false.into();
+    fake.put(
+        "published/tenant-a/latest.json",
+        json!({"tenant_id": "tenant-a", "report": report}),
+    );
+    let html = client.get("/reports").await;
+    assert_eq!(html.status, 200);
+    assert!(!html.body.contains("자원별 이행 근거"));
 }
 
 #[tokio::test]
@@ -1373,8 +1533,16 @@ async fn a_browser_signs_in_returns_to_its_page_and_signs_out() {
     let set = header(&signed, "set-cookie");
     assert!(set.starts_with("jammy_portal_session="));
     assert!(set.ends_with("; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax"));
-    assert!(!set.contains("alice") && !set.contains("pw"));
     let session = cookie(&signed);
+    let token = session.strip_prefix("jammy_portal_session=").unwrap();
+    let fields: Vec<_> = token.split('.').collect();
+    let [account, expires, signature] = fields.as_slice() else {
+        panic!("expected account, expiry and signature fields");
+    };
+    let encoding = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    assert_eq!(encoding.decode(account).unwrap(), b"alice");
+    assert!(expires.parse::<i64>().is_ok());
+    assert_eq!(encoding.decode(signature).unwrap().len(), 32);
     let account = client
         .browse("GET", "/account?tenant=tenant-b", &session, &[])
         .await;

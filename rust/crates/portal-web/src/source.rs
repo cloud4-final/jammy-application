@@ -4,12 +4,15 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use bytes::Bytes;
+use chrono::{DateTime, Utc};
 use http::{Request, StatusCode, Uri};
 use http_body_util::{BodyExt, Full, Limited};
 use jammy_common::httpclient::HttpClient;
 use jammy_s3::S3Error;
 use tokio::io::AsyncReadExt;
 use tokio::time::Instant;
+
+use crate::{status::Status, view::Metering};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_OBJECT: u64 = 1 << 20;
@@ -233,5 +236,35 @@ impl PublicStatus for Upstream {
         tokio::time::timeout(STATUS_TIMEOUT, fetch)
             .await
             .context("public status timed out")?
+    }
+}
+
+pub struct MeteringStatus {
+    pub source: Arc<dyn Source>,
+    pub bucket: String,
+    pub key: String,
+    pub tenant: String,
+    pub now: fn() -> DateTime<Utc>,
+}
+
+#[async_trait]
+impl PublicStatus for MeteringStatus {
+    async fn fetch(&self) -> Result<Bytes> {
+        let raw = tokio::time::timeout(STATUS_TIMEOUT, self.source.read(&self.bucket, &self.key))
+            .await
+            .context("public metering probe timed out")??;
+        let view: Option<Metering> = raw
+            .as_deref()
+            .map(serde_json::from_slice)
+            .transpose()
+            .context("public metering probe received invalid data")?;
+        if view
+            .as_ref()
+            .is_some_and(|view| view.tenant_id != self.tenant)
+        {
+            bail!("public metering probe tenant does not match");
+        }
+        let status = Status::from_metering(view.as_ref(), (self.now)());
+        Ok(serde_json::to_vec(&status)?.into())
     }
 }

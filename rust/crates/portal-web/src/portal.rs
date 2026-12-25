@@ -40,7 +40,7 @@ const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
 const HISTORY_READS: usize = 6;
 const JSON: &str = "application/json";
 const HTML: &str = "text/html; charset=utf-8";
-const FILES: [(&str, &str, &[u8]); 4] = [
+const FILES: [(&str, &str, &[u8]); 7] = [
     (
         "/fonts/IBMPlexSansKR-Regular.woff2",
         "font/woff2",
@@ -60,6 +60,21 @@ const FILES: [(&str, &str, &[u8]); 4] = [
         "/fonts/IBMPlexSansKR-LICENSE.txt",
         "text/plain; charset=utf-8",
         include_bytes!("../static/IBMPlexSansKR-LICENSE.txt"),
+    ),
+    (
+        "/assets/vpp-energy-hero.jpg",
+        "image/jpeg",
+        include_bytes!("../static/vpp-energy-hero.jpg"),
+    ),
+    (
+        "/assets/vpp-energy-campus.jpg",
+        "image/jpeg",
+        include_bytes!("../static/vpp-energy-campus.jpg"),
+    ),
+    (
+        "/assets/vpp-reference-panels.jpg",
+        "image/jpeg",
+        include_bytes!("../static/vpp-reference-panels.jpg"),
     ),
 ];
 const ROUTES: &[&str] = &[

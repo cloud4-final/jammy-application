@@ -69,7 +69,8 @@ func validateEvent(event *pb.Event, earliest, latest int64, duplicate bool) (flo
 	switch {
 	case !identifier.MatchString(event.GetRoutingKey()):
 		return 0, "bad_routing_key"
-	case event.Profile != "solar" && event.Profile != "synth-small" && event.Profile != "synth-large":
+	case event.Profile != "solar" && event.Profile != "ess" && event.Profile != "datacenter" &&
+		event.Profile != "synth-small" && event.Profile != "synth-large":
 		return 0, "unknown_profile"
 	case event.SchemaVersion != 1:
 		return 0, "unsupported_version"
@@ -108,6 +109,27 @@ func primaryValue(event *pb.Event) (float64, string) {
 			return 0, "out_of_range"
 		}
 		return reading.PowerKw, ""
+	case "ess":
+		var reading pb.EssReading
+		if err := proto.Unmarshal(event.Payload, &reading); err != nil || reading.AssetId != event.RoutingKey {
+			return 0, "bad_payload"
+		}
+		if !inRange(reading.PowerKw, -100000, 100000) || !inRange(reading.SocPct, 0, 100) ||
+			!finite(reading.CapacityKwh) || reading.CapacityKwh <= 0 || reading.Status < pb.Status_STATUS_OK ||
+			reading.Status > pb.Status_STATUS_OFFLINE {
+			return 0, "out_of_range"
+		}
+		return reading.PowerKw, ""
+	case "datacenter":
+		var reading pb.DatacenterReading
+		if err := proto.Unmarshal(event.Payload, &reading); err != nil || reading.AssetId != event.RoutingKey {
+			return 0, "bad_payload"
+		}
+		if !inRange(reading.PowerKw, 0, 100000) || reading.Status < pb.Status_STATUS_OK ||
+			reading.Status > pb.Status_STATUS_OFFLINE {
+			return 0, "out_of_range"
+		}
+		return reading.PowerKw, ""
 	case "synth-small":
 		var reading pb.SynthSmall
 		if err := proto.Unmarshal(event.Payload, &reading); err != nil {
@@ -140,6 +162,14 @@ func ProjectPrimaryValue(event *pb.Event) (float64, error) {
 		var reading pb.SolarReading
 		err := proto.Unmarshal(event.Payload, &reading)
 		return reading.PowerKw, err
+	case "ess":
+		var reading pb.EssReading
+		err := proto.Unmarshal(event.Payload, &reading)
+		return reading.PowerKw, err
+	case "datacenter":
+		var reading pb.DatacenterReading
+		err := proto.Unmarshal(event.Payload, &reading)
+		return reading.PowerKw, err
 	case "synth-small":
 		var reading pb.SynthSmall
 		err := proto.Unmarshal(event.Payload, &reading)
@@ -151,4 +181,19 @@ func ProjectPrimaryValue(event *pb.Event) (float64, error) {
 	default:
 		return 0, fmt.Errorf("cannot decode payload for unknown profile")
 	}
+}
+
+// ProjectSocPct returns the ESS charge level. Other profiles have no charge level.
+func ProjectSocPct(event *pb.Event) (*float64, error) {
+	if event.GetProfile() != "ess" {
+		return nil, nil
+	}
+	var reading pb.EssReading
+	if err := proto.Unmarshal(event.Payload, &reading); err != nil {
+		return nil, err
+	}
+	if !inRange(reading.SocPct, 0, 100) {
+		return nil, fmt.Errorf("ESS charge level is outside 0–100")
+	}
+	return &reading.SocPct, nil
 }

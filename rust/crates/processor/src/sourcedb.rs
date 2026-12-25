@@ -49,6 +49,7 @@ async fn read(store: &Store, client: &mut Object, limit: usize) -> Result<Polled
             routing_key: row.get(3),
             time: row.get(4),
             value: row.get(5),
+            soc_pct: None,
         })
         .collect();
     let mut received = None;

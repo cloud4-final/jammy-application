@@ -15,6 +15,39 @@ pub struct Asset {
     pub avg_kw: f64,
     pub min_kw: f64,
     pub max_kw: f64,
+    pub kind: String,
+    pub soc_pct: Option<f64>,
+}
+
+impl Asset {
+    pub fn is_load(&self) -> bool {
+        self.kind == "datacenter"
+    }
+
+    pub fn kind_label(&self) -> &'static str {
+        match self.kind.as_str() {
+            "ess" => "ESS",
+            "datacenter" => "데이터센터",
+            _ => "태양광",
+        }
+    }
+
+    pub fn state(&self) -> (&'static str, &'static str) {
+        match (self.kind.as_str(), self.avg_kw) {
+            (_, 0.0) => ("mute", "출력 없음"),
+            ("datacenter", _) => ("info", "소비"),
+            (_, kw) if kw < 0.0 => ("ok", "충전"),
+            ("ess", _) => ("info", "방전"),
+            _ => ("plain", "발전"),
+        }
+    }
+}
+
+pub struct Resource {
+    pub label: &'static str,
+    pub caption: String,
+    pub count: usize,
+    pub kw: f64,
 }
 
 #[derive(Default, Deserialize)]
@@ -33,6 +66,8 @@ impl Default for Asset {
             avg_kw: 0.0,
             min_kw: 0.0,
             max_kw: 0.0,
+            kind: "solar".into(),
+            soc_pct: None,
         }
     }
 }
@@ -80,7 +115,46 @@ impl Metering {
     pub fn total_kw(&self) -> f64 {
         self.assets
             .iter()
+            .filter(|asset| !asset.is_load())
             .fold(0.0, |total, asset| total + asset.avg_kw)
+    }
+
+    pub fn mixed(&self) -> bool {
+        self.assets.iter().any(|asset| asset.kind != "solar")
+    }
+
+    pub fn resources(&self) -> Vec<Resource> {
+        if !self.mixed() {
+            return Vec::new();
+        }
+        ["solar", "ess", "datacenter"]
+            .into_iter()
+            .filter_map(|kind| {
+                let assets: Vec<_> = self.assets.iter().filter(|a| a.kind == kind).collect();
+                let first = assets.first()?;
+                let kw = assets.iter().fold(0.0, |total, asset| total + asset.avg_kw);
+                let charge: Vec<_> = assets.iter().filter_map(|asset| asset.soc_pct).collect();
+                let state = match (kind, kw) {
+                    (_, 0.0) => "대기",
+                    ("datacenter", _) => "소비",
+                    ("ess", kw) if kw < 0.0 => "충전 중",
+                    ("ess", _) => "방전 중",
+                    _ => "발전",
+                };
+                let caption = if charge.is_empty() {
+                    state.to_owned()
+                } else {
+                    let mean = charge.iter().sum::<f64>() / charge.len() as f64;
+                    format!("{state} · 충전율 {mean:.1}%")
+                };
+                Some(Resource {
+                    label: first.kind_label(),
+                    caption,
+                    count: assets.len(),
+                    kw: kw.abs(),
+                })
+            })
+            .collect()
     }
 
     pub fn total_count(&self) -> i64 {

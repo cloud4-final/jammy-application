@@ -1,0 +1,279 @@
+{
+  "tenant_id": "tenant-demo",
+  "start": "2026-12-25T02:00:00Z",
+  "slot_minutes": 15,
+  "solar_asset_id": "solar-demo-01",
+  "forecast_version": "baseline-fixture-v1",
+  "storage": {
+    "asset_id": "ess-demo-01",
+    "capacity_kwh": 100,
+    "max_power_kw": 60,
+    "initial_soc_pct": 50,
+    "min_soc_pct": 40,
+    "max_soc_pct": 60
+  },
+  "jobs": [
+    {
+      "id": "compute-01",
+      "asset_id": "dc-demo-01",
+      "original_start": "2026-12-25T03:15:00Z",
+      "earliest_start": "2026-12-25T02:15:00Z",
+      "deadline": "2026-12-25T03:45:00Z",
+      "duration_minutes": 15,
+      "power_kw": 35
+    }
+  ],
+  "slots": [
+    {
+      "solar_kw": 20,
+      "load_kw": 85,
+      "forecast_solar_kw": 21,
+      "forecast_load_kw": 91
+    },
+    {
+      "solar_kw": 24,
+      "load_kw": 82,
+      "forecast_solar_kw": 25,
+      "forecast_load_kw": 85
+    },
+    {
+      "solar_kw": 80,
+      "load_kw": 97,
+      "forecast_solar_kw": 75,
+      "forecast_load_kw": 95
+    },
+    {
+      "solar_kw": 44,
+      "load_kw": 87,
+      "forecast_solar_kw": 42,
+      "forecast_load_kw": 87
+    },
+    {
+      "solar_kw": 32,
+      "load_kw": 97,
+      "forecast_solar_kw": 30,
+      "forecast_load_kw": 100
+    },
+    {
+      "solar_kw": 15,
+      "load_kw": 115,
+      "forecast_solar_kw": 14,
+      "forecast_load_kw": 104
+    },
+    {
+      "solar_kw": 20,
+      "load_kw": 80,
+      "forecast_solar_kw": 20,
+      "forecast_load_kw": 85
+    },
+    {
+      "solar_kw": 13,
+      "load_kw": 83,
+      "forecast_solar_kw": 12,
+      "forecast_load_kw": 87
+    }
+  ],
+  "leases": [
+    {
+      "at": "2026-12-25T02:00:00Z",
+      "site": "A",
+      "epoch": 7
+    },
+    {
+      "at": "2026-12-25T02:05:00Z",
+      "site": "B",
+      "epoch": 8
+    }
+  ],
+  "deliveries": [
+    {
+      "instruction": {
+        "instruction_id": "dc-shift-01",
+        "kind": "datacenter_load_shift",
+        "asset_id": "dc-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:30:00Z",
+        "job_id": "compute-01"
+      },
+      "at": "2026-12-25T02:01:00Z",
+      "site": "A",
+      "epoch": 7,
+      "approved": false
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-charge-01",
+        "kind": "ess_charge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:15:00Z",
+        "duration_minutes": 15,
+        "power_kw": 20
+      },
+      "at": "2026-12-25T02:02:00Z",
+      "site": "A",
+      "epoch": 7,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-charge-01",
+        "kind": "ess_charge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:15:00Z",
+        "duration_minutes": 15,
+        "power_kw": 20
+      },
+      "at": "2026-12-25T02:06:00Z",
+      "site": "A",
+      "epoch": 7,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-charge-01",
+        "kind": "ess_charge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:15:00Z",
+        "duration_minutes": 15,
+        "power_kw": 20
+      },
+      "at": "2026-12-25T02:07:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-charge-01",
+        "kind": "ess_charge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:15:00Z",
+        "duration_minutes": 15,
+        "power_kw": 25
+      },
+      "at": "2026-12-25T02:08:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-discharge-01",
+        "kind": "ess_discharge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:45:00Z",
+        "duration_minutes": 15,
+        "power_kw": 40
+      },
+      "at": "2026-12-25T02:09:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-soc-block",
+        "kind": "ess_charge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:30:00Z",
+        "duration_minutes": 15,
+        "power_kw": 60
+      },
+      "at": "2026-12-25T02:10:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "ess-power-block",
+        "kind": "ess_discharge",
+        "asset_id": "ess-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T03:00:00Z",
+        "duration_minutes": 15,
+        "power_kw": 80
+      },
+      "at": "2026-12-25T02:11:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "dc-deadline-block",
+        "kind": "datacenter_load_shift",
+        "asset_id": "dc-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T04:00:00Z",
+        "run_at": "2026-12-25T03:45:00Z",
+        "job_id": "compute-01"
+      },
+      "at": "2026-12-25T02:12:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "dc-shift-01",
+        "kind": "datacenter_load_shift",
+        "asset_id": "dc-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T02:30:00Z",
+        "job_id": "compute-01"
+      },
+      "at": "2026-12-25T02:13:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "solar-expired",
+        "kind": "solar_curtail",
+        "asset_id": "solar-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T02:14:00Z",
+        "run_at": "2026-12-25T02:00:00Z",
+        "duration_minutes": 15,
+        "power_kw": 20
+      },
+      "at": "2026-12-25T02:14:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    },
+    {
+      "instruction": {
+        "instruction_id": "solar-cut-01",
+        "kind": "solar_curtail",
+        "asset_id": "solar-demo-01",
+        "valid_from": "2026-12-25T02:00:00Z",
+        "valid_until": "2026-12-25T03:45:00Z",
+        "run_at": "2026-12-25T03:00:00Z",
+        "duration_minutes": 15,
+        "power_kw": 20
+      },
+      "at": "2026-12-25T02:15:00Z",
+      "site": "B",
+      "epoch": 8,
+      "approved": true
+    }
+  ]
+}

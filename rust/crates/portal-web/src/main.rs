@@ -16,7 +16,7 @@ use portal_web::input;
 use portal_web::live::{Hub, Object};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{self, Sites};
-use portal_web::source::{Copied, PublicStatus, Source, Stored, Upstream};
+use portal_web::source::{Copied, MeteringStatus, PublicStatus, Source, Stored, Upstream};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -40,6 +40,7 @@ struct Settings {
     report_prefix: String,
     public_status: Option<Uri>,
     status_key: String,
+    status_probe_tenant: String,
     live_key: String,
     sites_file: String,
     operator_console: String,
@@ -118,6 +119,15 @@ impl Settings {
             bail!("invalid SHUTDOWN_TIMEOUT_SECONDS");
         };
         let users = accounts(&needed("PORTAL_USERS_FILE")?).await?;
+        let status_probe_tenant = variable("PORTAL_STATUS_PROBE_TENANT");
+        if !status_probe_tenant.is_empty()
+            && (!is_tenant(&status_probe_tenant)
+                || !users
+                    .values()
+                    .any(|account| account.tenant_id == status_probe_tenant))
+        {
+            bail!("PORTAL_STATUS_PROBE_TENANT must match a configured test tenant");
+        }
         let status_bucket = needed("S3_BUCKET")?;
         needed("S3_ENDPOINT")?;
         let report_bucket = variable("PORTAL_REPORTS_BUCKET");
@@ -144,6 +154,7 @@ impl Settings {
             report_prefix,
             public_status,
             status_key: variable("PORTAL_PUBLIC_STATUS_KEY"),
+            status_probe_tenant,
             live_key: variable("PORTAL_LIVE_KEY"),
             sites_file: variable("PORTAL_ASSET_SITES_FILE"),
             operator_console: origin("OPERATOR_CONSOLE_URL")?,
@@ -191,6 +202,16 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
             let client = httpclient::new()?;
             Some(Arc::new(Upstream { client, url }))
         }
+        None if !settings.status_probe_tenant.is_empty() => Some(Arc::new(MeteringStatus {
+            source: Arc::new(source.clone()),
+            bucket: bucket.clone(),
+            key: format!(
+                "{}{}/latest.json",
+                settings.status_prefix, settings.status_probe_tenant
+            ),
+            tenant: settings.status_probe_tenant,
+            now: Utc::now,
+        })),
         None => None,
     };
     let live = (!settings.live_key.is_empty()).then(|| {

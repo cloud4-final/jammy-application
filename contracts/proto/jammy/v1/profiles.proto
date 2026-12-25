@@ -19,6 +19,20 @@ message SolarReading {
   Status status = 5; // Must be OK, DEGRADED, or OFFLINE.
 }
 
+message EssReading {
+  string asset_id = 1; // Must equal the event routing_key.
+  double power_kw = 2; // [-100000, 100000]. Primary value. Discharge is positive, charge is negative.
+  double soc_pct = 3; // [0, 100]. State of charge.
+  double capacity_kwh = 4; // Greater than 0.
+  Status status = 5; // Must be OK, DEGRADED, or OFFLINE.
+}
+
+message DatacenterReading {
+  string asset_id = 1; // Must equal the event routing_key.
+  double power_kw = 2; // [0, 100000]. Primary value. Consumption is positive.
+  Status status = 3; // Must be OK, DEGRADED, or OFFLINE.
+}
+
 message SynthSmall {
   double value = 1; // Finite primary value.
   bytes pad = 2; // At most 256 bytes.

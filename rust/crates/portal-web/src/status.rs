@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use jammy_common::timefmt::rfc3339;
 
+use crate::view::Metering;
+
 const MAX_AGE: TimeDelta = TimeDelta::minutes(3);
 const CLOCK_SKEW: TimeDelta = TimeDelta::seconds(30);
 
@@ -89,6 +91,31 @@ fn kst(time: Time) -> String {
 }
 
 impl Status {
+    pub(crate) fn from_metering(view: Option<&Metering>, now: DateTime<Utc>) -> Self {
+        let as_of = view
+            .filter(|view| !view.assets.is_empty())
+            .and_then(Metering::coverage_end)
+            .filter(|end| *end <= now)
+            .map(Time);
+        let mut status = Self {
+            service: Service {
+                state: ServiceState::Available,
+            },
+            data: Data {
+                state: if as_of.is_some() {
+                    DataState::Fresh
+                } else {
+                    DataState::Checking
+                },
+                as_of,
+                affected_window: None,
+            },
+            last_checked_at: Some(Time(now.fixed_offset())),
+        };
+        status.apply_freshness(now);
+        status
+    }
+
     pub(crate) fn labels(&self) -> StatusLabels {
         StatusLabels {
             service: match self.service.state {

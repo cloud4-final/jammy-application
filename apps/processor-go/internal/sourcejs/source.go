@@ -212,7 +212,14 @@ func decode(message jetstream.Msg, limit int64) (state.Batch, time.Time, error) 
 		if err != nil {
 			return state.Batch{}, time.Time{}, err
 		}
-		events[i] = aggregate.Event{Profile: e.Profile, RoutingKey: e.RoutingKey, Time: time.UnixMilli(e.EventTimeUnixMs).UTC(), Value: value}
+		charge, err := gate.ProjectSocPct(e)
+		if err != nil {
+			return state.Batch{}, time.Time{}, err
+		}
+		events[i] = aggregate.Event{
+			Profile: e.Profile, RoutingKey: e.RoutingKey, Time: time.UnixMilli(e.EventTimeUnixMs).UTC(),
+			Value: value, SocPct: charge,
+		}
 	}
 	return state.Batch{ID: batch.BatchId, Events: events}, time.UnixMilli(millis).UTC(), nil
 }

@@ -71,10 +71,12 @@ func TestJetStreamProcessor(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	schema, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contracts", "db", "migrations", "0001_init.up.sql"))
-	must(t, err)
-	_, err = pool.Exec(ctx, string(schema))
-	must(t, err)
+	for _, name := range []string{"0001_init.up.sql", "0009_energy_profiles.up.sql", "0010_validate_energy_profiles.up.sql"} {
+		schema, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contracts", "db", "migrations", name))
+		must(t, err)
+		_, err = pool.Exec(ctx, string(schema))
+		must(t, err)
+	}
 	natsAddr := launch(t, "4222", "nats:2.15.3", "-js")
 	var nc *nats.Conn
 	for deadline := time.Now().Add(60 * time.Second); ; {
@@ -99,6 +101,9 @@ func TestJetStreamProcessor(t *testing.T) {
 		must(t, err)
 		consumer, err := stream.CreateConsumer(ctx, jetstream.ConsumerConfig{Durable: "processor", AckPolicy: jetstream.AckExplicitPolicy, AckWait: time.Second})
 		must(t, err)
+		if count == 0 {
+			return consumer
+		}
 		now := time.Now()
 		batch := &pb.EventBatch{BatchId: id}
 		for i := range count {
@@ -146,6 +151,47 @@ func TestJetStreamProcessor(t *testing.T) {
 			t.Fatal("coalesced state was not flushed")
 		}
 
+	})
+
+	t.Run("MixedEnergyStateKeepsChargeLevel", func(t *testing.T) {
+		now := time.Now().UTC()
+		solarPayload, err := proto.Marshal(&pb.SolarReading{AssetId: "fixture-solar", PowerKw: 42})
+		must(t, err)
+		payload, err := proto.Marshal(&pb.EssReading{AssetId: "fixture-ess", PowerKw: -25, SocPct: 0, CapacityKwh: 500})
+		must(t, err)
+		dcPayload, err := proto.Marshal(&pb.DatacenterReading{AssetId: "fixture-dc", PowerKw: 180})
+		must(t, err)
+		batch := &pb.EventBatch{BatchId: "mixed-energy", Events: []*pb.Event{
+			{EventId: "mixed-solar", Profile: "solar", RoutingKey: "fixture-solar", SchemaVersion: 1, EventTimeUnixMs: now.UnixMilli(), Payload: solarPayload},
+			{EventId: "mixed-ess", Profile: "ess", RoutingKey: "fixture-ess", SchemaVersion: 1, EventTimeUnixMs: now.UnixMilli(), Payload: payload},
+			{EventId: "mixed-dc", Profile: "datacenter", RoutingKey: "fixture-dc", SchemaVersion: 1, EventTimeUnixMs: now.UnixMilli(), Payload: dcPayload},
+		}}
+		consumer := setup(t, "mixed-energy", 0)
+		msg := nats.NewMsg("jammy.raw.mixed-energy")
+		msg.Data, err = proto.Marshal(batch)
+		must(t, err)
+		msg.Header.Set("Nats-Msg-Id", batch.BatchId)
+		msg.Header.Set("Content-Type", "application/x-protobuf")
+		msg.Header.Set("Jammy-Received-At-Ms", strconv.FormatInt(now.UnixMilli(), 10))
+		_, err = js.PublishMsg(ctx, msg)
+		must(t, err)
+		_, _, err = Process(ctx, store, []jetstream.Msg{fetch(t, consumer)}, 10, 64<<20, time.Minute,
+			func() { t.Fatal("unexpected poison message") }, func(int) { t.Fatal("unexpected dead letter") })
+		must(t, err)
+		must(t, store.FlushLatest(ctx))
+		count(t, "fixture-solar", 1)
+		count(t, "fixture-ess", 1)
+		count(t, "fixture-dc", 1)
+		var power float64
+		var soc *float64
+		must(t, pool.QueryRow(ctx, "SELECT primary_value, soc_pct FROM jammy.latest_state WHERE routing_key='fixture-ess'").Scan(&power, &soc))
+		if power != -25 || soc == nil || *soc != 0 {
+			t.Fatalf("ESS state: power=%v soc=%v", power, soc)
+		}
+		must(t, pool.QueryRow(ctx, "SELECT primary_value, soc_pct FROM jammy.latest_state WHERE routing_key='fixture-dc'").Scan(&power, &soc))
+		if power != 180 || soc != nil {
+			t.Fatalf("datacenter state: power=%v soc=%v", power, soc)
+		}
 	})
 
 	t.Run("TestLatestStateTiePreservesDeliveryOrder", func(t *testing.T) {
