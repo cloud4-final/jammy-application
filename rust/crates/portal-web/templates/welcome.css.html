@@ -1,0 +1,170 @@
+.vpp-intro {
+  padding: clamp(12px, 3.2vw, 38px) 0 clamp(20px, 3vw, 32px);
+  text-align: center;
+}
+.public-page .vpp-intro h1 {
+  font-size: clamp(2rem, 4.7vw, 3.5rem);
+  line-height: 1.17;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.vpp-intro p {
+  max-width: 48ch;
+  margin: 14px auto 22px;
+  color: var(--sub);
+  text-wrap: balance;
+}
+.vpp-intro .actions { justify-content: center }
+
+.vpp-diagram {
+  --diagram-bg: light-dark(#edf2fc, #17243a);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "meter forecast" "campus campus" "settlement operation";
+  position: relative;
+  isolation: isolate;
+  margin: 0;
+  padding: clamp(18px, 3.5vw, 42px);
+  overflow: hidden;
+  border: 1px solid light-dark(#d8e2f4, #34465f);
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 48% 48%, light-dark(#f8fcff, #253852), transparent 66%),
+    var(--diagram-bg);
+  box-shadow: 0 14px 36px #213f7412, inset 0 0 0 4px #ffffff42;
+}
+.vpp-campus {
+  grid-area: campus;
+  position: relative;
+  width: min(74%, 770px);
+  margin: -48px auto 10px;
+}
+.vpp-campus img {
+  display: block;
+  width: 100%;
+  height: auto;
+  mask-image: radial-gradient(ellipse 70% 69% at center, #000 46%, transparent 76%);
+}
+.vpp-assets {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  position: relative;
+  margin: -9% 0 0;
+  padding: 0;
+  list-style: none;
+}
+.vpp-assets li {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: .89rem;
+  font-weight: 700;
+}
+.vpp-assets small { margin-left: .25em; color: var(--sub); font-size: .8em; font-weight: 400 }
+
+.vpp-node {
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 39px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  width: min(100%, 262px);
+  padding: 14px;
+  border: 1px solid light-dark(#d3dfef, #40536f);
+  border-radius: 17px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 3px var(--tint), 0 8px 20px #29457014;
+}
+.vpp-meter { grid-area: meter; --node-accent: var(--ok); --node-bg: var(--ok-bg) }
+.vpp-forecast { grid-area: forecast; --node-accent: var(--blue); --node-bg: var(--blue-bg) }
+.vpp-settlement { grid-area: settlement; --node-accent: light-dark(#5847a5, #bdb0f7); --node-bg: light-dark(#ebe7fa, #312952) }
+.vpp-operation { grid-area: operation; --node-accent: var(--ok); --node-bg: var(--ok-bg) }
+.vpp-forecast, .vpp-operation { justify-self: end }
+.public-page .vpp-node h2 { margin: 0; font-size: 1.06rem }
+.vpp-node p { margin: 3px 0 0; color: var(--sub); font-size: .83rem }
+.vpp-node-graphic {
+  grid-column: 1 / -1;
+  height: 26px;
+  border-radius: 6px;
+  background-color: var(--node-bg);
+  opacity: .78;
+  position: relative;
+}
+.vpp-node-graphic::after {
+  content: "";
+  position: absolute;
+  inset: 4px 10px;
+  background: var(--node-accent);
+  opacity: .65;
+}
+.vpp-meter .vpp-node-graphic::after {
+  clip-path: polygon(0 73%, 16% 53%, 28% 62%, 45% 15%, 62% 44%, 80% 7%, 100% 29%, 100% 54%, 80% 32%, 62% 69%, 45% 39%, 28% 87%, 16% 78%, 0 98%);
+}
+.vpp-forecast .vpp-node-graphic::after {
+  clip-path: polygon(0 88%, 16% 79%, 32% 43%, 46% 63%, 65% 31%, 77% 39%, 100% 0, 100% 24%, 77% 65%, 65% 57%, 46% 87%, 32% 66%, 16% 100%, 0 100%);
+}
+.vpp-settlement .vpp-node-graphic::after {
+  clip-path: polygon(0 100%, 0 62%, 16% 62%, 16% 100%, 28% 100%, 28% 44%, 44% 44%, 44% 100%, 56% 100%, 56% 26%, 72% 26%, 72% 100%, 84% 100%, 84% 4%, 100% 4%, 100% 100%);
+}
+.vpp-operation .vpp-node-graphic::after {
+  clip-path: polygon(0 44%, 24% 44%, 24% 60%, 0 60%, 0 44%, 38% 44%, 62% 44%, 62% 60%, 38% 60%, 38% 44%, 76% 44%, 100% 44%, 100% 60%, 76% 60%, 76% 44%);
+}
+.vpp-symbol {
+  display: grid;
+  place-items: center;
+  height: 39px;
+  border-radius: 11px;
+  background: var(--node-bg);
+  color: var(--node-accent);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.vpp-flow { position: absolute; inset: 0; z-index: -1; pointer-events: none }
+.vpp-flow i { position: absolute; border: 0 solid currentColor }
+.vpp-flow i::before, .vpp-flow i::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.vpp-flow-top, .vpp-flow-bottom { width: 29%; height: 9%; left: 35.5% }
+.vpp-flow .vpp-flow-top { top: 9%; border-top-width: 3px; border-radius: 55% 55% 0 0; color: light-dark(#80a7e9, #8eb9ff) }
+.vpp-flow .vpp-flow-bottom { bottom: 10%; border-bottom-width: 3px; border-radius: 0 0 55% 55%; color: light-dark(#a99ae2, #b7a7f4) }
+.vpp-flow-top::before { top: 18%; left: 0; transform: rotate(155deg) }
+.vpp-flow-top::after { top: 18%; right: 0; transform: rotate(25deg) }
+.vpp-flow-bottom::before { bottom: 18%; left: 0; transform: rotate(205deg) }
+.vpp-flow-bottom::after { bottom: 18%; right: 0; transform: rotate(-25deg) }
+.vpp-flow-right, .vpp-flow-left { top: 29%; width: 7%; height: 42% }
+.vpp-flow .vpp-flow-left { left: 10%; border-left-width: 3px; border-radius: 60% 0 0 60%; color: light-dark(#78c7b9, #7ad8c8) }
+.vpp-flow .vpp-flow-right { right: 10%; border-right-width: 3px; border-radius: 0 60% 60% 0; color: light-dark(#8baded, #9ec1ff) }
+.vpp-flow-left::before { top: 0; left: 23%; transform: rotate(-55deg) }
+.vpp-flow-left::after { bottom: 0; left: 23%; transform: rotate(55deg) }
+.vpp-flow-right::before { top: 0; right: 23%; transform: rotate(-125deg) }
+.vpp-flow-right::after { bottom: 0; right: 23%; transform: rotate(125deg) }
+
+@media (max-width: 53rem) {
+  .vpp-diagram { gap: 12px; border-radius: 21px }
+  .vpp-node { width: 100% }
+  .vpp-campus { width: min(100%, 565px); margin: -16px auto 7px }
+  .vpp-flow { display: none }
+}
+@media (max-width: 30rem) {
+  .vpp-intro p { margin-bottom: 16px }
+  .vpp-diagram { padding: 13px; gap: 8px }
+  .vpp-node { grid-template-columns: 1fr; align-content: start; gap: 6px; padding: 10px }
+  .vpp-node-graphic { display: none }
+  .public-page .vpp-node h2 { font-size: .94rem }
+  .vpp-node p { font-size: .77rem }
+  .vpp-symbol { width: 28px; height: 28px; border-radius: 8px; font-size: 1.1rem }
+  .vpp-assets { gap: 4px }
+  .vpp-assets li { padding: 4px 8px; font-size: .76rem }
+  .vpp-assets small { display: none }
+}
