@@ -124,6 +124,7 @@ impl Client {
                 },
             )]),
             business_portal: "http://portal.test".to_owned(),
+            recovery_center: "https://recovery.test".to_owned(),
             session_key: [7; 32],
         };
         let metrics = Metrics::new("operator-dashboard", "one", "test").unwrap();
@@ -336,7 +337,7 @@ async fn names_the_signed_in_user() {
         (reply.status, reply.body.trim()),
         (
             200,
-            r#"{"business_portal":"http://portal.test","session":false,"user":"operator"}"#
+            r#"{"business_portal":"http://portal.test","recovery_center":"https://recovery.test","session":false,"user":"operator"}"#
         )
     );
     let font = client.get("/static/IBMPlexSansKR-Regular.woff2").await;

@@ -4,6 +4,10 @@
 .report-focus h2,.report-tools h2{margin:0;font-size:1.04rem}
 .report-focus dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:.9rem 0 0}
 .report-focus dt{color:var(--sub);font-size:.83rem}.report-focus dd{margin:4px 0 0;font-weight:700;overflow-wrap:anywhere}
+.report-value{min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--tint)}
+.report-value dd{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.report-value[data-type=observed]{background:var(--ok-bg)}
+.report-value .tag{font-size:.85rem}
 .report-tools{padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .report-tools label{display:flex;align-items:center;gap:8px}
 .report td .row-pick{font:inherit;text-align:left;text-decoration:underline;color:var(--blue);background:none;border:0;padding:0;cursor:pointer}
@@ -24,7 +28,7 @@
 {% if let Some(report) = report %}{% if !report.settlements.is_empty() %}
 <section class="card report-focus" id="report-focus" hidden aria-label="선택한 정산 근거">
 <h2 id="report-focus-title">선택한 정산</h2><p id="report-focus-period" class="muted"></p>
-<dl><div><dt>요청 감축량</dt><dd id="report-focus-request"></dd></div><div><dt>관측 감축량</dt><dd id="report-focus-observed"></dd></div><div><dt>이행 판정</dt><dd id="report-focus-decision"></dd></div><div><dt>계량 표본</dt><dd id="report-focus-samples"></dd></div></dl>
+<dl><div class="report-value"><dt>요청 감축량</dt><dd id="report-focus-request"></dd></div><div class="report-value" data-type="observed"><dt>관측 감축량</dt><dd id="report-focus-observed"></dd></div><div><dt>이행 판정</dt><dd><span id="report-focus-decision" class="tag"></span></dd></div><div><dt>계량 표본</dt><dd id="report-focus-samples"></dd></div></dl>
 </section><section class="card flat report" id="settlement-rows" aria-label="정산 내역"><div class="sum"><div class="verdict"><strong class="tag{% if report.label() == "월간 정산" %} ok{% else if report.label() == "부분 집계" %} info{% else %} warn{% endif %}">{{ report.label() }}</strong><span>정산 내역 {{ report.settlements.len() }}건</span>{% if !report.coverage.complete_month %}<span class="muted">게시 범위는 월 일부입니다.</span>{% endif %}</div><div class="segments" id="report-bar">{% for row in &report.settlements %}<i data-decision="{{ self::decision(&row.decision) }}"></i>{% endfor %}</div><ul class="keys" id="report-keys"></ul></div>
 <div class="report-tools"><h2>정산 내역</h2><label id="report-filter" hidden>판정 <select id="decision-filter"><option value="">전체</option><option>이행</option><option>미이행</option><option>보류</option><option>미확인</option></select></label></div>
 <p class="empty" id="report-filter-empty" hidden>해당 판정의 정산 내역이 없습니다.</p>
@@ -49,7 +53,10 @@
     document.getElementById("report-focus-period").textContent = text(1) + " KST";
     document.getElementById("report-focus-request").textContent = text(2) === "—" ? "—" : text(2) + " kW";
     document.getElementById("report-focus-observed").textContent = text(3) === "—" ? "—" : text(3) + " kW";
-    document.getElementById("report-focus-decision").textContent = text(4);
+    const decision = document.getElementById("report-focus-decision");
+    const verdict = row.cells[4].querySelector(".tag");
+    decision.textContent = verdict.textContent;
+    decision.className = verdict.className;
     document.getElementById("report-focus-samples").textContent = row.dataset.samples;
   }
   for (const row of rows) {

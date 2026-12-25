@@ -350,6 +350,16 @@ main:focus{outline:none}
 .state[data-state=unavailable]{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));background:var(--bad-bg)}
 .state:is([data-state=delayed],[data-state=unavailable]) #status-title{font-size:15px;font-weight:700;color:var(--ink)}
 .state[data-state=delayed] svg{color:var(--warn)}.state[data-state=unavailable] svg{color:var(--bad)}
+.resource-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 16px}
+.resource-card{border-top:3px solid var(--blue);padding:13px 16px}
+.resource-card[data-resource=ess]{border-top-color:#168169}
+.resource-card[data-resource=datacenter]{border-top-color:#7650b8}
+.resource-card h2{margin:0;color:var(--sub);font-size:.9rem}
+.resource-card strong{display:block;font-size:1.55rem;margin:3px 0}
+.resource-card p{margin:0;font-size:.83rem;color:var(--sub)}
+.resource-card[data-missing] strong{color:var(--sub)}
+.joined .resources{display:none}
+@media(max-width:36rem){.resource-cards{grid-template-columns:1fr}}
 .overview-metrics{margin:0 0 16px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .overview-metrics .metering-source{display:block;color:var(--sub);font-size:.83rem;font-weight:400}
 .overview-metrics .card{margin:0;overflow-wrap:anywhere}
@@ -446,6 +456,12 @@ main:focus{outline:none}
 <div class="card"><dt>계량 반영 시각</dt><dd><span id="live-note" role="status">불러오는 중</span></dd><dd class="metering-source">한국 표준시</dd></div>
 <div class="card"><dt>계량이 집계된 설비</dt><dd id="overview-asset-count">3곳</dd><dd class="metering-source">최근 1분 집계 기준</dd></div>
 </dl>
+<section class="resource-cards" aria-label="자원별 전력">
+  <article class="card resource-card" data-resource="solar" data-missing><h2>태양광 발전</h2><strong>—</strong><p>표시할 계량 없음</p></article>
+  <article class="card resource-card" data-resource="ess" data-missing><h2>ESS 충·방전</h2><strong>—</strong><p>표시할 계량 없음</p></article>
+  <article class="card resource-card" data-resource="datacenter" data-missing><h2>데이터센터 소비</h2><strong>—</strong><p>표시할 계량 없음</p></article>
+</section>
+<noscript><style>.joined .resources{display:flex}.resource-cards{display:none}</style></noscript>
 <div id="overview-board"><div>
 <section class="panel now" id="trend-panel"><div class="now-head"><div><h2>최근 출력 추이</h2><p class="muted">1분 평균 순출력</p></div>
 <label>조회 범위 <select id="trend-range"><option value="30">최근 30분</option><option value="60" selected>최근 60분</option></select></label></div>
@@ -455,7 +471,7 @@ main:focus{outline:none}
 <section class="panel" id="reports"><div class="panel-head"><h2>최근 정산 리포트</h2><a href="/reports">정산 리포트 열기</a></div><div id="report-summary" hidden><p class="settle"><b id="report-month"></b><span class="tag" id="report-label"></span></p><div class="segments" id="report-bar"></div><ul class="keys" id="report-keys"></ul></div><p class="muted" id="report-note" hidden></p></section>
 </div><div>
 <section class="panel joined" id="plants"><div class="panel-head"><h2>설비 위치와 계량 상태</h2><a href="/plants">전체 설비 보기</a></div><p id="metering-message" class="muted" role="status"></p>
-<div id="metering-data"><div class="kpis"><div><span>순평균 출력</span><b>301.8 kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>3곳</b></div><div><span>계량 건수</span><b>120건</b></div></div>
+<div id="metering-data"><div class="kpis"><div><span>순평균 출력</span><b>301.8 kW</b><small>ESS 충전 시 차감</small></div><div><span>설비</span><b>3곳</b></div><div><span>계량 건수</span><b>120건</b></div></div><ul class="resources" aria-label="자원별 전력"><li data-resource="solar"><span>태양광 3곳</span><b>301.8 kW</b><small>발전</small></li></ul>
 <p hidden>집계 시각 <time datetime="2026-12-20T23:00:00.120Z">2026-12-21T08:00:00.12+09:00</time></p><div class="muted">이 화면의 계량 <time datetime="2026-12-21T08:01:00+09:00">12/21 08:01 KST</time>까지 반영</div>
 <div class="scroll plant-table"><table><thead><tr><th>발전소</th><th class="bar">평균 출력</th><th class="num">평균 kW</th><th class="num">최소 kW</th><th class="num">최대 kW</th><th class="num">계량 건수</th></tr></thead>
 <tbody><tr><td>plant-a</td><td class="bar"><div class="meter"><i style="width:100%"></i></div></td><td class="num">412.35</td><td class="num">0.12</td><td class="num">500.00</td><td class="num">60</td></tr><tr><td>ess&#60;c&#62;&#38;&#34;&#39;+</td><td class="bar"><div class="meter"><i style="width:29%"></i></div></td><td class="num">-120.50</td><td class="num">-130.00</td><td class="num">-0.00</td><td class="num">59</td></tr><tr><td>plant-z</td><td class="bar"><div class="meter"><i style="width:2%"></i></div></td><td class="num">10.00</td><td class="num">10.00</td><td class="num">10.00</td><td class="num">1</td></tr></tbody></table></div>
@@ -580,6 +596,15 @@ const segments = (bar, keys, parts, unit) => {
 const updateOverview = () => {
   const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
   const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
+  const resources = new Map([...data.querySelectorAll(".resources li")].map(item => [item.dataset.resource, item]));
+  for (const card of document.querySelectorAll(".resource-card")) {
+    const source = resources.get(card.dataset.resource);
+    card.toggleAttribute("data-missing", !source);
+    card.querySelector("strong").textContent = source?.querySelector("b").textContent ?? "—";
+    card.querySelector("p").textContent = source
+      ? source.querySelector("span").textContent + " · " + source.querySelector("small").textContent
+      : "표시할 계량 없음";
+  }
   const assets = [...data.querySelectorAll("tbody tr")];
   const plants = assets.filter(row => row.dataset.kind !== "datacenter").map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
   id("overview-asset-count").textContent = assets.length ? assets.length.toLocaleString("ko-KR") + "곳" : "—";

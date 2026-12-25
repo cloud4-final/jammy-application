@@ -23,6 +23,16 @@ main:focus{outline:none}
 .state[data-state=unavailable]{border-color:color-mix(in srgb,var(--bad) 45%,var(--line));background:var(--bad-bg)}
 .state:is([data-state=delayed],[data-state=unavailable]) #status-title{font-size:15px;font-weight:700;color:var(--ink)}
 .state[data-state=delayed] svg{color:var(--warn)}.state[data-state=unavailable] svg{color:var(--bad)}
+.resource-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:0 0 16px}
+.resource-card{border-top:3px solid var(--blue);padding:13px 16px}
+.resource-card[data-resource=ess]{border-top-color:#168169}
+.resource-card[data-resource=datacenter]{border-top-color:#7650b8}
+.resource-card h2{margin:0;color:var(--sub);font-size:.9rem}
+.resource-card strong{display:block;font-size:1.55rem;margin:3px 0}
+.resource-card p{margin:0;font-size:.83rem;color:var(--sub)}
+.resource-card[data-missing] strong{color:var(--sub)}
+.joined .resources{display:none}
+@media(max-width:36rem){.resource-cards{grid-template-columns:1fr}}
 .overview-metrics{margin:0 0 16px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .overview-metrics .metering-source{display:block;color:var(--sub);font-size:.83rem;font-weight:400}
 .overview-metrics .card{margin:0;overflow-wrap:anywhere}
@@ -89,6 +99,12 @@ main:focus{outline:none}
 <div class="card"><dt>계량 반영 시각</dt><dd>{% if live %}<span id="live-note" role="status">불러오는 중</span>{% else %}<span id="total-at">{% if let Some(end) = view.coverage_end() %}{{ end.format("%m/%d %H:%M") }}{% else %}—{% endif %}</span>{% endif %}</dd><dd class="metering-source">한국 표준시</dd></div>
 <div class="card"><dt>계량이 집계된 설비</dt><dd id="overview-asset-count">{% if view.assets.is_empty() %}—{% else %}{{ view.assets.len() }}곳{% endif %}</dd><dd class="metering-source">최근 1분 집계 기준</dd></div>
 </dl>
+<section class="resource-cards" aria-label="자원별 전력">
+  <article class="card resource-card" data-resource="solar" data-missing><h2>태양광 발전</h2><strong>—</strong><p>표시할 계량 없음</p></article>
+  <article class="card resource-card" data-resource="ess" data-missing><h2>ESS 충·방전</h2><strong>—</strong><p>표시할 계량 없음</p></article>
+  <article class="card resource-card" data-resource="datacenter" data-missing><h2>데이터센터 소비</h2><strong>—</strong><p>표시할 계량 없음</p></article>
+</section>
+<noscript><style>.joined .resources{display:flex}.resource-cards{display:none}</style></noscript>
 <div id="overview-board"><div>
 <section class="panel now" id="trend-panel"><div class="now-head"><div><h2>최근 출력 추이</h2><p class="muted">1분 평균 순출력</p></div>
 <label>조회 범위 <select id="trend-range"><option value="30">최근 30분</option><option value="60" selected>최근 60분</option></select></label></div>
@@ -127,6 +143,15 @@ const segments = (bar, keys, parts, unit) => {
 const updateOverview = () => {
   const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
   const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
+  const resources = new Map([...data.querySelectorAll(".resources li")].map(item => [item.dataset.resource, item]));
+  for (const card of document.querySelectorAll(".resource-card")) {
+    const source = resources.get(card.dataset.resource);
+    card.toggleAttribute("data-missing", !source);
+    card.querySelector("strong").textContent = source?.querySelector("b").textContent ?? "—";
+    card.querySelector("p").textContent = source
+      ? source.querySelector("span").textContent + " · " + source.querySelector("small").textContent
+      : "표시할 계량 없음";
+  }
   const assets = [...data.querySelectorAll("tbody tr")];
   const plants = assets.filter(row => row.dataset.kind !== "datacenter").map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
   id("overview-asset-count").textContent = assets.length ? assets.length.toLocaleString("ko-KR") + "곳" : "—";

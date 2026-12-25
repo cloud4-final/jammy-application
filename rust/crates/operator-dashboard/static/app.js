@@ -1964,10 +1964,15 @@ for (const menu of document.querySelectorAll(".switch")) {
 
 async function showUser() {
   try {
-    const {user, session, business_portal: portal} = (await read("/api/session")).data;
+    const {user, session, business_portal: portal, recovery_center: recovery} = (await read("/api/session")).data;
     byId("uname").textContent = user;
     byId("user").hidden = false;
     byId("logout").hidden = !session;
+    if (recovery) {
+      const recoveryLink = byId("recovery-link");
+      recoveryLink.href = `${recovery}/ops/recovery`;
+      recoveryLink.hidden = false;
+    }
     if (!portal) return;
     byId("to-business").href = `${portal}/login`;
     byId("to-home").href = byId("home-link").href = `${portal}/welcome`;

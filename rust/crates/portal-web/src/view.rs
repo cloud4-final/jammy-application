@@ -44,6 +44,7 @@ impl Asset {
 }
 
 pub struct Resource {
+    pub kind: &'static str,
     pub label: &'static str,
     pub caption: String,
     pub count: usize,
@@ -124,9 +125,6 @@ impl Metering {
     }
 
     pub fn resources(&self) -> Vec<Resource> {
-        if !self.mixed() {
-            return Vec::new();
-        }
         ["solar", "ess", "datacenter"]
             .into_iter()
             .filter_map(|kind| {
@@ -148,6 +146,7 @@ impl Metering {
                     format!("{state} · 충전율 {mean:.1}%")
                 };
                 Some(Resource {
+                    kind,
                     label: first.kind_label(),
                     caption,
                     count: assets.len(),
