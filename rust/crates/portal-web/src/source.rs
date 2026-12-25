@@ -94,6 +94,27 @@ pub struct Copied {
     pub rest: Mutex<Option<Instant>>,
 }
 
+fn is_metering_view(name: &str) -> bool {
+    let mut parts = name.split('/');
+    let Some(tenant) = parts.next() else {
+        return false;
+    };
+    if !tenant.starts_with(|first: char| first.is_ascii_alphanumeric())
+        || !tenant
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    {
+        return false;
+    }
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some("latest.json"), None, None) => true,
+        (Some("1m"), Some(file), None) => file.strip_suffix(".json").is_some_and(|minute| {
+            minute.len() == 12 && minute.bytes().all(|byte| byte.is_ascii_digit())
+        }),
+        _ => false,
+    }
+}
+
 impl Copied {
     fn resting(&self) -> bool {
         let rest = self.rest.lock().unwrap_or_else(PoisonError::into_inner);
@@ -173,13 +194,13 @@ impl Source for Copied {
     async fn read(&self, bucket: &str, key: &str) -> Result<Option<Vec<u8>>> {
         let name = key
             .strip_prefix(&self.prefix)
-            .filter(|_| bucket == self.bucket);
+            .filter(|name| bucket == self.bucket && is_metering_view(name));
         let Some(name) = name else {
             return self.primary.read(bucket, key).await;
         };
         match self.first(bucket, key).await {
             Ok(Some(data)) => Ok(Some(data)),
-            Ok(None) => Ok(self.copy(name).await.unwrap_or_default()),
+            Ok(None) => self.copy(name).await,
             Err(error) => self.copy(name).await.context(format!("{error:#}")),
         }
     }

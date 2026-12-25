@@ -1122,6 +1122,32 @@ async fn both_stores_down_is_an_error() {
 }
 
 #[tokio::test]
+async fn copy_failure_does_not_look_like_a_missing_minute() {
+    let primary = Arc::new(Fake::default());
+    let mut source = copied(primary, &Views::default()).await;
+    source.origin = "http://127.0.0.1:1".into();
+    assert!(
+        source
+            .read("views", "portal/tenant-a/latest.json")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_report_sharing_the_portal_prefix_still_uses_garage_during_rest() {
+    let primary = Arc::new(Fake::default());
+    let report = "portal/reports/tenant-a/latest.json";
+    primary.put(report, "garage-only report");
+    let source = copied(primary, &Views::default()).await;
+    *source.rest.lock().unwrap() = Some(Instant::now() + PRIMARY_REST);
+    assert_eq!(
+        source.read("views", report).await.unwrap().unwrap(),
+        b"garage-only report"
+    );
+}
+
+#[tokio::test]
 async fn now_returns_only_the_tenant_and_revalidates() {
     let source = Arc::new(Live::default());
     let live = Arc::new(hub(source.clone()));
