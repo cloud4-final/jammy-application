@@ -32,7 +32,7 @@ pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const CACHE_TTL: Duration = Duration::from_secs(1);
 const TREND_CACHE_TTL: Duration = Duration::from_secs(30);
-const PAGES: [&str; 12] = [
+const PAGES: [&str; 13] = [
     "/",
     LOGIN,
     LOGOUT,
@@ -42,6 +42,7 @@ const PAGES: [&str; 12] = [
     "/api/anomalies",
     "/api/trend",
     "/api/sites",
+    "/api/map-resources",
     "/api/session",
     "/api/system",
     "/api/audit",
@@ -460,6 +461,23 @@ impl Inner {
         }
         match matched {
             "/api/sites" => json_response(200, "application/json", &self.settings.sites),
+            "/api/map-resources" => {
+                let pool = pool.clone();
+                let ids: Vec<_> = self
+                    .settings
+                    .sites
+                    .iter()
+                    .filter(|(_, site)| matches!(site.kind.as_deref(), Some("ess" | "datacenter")))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                let query = async move {
+                    Ok(Page::new(
+                        &queries::map_resources(&pool, max_age, &ids).await?,
+                        None,
+                    ))
+                };
+                self.page("", matched, query).await
+            }
             "/api/overview" => {
                 let pool = pool.clone();
                 let query = async move {

@@ -127,6 +127,16 @@ pub const RANKING: &str = ranking!(r#"ORDER BY r.rank_order NULLS LAST, r.asset_
 
 pub const PLANT_RANKING: &str = ranking!("WHERE r.asset_id = $2");
 
+pub const MAP_RESOURCES: &str = concat!(
+    "SELECT a.asset_id, a.tenant_id, a.profile, a.capacity_kw,
+            s.primary_value::numeric AS current_power_kw
+     FROM jammy.assets a
+     LEFT JOIN jammy.latest_state s ON s.routing_key = a.asset_id AND s.profile = a.profile AND ",
+    fresh!(),
+    " WHERE a.asset_id = ANY($2::text[]) AND a.profile IN ('ess', 'datacenter')
+      ORDER BY a.asset_id"
+);
+
 pub const ANOMALIES: &str = "
     SELECT kind, routing_key, window_start, window_end, details
     FROM jammy.incidents WHERE profile = 'solar'

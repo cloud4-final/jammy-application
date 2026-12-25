@@ -98,7 +98,7 @@ let resourceTab = 0;
 let searchable;
 let searchedAt = 0;
 const dayIncidents = "/api/anomalies?minutes=1440";
-const optional = new Set(["/api/trend", "/api/sites", dayIncidents]);
+const optional = new Set(["/api/trend", "/api/sites", "/api/map-resources", dayIncidents]);
 const keepFor = {"/api/sites": Infinity, [dayIncidents]: minute};
 
 function element(tag, content, className) {
@@ -609,11 +609,24 @@ function onMap(lon, lat) {
   return [(lon - 125.6) * 60, (38.7 - lat) * 74.4];
 }
 
+const mapKinds = {solar: "태양광", ess: "ESS", datacenter: "데이터센터"};
+
+function mapRows(ranking, resources) {
+  return [...ranking, ...(resources ?? []).map(resource => ({
+    ...resource,
+    abnormal: resource.current_power_kw == null ? ["no_telemetry"] : [],
+  }))];
+}
+
 function plantPoints(ranking, sites) {
-  return ranking.filter(row => sites && Object.hasOwn(sites, row.asset_id)).map(row => ({
-    row, name: sites[row.asset_id].name, at: onMap(sites[row.asset_id].lon, sites[row.asset_id].lat), level: urgency(row),
-    kw: row.abnormal.includes("no_telemetry") ? null : Number(row.current_power_kw),
-  })).sort(byConcern);
+  return ranking.filter(row => sites && Object.hasOwn(sites, row.asset_id)).map(row => {
+    const site = sites[row.asset_id];
+    return {
+      row, name: site.name || row.asset_id, at: onMap(site.lon, site.lat), level: urgency(row),
+      kind: Object.hasOwn(mapKinds, site.kind) ? site.kind : "solar",
+      test: site.test_location, kw: row.abnormal.includes("no_telemetry") ? null : Number(row.current_power_kw),
+    };
+  }).sort(byConcern);
 }
 
 function byConcern(a, b) {
@@ -624,8 +637,9 @@ function gather(points) {
   const reach = points.length > crowd ? 31 : 13;
   const groups = [];
   for (const point of points) {
-    const near = (point.level === 2 || points.length > crowd) && groups.find(({at, level}) =>
-      (level === 2 || points.length > crowd) && Math.hypot(at[0] - point.at[0], at[1] - point.at[1]) < reach);
+    const near = (point.level === 2 || points.length > crowd) && groups.find(({at, level, points: [first]}) =>
+      first.kind === point.kind && (level === 2 || points.length > crowd) &&
+      Math.hypot(at[0] - point.at[0], at[1] - point.at[1]) < reach);
     if (near) near.points.push(point);
     else groups.push({at: point.at, level: point.level, points: [point]});
   }
@@ -637,20 +651,23 @@ function plantMap(ranking, sites, [left, right], open) {
   if (!points.length) return null;
   const troubled = points.filter(point => point.level < 2).length;
   const groups = gather(points);
-  const largest = Math.max(...points.map(point => point.kw ?? 0)) || 1;
+  const largest = Math.max(...points.map(point => Math.abs(point.kw ?? 0))) || 1;
   const svg = shape("svg", {viewBox: `${left} -6 ${right - left} 436`, tabindex: 0, role: "listbox",
-    "aria-label": `발전소 위치 지도. ${points.length}곳 중 이상 ${troubled}곳. 화살표로 고르고 Enter로 엽니다.`});
+    "aria-label": `설비 위치 지도. ${points.length}곳 중 이상 ${troubled}곳. 화살표로 고르고 Enter로 엽니다.`});
   svg.append(shape("use", {class: "land", href: "/static/korea.svg#land"}));
   const marks = groups.map(({at: [cx, cy], level, points: inside}, index) => {
-    const [{row, kw}] = inside;
+    const [{row, name, kind, kw}] = inside;
     const many = inside.length > 1;
     const bad = inside.filter(item => item.level < 2).length;
-    const radius = many ? Math.min(15, 8 + Math.sqrt(inside.length)) : kw == null ? 4.5 : 5 + (points.length > crowd ? 8 : 13) * Math.sqrt(Math.max(0, kw) / largest);
+    const radius = many ? Math.min(15, 8 + Math.sqrt(inside.length)) : kw == null ? 6 : 5 + (points.length > crowd ? 8 : 13) * Math.sqrt(Math.abs(kw) / largest);
     const node = shape("g", {class: `mark s${many ? 2 : level}`, id: `mark-${index}`, role: "option", "aria-selected": "false",
-      "aria-label": many ? `${inside.length}곳 묶음, 이상 ${bad}곳` : `${row.asset_id} ${plantStatus(row)} ${kw == null ? "" : `${decimals(kw, 1)} kW`}`});
+      "data-map-kind": kind,
+      "aria-label": many ? `${mapKinds[kind]} ${inside.length}곳 묶음, 이상 ${bad}곳` : `${name} ${plantStatus(row)} ${kw == null ? "" : `${decimals(kw, 1)} kW`}`});
     node.append(shape("circle", {class: !many && kw == null ? "area none" : "area", cx, cy, r: radius}));
     if (many) node.append(shape("text", {x: cx, y: cy + 4, "text-anchor": "middle"}, inside.length));
-    else if (kw != null) node.append(shape("circle", {class: "pin", cx, cy, r: 2.5}));
+    else if (kind === "ess") node.append(shape("rect", {class: "pin kind-pin", x: cx - 4, y: cy - 4, width: 8, height: 8, rx: 1}));
+    else if (kind === "datacenter") node.append(shape("path", {class: "pin kind-pin", d: `M${cx} ${cy - 6}l6 6-6 6-6-6Z`}));
+    else node.append(shape("circle", {class: "pin kind-pin", cx, cy, r: 4}));
     if (many && bad) {
       const [x, y] = [cx + radius * .75, cy - radius * .75];
       const count = shape("g", {class: `count s${level}`});
@@ -661,9 +678,9 @@ function plantMap(ranking, sites, [left, right], open) {
   });
   svg.append(...marks.map(({node}) => node).toReversed());
   const taken = [];
-  if (points.length <= crowd && troubled <= 30) groups.forEach(({at: [cx, cy], level, points: [{row}]}, index) => {
-    if (level === 2) return;
-    const width = row.asset_id.length * 7.6;
+  if (points.length <= crowd && troubled <= 30) groups.forEach(({at: [cx, cy], level, points: [{name}]}, index) => {
+    if (level === 2 && points.length > 8) return;
+    const width = name.length * 11;
     const {radius} = marks[index];
     const covered = ([x, y]) => groups.reduce((sum, {at: [a, b]}, other) => {
       const reach = marks[other].radius;
@@ -681,7 +698,7 @@ function plantMap(ranking, sites, [left, right], open) {
     const edge = [Math.max(spot[0], Math.min(cx, spot[0] + width)), Math.max(spot[1] - 11, Math.min(cy, spot[1] + 2))];
     const away = Math.hypot(edge[0] - cx, edge[1] - cy);
     if (away > radius + 8) svg.append(shape("path", {class: "lead", d: `M${cx + (edge[0] - cx) * radius / away} ${cy + (edge[1] - cy) * radius / away}L${edge[0]} ${edge[1]}`}));
-    svg.append(shape("text", {class: "name", x: spot[0], y: spot[1]}, row.asset_id));
+    svg.append(shape("text", {class: "name", x: spot[0], y: spot[1]}, name));
   });
   const tip = element("div", null, "tip");
   tip.hidden = true;
@@ -703,8 +720,10 @@ function plantMap(ranking, sites, [left, right], open) {
     const point = only ?? (inside.length === 1 ? inside[0] : null);
     const bad = inside.filter(item => item.level < 2).length;
     tip.replaceChildren(...(point ? [
-      element("b", [point.row.asset_id, point.name].filter(Boolean).join(" · ")), lines([
-        ["출력", point.kw == null ? "—" : `${brief(point.kw)} kW`], ["용량", `${brief(point.row.capacity_kw)} kW`], ["상태", plantStatus(point.row)],
+      element("b", point.name), lines([
+        ["설비 ID", point.row.asset_id], ["종류", mapKinds[point.kind]],
+        [point.kind === "datacenter" ? "소비" : "출력", point.kw == null ? "—" : `${brief(point.kind === "datacenter" ? Math.abs(point.kw) : point.kw)} kW`],
+        ["용량", `${brief(point.row.capacity_kw)} kW`], ["상태", plantStatus(point.row)],
       ])] : [element("b", `${rounded(inside.length)}곳`), lines([
       ["출력", `${rounded(inside.reduce((all, item) => all + (item.kw ?? 0), 0))} kW`], ["이상", `${rounded(bad)}곳`],
     ])]));
@@ -717,7 +736,8 @@ function plantMap(ranking, sites, [left, right], open) {
   const enter = index => {
     const {points: inside} = groups[index];
     if (inside.length > 1) open(inside.map(({row}) => row.asset_id));
-    else location.hash = `#/plants/${encodeURIComponent(inside[0].row.asset_id)}`;
+    else if (inside[0].kind === "solar") location.hash = `#/plants/${encodeURIComponent(inside[0].row.asset_id)}`;
+    else choose(index);
   };
   const nearest = event => {
     const frame = svg.getBoundingClientRect();
@@ -760,6 +780,15 @@ function plantMap(ranking, sites, [left, right], open) {
     else return;
     event.preventDefault();
   });
+  const kinds = element("div", null, "resource-map-legend");
+  for (const [kind, label] of Object.entries(mapKinds)) {
+    const entry = element("span", element("i"));
+    entry.dataset.mapKind = kind;
+    entry.append(label);
+    kinds.append(entry);
+  }
+  map.append(kinds);
+  if (points.some(point => point.test)) map.append(element("p", "이 지도에는 시연용 개략 위치가 포함됩니다.", "resource-map-note"));
   return map;
 }
 
@@ -831,19 +860,20 @@ function instructionValues(row) {
     compact(row.target_reduction_kw), compact(row.dispatched_kw), ackRate(row), compact(row.observed_reduction_kw), state(row.status)];
 }
 
-function overviewPage([overview, instructions, ranking, incidents, trend, sites, latest, previous], basis) {
+function overviewPage([overview, instructions, ranking, incidents, trend, sites, resources, latest, previous], basis) {
   const recent = box("최근 감축 지시", "recent", table("최근 감축 지시", instructionColumns,
     instructions.slice(0, window.matchMedia(narrow).matches ? 4 : 5).map(instructionValues), "접수된 지시가 없습니다."));
   recent.querySelector("h3").append(link("전체", "#/instructions"));
-  const map = plantMap(ranking, sites, [-90, 341], () => { location.hash = "#/plants"; });
-  if (map) map.append(mapKeys(missingSites(ranking, sites)));
+  const mapped = mapRows(ranking, resources);
+  const map = plantMap(mapped, sites, [-90, 341], () => { location.hash = "#/plants"; });
+  if (map) map.append(mapKeys(missingSites(mapped, sites)));
   const [assigned] = assignedInstructions(instructions);
   const left = element("div", element("h2", "자원 현황", "unseen"), "left");
   left.append(
     grid("trio", resourceBox(overview, ranking, trend, basis), outcomeBox(overview, assigned, latest, previous), troubleBox(overview, incidents)),
     grid("duo", resultBox(assigned, latest), runningBox(instructions)),
     outputBox(overview, instructions, trend, basis), recent);
-  const joined = element("div", element("header", element("h3", map ? "발전소 위치 및 이상" : "사업자별 용량")), "joined");
+  const joined = element("div", element("header", element("h3", map ? "설비 위치 및 이상" : "사업자별 용량")), "joined");
   joined.append(map ?? shareDonut(ranking), troubledTable(ranking), timeline(incidents));
   const right = element("div", joined, "right");
   return [grid("board", left, right)];
@@ -950,18 +980,21 @@ function placesCard(ranking, sites) {
   const shown = group ? measured.filter(({row}) => group.has(row.asset_id)) : measured;
   const list = element("ul", null, "scroll rows");
   list.tabIndex = 0;
-  list.setAttribute("aria-label", "발전소 위치와 출력");
+  list.setAttribute("aria-label", "설비 위치와 전력");
   list.append(...shown.slice(0, 50).map(({row, name, kw}) => {
-    const item = element("li", plantLink(row.asset_id));
+    const item = element("li", row.profile === "ess" || row.profile === "datacenter"
+      ? element("span", mapKinds[row.profile])
+      : plantLink(row.asset_id));
     item.dataset.plant = row.asset_id;
     const [reason] = row.abnormal.toSorted((a, b) => severe.has(b) - severe.has(a));
     const status = element("span", reason && indicator(severe.has(reason) ? "bad" : "warn", brieflyAbnormal[reason]));
     status.title = plantStatus(row);
-    item.append(element("span", `${name ?? "위치 미등록"} · ${row.tenant_id}`, "where"), status, element("b", kw == null ? "—" : `${decimals(kw, 1)} kW`));
+    item.append(element("span", `${name ?? "위치 미등록"} · ${row.tenant_id}`, "where"), status,
+      element("b", kw == null ? "—" : `${decimals(row.profile === "datacenter" ? Math.abs(kw) : kw, 1)} kW`));
     return item;
   }));
   if (shown.length > 50) list.append(element("li", `외 ${rounded(shown.length - 50)}곳는 아래 표에 있습니다.`, "note"));
-  const head = element("header", element("h2", group ? `선택한 지점 ${rounded(shown.length)}곳` : "발전소 위치"));
+  const head = element("header", element("h2", group ? `선택한 지점 ${rounded(shown.length)}곳` : "설비 위치"));
   if (group) {
     const back = element("button", "전체 보기", "btn sm");
     back.type = "button";
@@ -980,8 +1013,8 @@ function placesCard(ranking, sites) {
   return card;
 }
 
-function plantsPage([ranking, sites]) {
-  places.replaceChildren(placesCard(ranking, sites));
+function plantsPage([ranking, sites, resources]) {
+  places.replaceChildren(placesCard(mapRows(ranking, resources), sites));
   const rows = plantRows([ranking, sites]);
   const plantsPerPage = window.matchMedia(narrow).matches ? 20 : 50;
   const pages = Math.max(1, Math.ceil(rows.length / plantsPerPage));
@@ -1455,9 +1488,9 @@ function currentRoute() {
   }
   return {
     "/": {section: "/", title: "관제 개요", 
-      reads: ["/api/overview", "/api/instructions", "/api/ranking", dayIncidents, "/api/trend", "/api/sites"], follow: latestDispatched, page: overviewPage},
+      reads: ["/api/overview", "/api/instructions", "/api/ranking", dayIncidents, "/api/trend", "/api/sites", "/api/map-resources"], follow: latestDispatched, page: overviewPage},
     "/instructions": {section: "instructions", title: "감축 지시", reads: [query ? "/api/instructions?limit=200" : "/api/instructions"], page: instructionsPage, tools: instructionTools},
-    "/plants": {section: "plants", title: "발전소", reads: ["/api/ranking", "/api/sites"], page: plantsPage, tools: plantTools},
+    "/plants": {section: "plants", title: "발전소", reads: ["/api/ranking", "/api/sites", "/api/map-resources"], page: plantsPage, tools: plantTools},
     "/incidents": {section: "incidents", title: "이상 사건", reads: ["/api/overview", dayIncidents], page: incidentsPage},
     "/system": {section: "system", title: "시스템 상태", reads: ["/api/system"], age: 10_000, page: systemPage},
     "/audit": {section: "audit", title: "감사 기록", reads: [auditPath()], age: 10_000, page: auditPage, tools: auditTools},

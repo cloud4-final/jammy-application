@@ -121,6 +121,8 @@ impl Client {
                     name: "전남 해남".to_owned(),
                     lat: 34.57,
                     lon: 126.6,
+                    kind: None,
+                    test_location: false,
                 },
             )]),
             business_portal: "http://portal.test".to_owned(),
@@ -1150,6 +1152,41 @@ async fn serves_registered_plant_locations() {
         response.body.trim(),
         r#"{"plant-a":{"name":"전남 해남","lat":34.57,"lon":126.6}}"#
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn map_resources_only_show_registered_load_and_storage_measurements() {
+    let database = Database::migrated().await;
+    database
+        .execute(
+            "INSERT INTO jammy.assets VALUES
+                ('ess-map', 'tenant-1', 'ess', 20),
+                ('dc-map', 'tenant-1', 'datacenter', 30),
+                ('omitted', 'tenant-1', 'ess', 20),
+                ('plant-map', 'tenant-1', 'solar', 10);
+             INSERT INTO jammy.latest_state (routing_key, profile, primary_value, event_time) VALUES
+                ('ess-map', 'ess', -5, now()),
+                ('dc-map', 'datacenter', 10, now() - interval '2 minutes');",
+        )
+        .await;
+    let ids = ["ess-map", "plant-map", "dc-map"].map(str::to_owned);
+    let rows = operator_dashboard::queries::map_resources(&readonly(&database.url), 60.0, &ids)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        (&*rows[0].asset_id, &*rows[0].profile),
+        ("dc-map", "datacenter")
+    );
+    assert!(rows[0].current_power_kw.is_none());
+    assert_eq!((&*rows[1].asset_id, &*rows[1].profile), ("ess-map", "ess"));
+    let charge = serde_json::to_value(&rows[1]).unwrap();
+    let power: f64 = charge["current_power_kw"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(power, -5.0);
 }
 
 fn browse(method: &str, path: &str, cookie: &str, origin: &str, body: &str) -> Request<Body> {

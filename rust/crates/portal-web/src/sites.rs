@@ -60,6 +60,8 @@ pub struct Site {
     pub lat: f64,
     #[serde(default)]
     pub lon: f64,
+    #[serde(default)]
+    pub test_location: bool,
 }
 
 pub type Sites = HashMap<String, Site>;
@@ -67,6 +69,9 @@ pub type Sites = HashMap<String, Site>;
 pub struct Point {
     pub id: String,
     pub name: String,
+    pub kind: &'static str,
+    pub kind_label: &'static str,
+    pub test_location: bool,
     pub x: f64,
     pub y: f64,
     pub r: f64,
@@ -80,6 +85,12 @@ pub struct SiteMap {
     pub land: [String; 2],
     pub points: Vec<Point>,
     pub unplaced: Vec<String>,
+}
+
+impl SiteMap {
+    pub fn has_test_locations(&self) -> bool {
+        self.points.iter().any(|point| point.test_location)
+    }
 }
 
 fn x(lon: f64) -> f64 {
@@ -135,7 +146,18 @@ pub fn place(view: &Metering, sites: &Sites) -> Option<SiteMap> {
         let x = x(site.lon);
         map.points.push(Point {
             id: asset.asset_id.clone(),
-            name: site.name.clone(),
+            name: if site.name.trim().is_empty() {
+                asset.asset_id.clone()
+            } else {
+                site.name.clone()
+            },
+            kind: match asset.kind.as_str() {
+                "ess" => "ess",
+                "datacenter" => "datacenter",
+                _ => "solar",
+            },
+            kind_label: asset.kind_label(),
+            test_location: site.test_location,
             x,
             y: y(site.lat),
             r: 5.0 + 13.0 * share,

@@ -82,6 +82,16 @@ try { if (localStorage.getItem("jammy-portal-theme") === "dark") document.docume
 .mark:is([aria-selected=true], .on, :focus-visible) .area { fill: color-mix(in srgb, var(--c) 55%, transparent); stroke-width: 3; }
 .map .name { fill: var(--ink); font-size: 13px; font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 6px; stroke-linejoin: round; pointer-events: none; }
 .map .lead { stroke: var(--sub); stroke-width: 1; }
+[data-map-kind="solar"] { --kind-color: #2462ce; }
+[data-map-kind="ess"] { --kind-color: #08775e; }
+[data-map-kind="datacenter"] { --kind-color: #7447ac; }
+.mark .kind-pin { fill: var(--kind-color); stroke: white; stroke-width: 1.25; paint-order: stroke fill; }
+.resource-map-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: .82rem; }
+.resource-map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.resource-map-legend i { width: 10px; height: 10px; background: var(--kind-color); }
+.resource-map-legend [data-map-kind="solar"] i { border-radius: 50%; }
+.resource-map-legend [data-map-kind="datacenter"] i { transform: rotate(45deg) scale(.85); }
+.resource-map-note { color: var(--sub); margin: 6px 0; font-size: .78rem; }
 .places { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 22px; padding: 14px 22px 14px 14px; }
 .side-list { container-type: inline-size; display: flex; flex-direction: column; position: relative; }
 .side-list > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
@@ -471,9 +481,9 @@ main:focus{outline:none}
 <section class="panel" id="reports"><div class="panel-head"><h2>최근 정산 리포트</h2><a href="/reports">정산 리포트 열기</a></div><div id="report-summary" hidden><p class="settle"><b id="report-month"></b><span class="tag" id="report-label"></span></p><div class="segments" id="report-bar"></div><ul class="keys" id="report-keys"></ul></div><p class="muted" id="report-note" hidden></p></section>
 </div><div>
 <section class="panel joined" id="plants"><div class="panel-head"><h2>설비 위치와 계량 상태</h2><a href="/plants">전체 설비 보기</a></div><p id="metering-message" class="muted" role="status">계량 정보를 조회할 수 없습니다. 잠시 후 다시 시도합니다.</p>
-<div id="metering-data"></div><ol class="top" id="top-plants" aria-label="출력이 큰 발전소"></ol>
+<div id="metering-data"></div><ol class="top" id="top-plants" aria-label="설비별 전력"></ol>
 <noscript><style>.joined .plant-table{display:block}</style></noscript><noscript><p><a href="/status">최근 발전소 상태 열기</a></p></noscript></section>
-<section class="panel" id="all-plants" hidden><div class="panel-head"><h2>그 밖의 발전소 <span id="plant-count"></span></h2><a href="/plants">전체 발전소 보기</a></div><ul class="plants" id="plant-links"></ul></section>
+<section class="panel" id="all-plants" hidden><div class="panel-head"><h2>그 밖의 설비 <span id="plant-count"></span></h2><a href="/plants">전체 발전소 보기</a></div><ul class="plants" id="plant-links"></ul></section>
 </div></div></main></div></div>
 <script>
 (() => {
@@ -587,7 +597,7 @@ const segments = (bar, keys, parts, unit) => {
 };
 const updateOverview = () => {
   const data = document.getElementById("metering-data"), id = name => document.getElementById(name);
-  const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.lastChild.textContent.trim()]));
+  const places = new Map([...data.querySelectorAll(".map li")].map(item => [item.querySelector("b").textContent, item.dataset.place]));
   const resources = new Map([...data.querySelectorAll(".resources li")].map(item => [item.dataset.resource, item]));
   for (const card of document.querySelectorAll(".resource-card")) {
     const source = resources.get(card.dataset.resource);
@@ -600,7 +610,12 @@ const updateOverview = () => {
   const assets = [...data.querySelectorAll("tbody tr")];
   const plants = assets.filter(row => row.dataset.kind !== "datacenter").map(row => ({name: row.cells[0].textContent, kw: Number(row.cells[2].textContent)}));
   id("overview-asset-count").textContent = assets.length ? assets.length.toLocaleString("ko-KR") + "곳" : "—";
-  const ranked = plants.toSorted((a, b) => Math.abs(b.kw) - Math.abs(a.kw)), idle = plants.filter(plant => !plant.kw);
+  const ranked = assets.map(row => ({
+    name: row.cells[0].textContent,
+    kind: row.dataset.kind || "solar",
+    kw: Number(row.cells[2].textContent),
+  })).toSorted((a, b) => Math.abs(b.kw) - Math.abs(a.kw));
+  const idle = plants.filter(plant => !plant.kw);
   const top = data.querySelector(".map svg") ? 5 : 8, others = ranked.slice(top);
   const charging = plants.filter(plant => plant.kw < 0).length;
   const showTotal = () => {
@@ -614,11 +629,14 @@ const updateOverview = () => {
   id("states").replaceChildren(...[["발전", plants.length - charging - idle.length], ["충전", charging], ["출력 없음", idle.length, "late"]].filter(([, count]) => count).flatMap(([name, count, kind]) => [" · ", make("span", name + " " + count + "곳", kind)]));
   const address = plant => "/plants?asset=" + encodeURIComponent(plant.name);
   id("top-plants").replaceChildren(...ranked.slice(0, top).map(plant => {
-    const item = make("li"), link = make("a", plant.name), meter = make("div", undefined, plant.kw < 0 ? "meter charging" : "meter"), bar = make("i");
+    const item = make("li"), link = make("a", places.get(plant.name) && places.get(plant.name) !== "위치 미등록" ? places.get(plant.name) : plant.name), meter = make("div", undefined, plant.kind !== "datacenter" && plant.kw < 0 ? "meter charging" : "meter"), bar = make("i");
     link.href = address(plant);
     bar.style.width = (ranked[0].kw ? Math.abs(plant.kw / ranked[0].kw) * 100 : 0) + "%";
     meter.append(bar);
-    item.append(link, make("span", places.get(plant.name) || ""), make("b", amount.format(plant.kw) + " kW"), meter);
+    const place = places.get(plant.name);
+    if (place && place !== "위치 미등록") link.title = plant.name;
+    const kind = {solar: "태양광", ess: "ESS", datacenter: "데이터센터"}[plant.kind];
+    item.append(link, make("span", place === "위치 미등록" ? `${kind} · ${place}` : kind), make("b", amount.format(plant.kind === "datacenter" ? Math.abs(plant.kw) : plant.kw) + " kW"), meter);
     return item;
   }));
   const listed = [...others.filter(plant => !plant.kw), ...others.filter(plant => plant.kw)].slice(0, 12);
@@ -632,7 +650,7 @@ const updateOverview = () => {
     return item;
   }));
   const svg = data.querySelector(".map svg");
-  if (svg && plants.length <= 100) placeNames(svg);
+  if (svg && assets.length <= 100) placeNames(svg);
 };
 new MutationObserver(updateOverview).observe(document.getElementById("metering-data"), {childList: true, subtree: true});
 updateOverview();
