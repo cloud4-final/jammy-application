@@ -530,6 +530,54 @@ async fn portal_pages_keep_the_menu_and_public_pages_hide_the_tenant() {
 }
 
 #[tokio::test]
+async fn public_metering_probe_reports_freshness_without_exposing_metering() {
+    use portal_web::source::MeteringStatus;
+
+    fn now() -> DateTime<Utc> {
+        "2026-12-25T02:44:00Z".parse().unwrap()
+    }
+
+    for (tenant, minute, expected) in [
+        ("tenant-test", "2026-12-25T02:43:00Z", Some("fresh")),
+        ("tenant-test", "2026-12-25T02:39:00Z", Some("stale")),
+        ("tenant-test", "2026-12-25T02:46:00Z", Some("checking")),
+        ("other-tenant", "2026-12-25T02:43:00Z", None),
+    ] {
+        let object = serde_json::json!({
+            "tenant_id": tenant,
+            "minute": minute,
+            "assets": [{"asset_id": "private-asset", "avg_kw": 177.5}],
+        });
+        let source = Arc::new(Fake::default());
+        source.put("portal/tenant-test/latest.json", object);
+        let probe = MeteringStatus {
+            source,
+            bucket: "views".into(),
+            key: "portal/tenant-test/latest.json".into(),
+            tenant: "tenant-test".into(),
+            now,
+        };
+        let client = Client::new(Portal {
+            public_status: Some(Arc::new(probe)),
+            now,
+            ..portal(Arc::default())
+        });
+        let result = client.call("GET", "/public/status", "", "").await;
+        if let Some(expected) = expected {
+            assert_eq!(result.status, 200);
+            let data: Value = serde_json::from_str(&result.body).unwrap();
+            assert_eq!(data["service"]["state"], "available");
+            assert_eq!(data["data"]["state"], expected);
+            for value in ["private-asset", "tenant-test", "177.5"] {
+                assert!(!result.body.contains(value));
+            }
+        } else {
+            assert_eq!(result.status, 503);
+        }
+    }
+}
+
+#[tokio::test]
 async fn browsers_get_problem_pages_with_the_same_status() {
     let client = Client::new(Portal {
         operator_console: "http://console.internal".into(),
