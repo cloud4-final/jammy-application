@@ -509,13 +509,17 @@ async fn portal_pages_keep_the_menu_and_public_pages_hide_the_tenant() {
     assert!(client.get("/welcome").await.body.contains(console));
     let home = alone.get("/welcome").await.body;
     assert!(home.contains("사업자 포털 열기") && !home.contains("운영자 콘솔"));
-    let illustration = "/assets/vpp-energy-campus.jpg";
-    assert!(home.contains(illustration));
-    let asset = alone.call("GET", illustration, "", "").await;
-    assert_eq!(
-        (asset.status, header(&asset, "content-type")),
-        (200, "image/jpeg")
-    );
+    for illustration in [
+        "/assets/vpp-energy-campus.jpg",
+        "/assets/vpp-reference-panels.jpg",
+    ] {
+        assert!(home.contains(illustration));
+        let asset = alone.call("GET", illustration, "", "").await;
+        assert_eq!(
+            (asset.status, header(&asset, "content-type")),
+            (200, "image/jpeg")
+        );
+    }
     let font = client
         .call("GET", "/fonts/IBMPlexSansKR-Regular.woff2", "", "")
         .await;

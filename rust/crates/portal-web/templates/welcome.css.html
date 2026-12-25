@@ -37,7 +37,7 @@
   grid-area: campus;
   position: relative;
   width: min(74%, 770px);
-  margin: -48px auto 10px;
+  margin: -110px auto 10px;
 }
 .vpp-campus img {
   display: block;
@@ -68,61 +68,48 @@
 
 .vpp-node {
   z-index: 1;
-  display: grid;
-  grid-template-columns: 39px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 12px;
-  width: min(100%, 262px);
-  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  width: min(100%, 246px);
+  padding: 10px;
   border: 1px solid light-dark(#d3dfef, #40536f);
   border-radius: 17px;
   background: var(--card);
   box-shadow: inset 0 0 0 3px var(--tint), 0 8px 20px #29457014;
 }
-.vpp-meter { grid-area: meter; --node-accent: var(--ok); --node-bg: var(--ok-bg) }
-.vpp-forecast { grid-area: forecast; --node-accent: var(--blue); --node-bg: var(--blue-bg) }
-.vpp-settlement { grid-area: settlement; --node-accent: light-dark(#5847a5, #bdb0f7); --node-bg: light-dark(#ebe7fa, #312952) }
-.vpp-operation { grid-area: operation; --node-accent: var(--ok); --node-bg: var(--ok-bg) }
 .vpp-forecast, .vpp-operation { justify-self: end }
 .public-page .vpp-node h2 { margin: 0; font-size: 1.06rem }
 .vpp-node p { margin: 3px 0 0; color: var(--sub); font-size: .83rem }
+
+/* Crop each panel from the supplied 1206 × 776 illustration at display time. */
 .vpp-node-graphic {
-  grid-column: 1 / -1;
-  height: 26px;
-  border-radius: 6px;
-  background-color: var(--node-bg);
-  opacity: .78;
-  position: relative;
+  width: 100%;
+  aspect-ratio: var(--crop-width) / var(--crop-height);
+  border-radius: 12px;
+  background-image: url("/assets/vpp-reference-panels.jpg");
+  background-repeat: no-repeat;
+  background-size: calc(120600% / var(--crop-width)) calc(77600% / var(--crop-height));
+  background-position:
+    calc(100% * var(--crop-x) / (1206 - var(--crop-width)))
+    calc(100% * var(--crop-y) / (776 - var(--crop-height)));
 }
-.vpp-node-graphic::after {
-  content: "";
-  position: absolute;
-  inset: 4px 10px;
-  background: var(--node-accent);
-  opacity: .65;
+.vpp-meter {
+  grid-area: meter;
+  --crop-x: 103; --crop-y: 48; --crop-width: 344; --crop-height: 214;
 }
-.vpp-meter .vpp-node-graphic::after {
-  clip-path: polygon(0 73%, 16% 53%, 28% 62%, 45% 15%, 62% 44%, 80% 7%, 100% 29%, 100% 54%, 80% 32%, 62% 69%, 45% 39%, 28% 87%, 16% 78%, 0 98%);
+.vpp-forecast {
+  grid-area: forecast;
+  --crop-x: 828; --crop-y: 48; --crop-width: 308; --crop-height: 214;
 }
-.vpp-forecast .vpp-node-graphic::after {
-  clip-path: polygon(0 88%, 16% 79%, 32% 43%, 46% 63%, 65% 31%, 77% 39%, 100% 0, 100% 24%, 77% 65%, 65% 57%, 46% 87%, 32% 66%, 16% 100%, 0 100%);
+.vpp-settlement {
+  grid-area: settlement;
+  --crop-x: 91; --crop-y: 497; --crop-width: 296; --crop-height: 201;
 }
-.vpp-settlement .vpp-node-graphic::after {
-  clip-path: polygon(0 100%, 0 62%, 16% 62%, 16% 100%, 28% 100%, 28% 44%, 44% 44%, 44% 100%, 56% 100%, 56% 26%, 72% 26%, 72% 100%, 84% 100%, 84% 4%, 100% 4%, 100% 100%);
-}
-.vpp-operation .vpp-node-graphic::after {
-  clip-path: polygon(0 44%, 24% 44%, 24% 60%, 0 60%, 0 44%, 38% 44%, 62% 44%, 62% 60%, 38% 60%, 38% 44%, 76% 44%, 100% 44%, 100% 60%, 76% 60%, 76% 44%);
-}
-.vpp-symbol {
-  display: grid;
-  place-items: center;
-  height: 39px;
-  border-radius: 11px;
-  background: var(--node-bg);
-  color: var(--node-accent);
-  font-size: 1.5rem;
-  font-weight: 700;
-  line-height: 1;
+.vpp-operation {
+  grid-area: operation;
+  --crop-x: 876; --crop-y: 501; --crop-width: 246; --crop-height: 201;
 }
 
 .vpp-flow { position: absolute; inset: 0; z-index: -1; pointer-events: none }
@@ -159,11 +146,10 @@
 @media (max-width: 30rem) {
   .vpp-intro p { margin-bottom: 16px }
   .vpp-diagram { padding: 13px; gap: 8px }
-  .vpp-node { grid-template-columns: 1fr; align-content: start; gap: 6px; padding: 10px }
-  .vpp-node-graphic { display: none }
+  .vpp-node { gap: 6px; padding: 7px }
+  .vpp-node-graphic { border-radius: 8px }
   .public-page .vpp-node h2 { font-size: .94rem }
   .vpp-node p { font-size: .77rem }
-  .vpp-symbol { width: 28px; height: 28px; border-radius: 8px; font-size: 1.1rem }
   .vpp-assets { gap: 4px }
   .vpp-assets li { padding: 4px 8px; font-size: .76rem }
   .vpp-assets small { display: none }
