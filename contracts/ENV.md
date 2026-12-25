@@ -236,6 +236,7 @@ evt-relay always requires `DATABASE_URL` and `NATS_URL`. It does not read `PIPEL
 | `PORTAL_INTERVAL_SECONDS` | `60` | No | Publish interval. |
 | `PORTAL_PREFIX` | `portal` | No | Prefix for tenant JSON views. |
 | `PORTAL_LIVE_INTERVAL_SECONDS` | `0` | No | `0` disables. Otherwise the leader writes current values and the last closed minute of all tenants to `<PORTAL_PREFIX>/_live/now.json.gz` in `PORTAL_AWS_BUCKET` at this interval. Requires `PORTAL_AWS_BUCKET`. |
+| `PORTAL_RELAY_ADDR` | Empty | No | Listen address, such as `0.0.0.0:8081`, for `GET /views/<tenant>/latest.json` and `GET /views/<tenant>/1m/<YYYYmmddHHMM>.json`, read from `PORTAL_AWS_BUCKET`. It has no authentication, so only portal-web may reach it. When set, readiness no longer depends on `S3_BUCKET`. Requires `PORTAL_AWS_BUCKET`. |
 
 Minute views can include `kind` (`ess` or `datacenter`) and `soc_pct` (latest ESS observation when available). Solar-only views keep the existing shape. In the live object, solar asset tuples are `[id, kw, stale]`; ESS and datacenter tuples append `kind` as the fourth item. Datacenter consumption is displayed separately from the generation total.
 
@@ -256,6 +257,7 @@ portal-web also reads `S3_BUCKET`, `S3_ENDPOINT`, `S3_PREFIX` and `SHUTDOWN_TIME
 | `PORTAL_PUBLIC_STATUS_KEY` | Empty | No | Key in `S3_BUCKET` of the public status object, for example `public/status.json`. Takes precedence over `PUBLIC_STATUS_URL`. |
 | `PORTAL_STATUS_PROBE_TENANT` | Empty | No | Opt-in local status source. Set to a configured synthetic tenant that receives continuous probe metering. Uses its existing latest object to publish the health of that read path and the minute coverage time only. A stored public status object or upstream URL takes precedence. |
 | `PORTAL_ASSET_SITES_FILE` | Empty | No | JSON file mapping asset IDs to `name`, `lat` and `lon` inside South Korea. Empty hides the site map. An unreadable file or a site outside the map also hides it, with a warning. |
+| `PORTAL_COPY_URL` | Empty | No | HTTP(S) origin of the portal-publisher relay (`PORTAL_RELAY_ADDR`). Tenant views come from it when `S3_BUCKET` fails, answers too slowly or lacks the object. Settlement reports have no copy. |
 | `OPERATOR_CONSOLE_URL` | Empty | No | HTTP(S) origin of the operator console. Adds links to it, also on the public `/welcome` page. Leave it empty on an internet-facing portal so that the internal address is not published. |
 
 ## ssh-login

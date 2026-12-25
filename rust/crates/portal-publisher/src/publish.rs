@@ -276,6 +276,8 @@ impl Publisher {
             let result = aws.publish(Closed { minute, tenants }).await;
             if self.store.is_none() {
                 outcome = result?;
+            } else if stored.is_err() && matches!(result, Ok(Outcome::Ok)) {
+                self.finish(minute);
             }
         }
         stored.map(|()| (count, outcome))

@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use aws_sdk_s3::config::Credentials;
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::Path;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use base64::Engine;
@@ -24,7 +25,7 @@ use portal_web::history::Cache;
 use portal_web::live::{Hub, Object, Objects};
 use portal_web::portal::{Account, Portal};
 use portal_web::sites::{Site, Sites};
-use portal_web::source::{PublicStatus, Source, Upstream};
+use portal_web::source::{Copied, PRIMARY_REST, PublicStatus, Source, Upstream};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::{Instant, sleep, timeout};
@@ -1026,6 +1027,126 @@ async fn proxies_only_a_valid_public_status() {
     }
 }
 
+type Views = Arc<Mutex<HashMap<String, String>>>;
+
+async fn copied(primary: Arc<Fake>, copies: &Views) -> Copied {
+    let views = copies.clone();
+    let requests = Arc::new(AtomicI64::new(0));
+    let view = async move |Path(name): Path<String>| {
+        if requests.fetch_add(1, SeqCst) % 2 == 0 {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        let body = views.lock().unwrap().get(&name).cloned();
+        body.ok_or(StatusCode::NOT_FOUND)
+    };
+    let router = Router::new().route("/views/{*name}", get(view));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    Copied {
+        primary,
+        client: jammy_common::httpclient::new().unwrap(),
+        origin,
+        bucket: "views".into(),
+        prefix: "portal/".into(),
+        rest: Mutex::default(),
+    }
+}
+
+#[tokio::test]
+async fn views_come_from_the_copy_while_the_storage_is_down() {
+    let latest = "portal/tenant-a/latest.json";
+    let history = "portal/tenant-a/1m/202612221059.json";
+    let primary = Arc::new(Fake::default());
+    primary.put(latest, "primary");
+    let copies = Views::default();
+    let source = copied(primary.clone(), &copies).await;
+    let read = async |key| source.read("views", key).await.unwrap();
+    assert_eq!(read(latest).await.unwrap(), b"primary");
+    assert_eq!(read(history).await, None);
+    {
+        let mut copies = copies.lock().unwrap();
+        copies.insert("tenant-a/latest.json".into(), "copy".into());
+        copies.insert("tenant-a/1m/202612221059.json".into(), "minute".into());
+    }
+    assert_eq!(read(latest).await.unwrap(), b"primary");
+    assert_eq!(read(history).await.unwrap(), b"minute");
+    *primary.delay.lock().unwrap() = Duration::from_secs(60);
+    let started = Instant::now();
+    assert_eq!(read(latest).await.unwrap(), b"copy");
+    assert!((1..3).contains(&started.elapsed().as_secs()));
+    let rest = source.rest.lock().unwrap().unwrap() - Instant::now();
+    assert!(rest > Duration::from_secs(25) && rest <= PRIMARY_REST);
+    primary.reads();
+    let started = Instant::now();
+    assert_eq!(read(latest).await.unwrap(), b"copy");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(primary.reads().is_empty());
+    *primary.delay.lock().unwrap() = Duration::ZERO;
+    *source.rest.lock().unwrap() = Some(Instant::now());
+    assert_eq!(read(latest).await.unwrap(), b"primary");
+    primary.down(true);
+    assert!(source.read("reports", "published/a").await.is_err());
+    copies.lock().unwrap().clear();
+    assert_eq!(read(latest).await, None);
+}
+
+#[tokio::test]
+async fn pages_wait_for_the_copy_when_the_storage_hangs() {
+    let primary = Arc::new(Fake::default());
+    *primary.delay.lock().unwrap() = Duration::from_secs(60);
+    let copies = Views::default();
+    copies.lock().unwrap().insert(
+        "tenant-a/latest.json".into(),
+        json!({"tenant_id": "tenant-a", "minute": "2026-12-22T10:59:00+00:00", "assets": []})
+            .to_string(),
+    );
+    let client = Client::new(Portal {
+        source: Arc::new(copied(primary, &copies).await),
+        ..portal(Arc::default())
+    });
+    assert_eq!(client.get("/status").await.status, 200);
+}
+
+#[tokio::test]
+async fn both_stores_down_is_an_error() {
+    let primary = Arc::new(Fake::default());
+    primary.down(true);
+    let mut source = copied(primary, &Views::default()).await;
+    source.origin = "http://127.0.0.1:1".into();
+    let client = Client::new(Portal {
+        source: Arc::new(source),
+        ..portal(Arc::default())
+    });
+    assert_eq!(client.get("/plants").await.status, 502);
+}
+
+#[tokio::test]
+async fn copy_failure_does_not_look_like_a_missing_minute() {
+    let primary = Arc::new(Fake::default());
+    let mut source = copied(primary, &Views::default()).await;
+    source.origin = "http://127.0.0.1:1".into();
+    assert!(
+        source
+            .read("views", "portal/tenant-a/latest.json")
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_report_sharing_the_portal_prefix_still_uses_garage_during_rest() {
+    let primary = Arc::new(Fake::default());
+    let report = "portal/reports/tenant-a/latest.json";
+    primary.put(report, "garage-only report");
+    let source = copied(primary, &Views::default()).await;
+    *source.rest.lock().unwrap() = Some(Instant::now() + PRIMARY_REST);
+    assert_eq!(
+        source.read("views", report).await.unwrap().unwrap(),
+        b"garage-only report"
+    );
+}
+
 #[tokio::test]
 async fn now_returns_only_the_tenant_and_revalidates() {
     let source = Arc::new(Live::default());
@@ -1438,8 +1559,16 @@ async fn a_browser_signs_in_returns_to_its_page_and_signs_out() {
     let set = header(&signed, "set-cookie");
     assert!(set.starts_with("jammy_portal_session="));
     assert!(set.ends_with("; Path=/; Max-Age=28800; HttpOnly; SameSite=Lax"));
-    assert!(!set.contains("alice") && !set.contains("pw"));
     let session = cookie(&signed);
+    let token = session.strip_prefix("jammy_portal_session=").unwrap();
+    let fields: Vec<_> = token.split('.').collect();
+    let [account, expires, signature] = fields.as_slice() else {
+        panic!("expected account, expiry and signature fields");
+    };
+    let encoding = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    assert_eq!(encoding.decode(account).unwrap(), b"alice");
+    assert!(expires.parse::<i64>().is_ok());
+    assert_eq!(encoding.decode(signature).unwrap().len(), 32);
     let account = client
         .browse("GET", "/account?tenant=tenant-b", &session, &[])
         .await;

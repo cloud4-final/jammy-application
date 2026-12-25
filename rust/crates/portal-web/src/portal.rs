@@ -36,7 +36,6 @@ use crate::source::{PublicStatus, Source};
 use crate::status::{Status, StatusLabels};
 use crate::view::{HomePage, Metering, MeteringPage};
 
-const METERING_TIMEOUT: Duration = Duration::from_secs(2);
 const HISTORY_TIMEOUT: Duration = Duration::from_secs(4);
 const HISTORY_READS: usize = 6;
 const JSON: &str = "application/json";
@@ -259,7 +258,7 @@ impl Portal {
     async fn metering(&self, tenant: &str, key: &str) -> Result<Option<Metering>> {
         let read = async {
             let read = self.source.read(&self.status_bucket, key);
-            let data = tokio::time::timeout(METERING_TIMEOUT, read)
+            let data = tokio::time::timeout(self.source.patience(), read)
                 .await
                 .context("metering read timed out")??;
             let Some(data) = data else {

@@ -8,6 +8,7 @@ use jammy_common::dbx;
 use jammy_common::lease::Election;
 
 use crate::aws::{Connect, Store, Target};
+use crate::relay::Relay;
 
 #[derive(Clone, Debug)]
 pub struct AwsSettings {
@@ -47,6 +48,7 @@ pub struct Settings {
     pub live_interval: Duration,
     pub aws_bucket: String,
     pub aws_prefix: String,
+    pub relay_address: String,
     pub election: Option<Election>,
 }
 
@@ -77,6 +79,10 @@ impl Settings {
         if !live_interval.is_zero() && aws_bucket.is_empty() {
             bail!("PORTAL_LIVE_INTERVAL_SECONDS requires PORTAL_AWS_BUCKET");
         }
+        let relay_address = lookup("PORTAL_RELAY_ADDR", "")?;
+        if !relay_address.is_empty() && aws_bucket.is_empty() {
+            bail!("PORTAL_RELAY_ADDR requires PORTAL_AWS_BUCKET");
+        }
         let election = Election::load()?;
         dbx::Settings::load()?;
         Ok(Self {
@@ -87,6 +93,7 @@ impl Settings {
             live_interval,
             aws_bucket,
             aws_prefix,
+            relay_address,
             election,
         })
     }
@@ -95,12 +102,19 @@ impl Settings {
         AwsSettings::load(&self.aws_bucket)
     }
 
-    pub fn target(&self) -> Target {
-        let connect: Box<dyn Connect> = match self.aws() {
+    fn connect(&self) -> Box<dyn Connect> {
+        match self.aws() {
             Ok(settings) => Box::new(settings),
             Err(error) => Box::new(Unusable(error)),
-        };
-        Target::new(connect, &self.aws_prefix)
+        }
+    }
+
+    pub fn target(&self) -> Target {
+        Target::new(self.connect(), &self.aws_prefix)
+    }
+
+    pub fn relay(&self) -> Relay {
+        Relay::new(self.connect(), &self.aws_prefix)
     }
 
     pub fn log(&self) {

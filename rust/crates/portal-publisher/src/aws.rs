@@ -312,11 +312,11 @@ impl Target {
             .collect()
             .await;
         let mut failure: Option<UploadError> = None;
-        let mut uploaded = Uploaded::Skipped;
+        let mut uploaded = Uploaded::Ok;
         for (tenant, result) in results {
             match result {
-                Ok(true) => uploaded = Uploaded::Ok,
-                Ok(false) => {}
+                Ok(true) => {}
+                Ok(false) => uploaded = Uploaded::Skipped,
                 Err(error) => {
                     let failure = failure.get_or_insert_with(|| error.into());
                     let failed = failure.failed.get_or_insert_default();
