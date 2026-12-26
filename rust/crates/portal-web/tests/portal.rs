@@ -685,9 +685,18 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "asset_id": "plant-a", "valid_from": "2026-12-23T03:08:00Z", "valid_until": "2026-12-23T03:09:00Z",
         "requested_reduction_kw": 1, "observed_reduction_kw": 0, "decision": "non_compliant"
     });
+    let over = json!({
+        "asset_id": "plant-b", "instruction_id": "mwgl32-example", "baseline_kw": 3.3399,
+        "average_power_kw": 2.002, "requested_reduction_kw": 1, "observed_reduction_kw": 1.3379,
+        "decision": "compliant"
+    });
+    let pending = json!({
+        "asset_id": "plant-c", "requested_reduction_kw": 1,
+        "observed_reduction_kw": 1.5, "decision": "pending"
+    });
     let report = json!({
         "schema_version": 1, "month": "2026-12", "sample_only": true,
-        "coverage": {"complete_month": false}, "settlements": [row]
+        "coverage": {"complete_month": false}, "settlements": [row, over, pending]
     });
     fake.put(
         "published/tenant-a/latest.json",
@@ -716,9 +725,19 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "decision-filter",
         "정산 근거",
         "미게시",
+        "감축 미달 · -1.000 kW",
+        "과감축 · +0.338 kW",
+        "data-instruction=\"mwgl32-example\"",
+        "data-target=\"2.340\"",
+        "data-average=\"2.002\"",
     ] {
         assert!(html.body.contains(text), "missing {text}");
     }
+    assert!(!html.body.contains("과감축 · +0.500 kW"));
+    let csv = client.get("/reports.csv").await;
+    assert_eq!(csv.status, 200);
+    assert!(csv.body.contains("이행,시험용 샘플,+0.338,과감축"));
+    assert!(csv.body.contains("보류,시험용 샘플,,미확인"));
     let raw = client.get("/reports/latest").await;
     assert_eq!(raw.status, 200);
     assert_eq!(serde_json::from_str::<Value>(&raw.body).unwrap(), report);
