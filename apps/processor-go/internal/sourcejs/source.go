@@ -2,10 +2,13 @@ package sourcejs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"time"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/cloud4-final/jammy-application/libs/go/codec"
 	"github.com/cloud4-final/jammy-application/libs/go/gate"
 	"github.com/cloud4-final/jammy-application/libs/go/leasefence"
+	pb "github.com/cloud4-final/jammy-application/libs/go/pb/jammyv1"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -221,5 +225,23 @@ func decode(message jetstream.Msg, limit int64) (state.Batch, time.Time, error) 
 			Value: value, SocPct: charge,
 		}
 	}
-	return state.Batch{ID: batch.BatchId, Events: events}, time.UnixMilli(millis).UTC(), nil
+	return state.Batch{ID: batch.BatchId, Events: events, SourceEventsSHA256: sourceEventsSHA256(batch.Events)},
+		time.UnixMilli(millis).UTC(), nil
+}
+
+// Use only identifiers and exact payload bytes, which are also retained in raw Parquet.
+func sourceEventsSHA256(events []*pb.Event) string {
+	if len(events) == 0 {
+		return ""
+	}
+	entries := make([]string, 0, len(events))
+	for _, event := range events {
+		entries = append(entries, fmt.Sprintf("%d:%s%x\n", len(event.EventId), event.EventId, sha256.Sum256(event.Payload)))
+	}
+	slices.Sort(entries)
+	digest := sha256.New()
+	for _, entry := range entries {
+		digest.Write([]byte(entry))
+	}
+	return hex.EncodeToString(digest.Sum(nil))
 }

@@ -59,7 +59,7 @@ func TestFencedProcessorWaitsToPullAndRecovers(t *testing.T) {
 	must(err)
 	defer pool.Close()
 	wait("PostgreSQL", func() bool { return pool.Ping(ctx) == nil })
-	for _, name := range []string{"0001_init", "0003_site_lease_state", "0009_energy_profiles"} {
+	for _, name := range []string{"0001_init", "0003_site_lease_state", "0009_energy_profiles", "0011_processed_batch_source_evidence"} {
 		body, err := os.ReadFile("../../contracts/db/migrations/" + name + ".up.sql")
 		must(err)
 		_, err = pool.Exec(ctx, string(body))
@@ -192,7 +192,7 @@ func TestResendAfterDedupWindowStoresOnce(t *testing.T) {
 	must(err)
 	defer pool.Close()
 	wait("PostgreSQL", func() bool { return pool.Ping(ctx) == nil })
-	for _, name := range []string{"0001_init", "0003_site_lease_state", "0009_energy_profiles"} {
+	for _, name := range []string{"0001_init", "0003_site_lease_state", "0009_energy_profiles", "0011_processed_batch_source_evidence"} {
 		body, err := os.ReadFile("../../contracts/db/migrations/" + name + ".up.sql")
 		must(err)
 		_, err = pool.Exec(ctx, string(body))

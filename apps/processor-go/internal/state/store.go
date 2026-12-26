@@ -32,8 +32,9 @@ type Store struct {
 }
 
 type Batch struct {
-	ID     string
-	Events []aggregate.Event
+	ID                 string
+	Events             []aggregate.Event
+	SourceEventsSHA256 string
 }
 
 func New(pool *pgxpool.Pool, consumer string, lookback time.Duration, ratio float64, fence *leasefence.Fence) *Store {
@@ -153,8 +154,10 @@ func (s *Store) Commit(ctx context.Context, batches []Batch) ([]bool, error) {
 	err := s.Write(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		for _, index := range order {
 			batch := batches[index]
-			tag, err := tx.Exec(ctx, `INSERT INTO jammy.processed_batches (consumer, batch_id)
-				VALUES ($1, $2) ON CONFLICT DO NOTHING`, s.Consumer, batch.ID)
+			tag, err := tx.Exec(ctx, `INSERT INTO jammy.processed_batches
+				(consumer, batch_id, source_event_count, source_events_sha256)
+				VALUES ($1, $2, CASE WHEN $4::text <> '' THEN $3::integer END, NULLIF($4::text,''))
+				ON CONFLICT DO NOTHING`, s.Consumer, batch.ID, len(batch.Events), batch.SourceEventsSHA256)
 			if err != nil {
 				return err
 			}

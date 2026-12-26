@@ -71,7 +71,7 @@ func TestJetStreamProcessor(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	for _, name := range []string{"0001_init.up.sql", "0009_energy_profiles.up.sql", "0010_validate_energy_profiles.up.sql"} {
+	for _, name := range []string{"0001_init.up.sql", "0009_energy_profiles.up.sql", "0010_validate_energy_profiles.up.sql", "0011_processed_batch_source_evidence.up.sql"} {
 		schema, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contracts", "db", "migrations", name))
 		must(t, err)
 		_, err = pool.Exec(ctx, string(schema))
