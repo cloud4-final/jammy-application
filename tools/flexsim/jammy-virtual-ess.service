@@ -1,0 +1,9 @@
+[Unit]
+Description=Update the state of the JAMMY virtual ESS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/jammy-virtual-ess/current/ess_scheduler.py tick
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=10s

@@ -58,3 +58,19 @@ Bedrock 모델 호출, 권한 부여, 거점 전환 또는 설비 지시는 이 
 이 실행기는 모의 설비의 전력수지와 판정 규칙을 시험한다. 전력 지시 API와 실제 계량·정산 DB에 접근하는 기능은 없다.
 
 `flexsim -listen 127.0.0.1:18317`를 실행하면 동일 시나리오를 `POST /v1/rehearsals`로 시험한다. HTTP 경로는 `tenant-demo`를 사용하며 루프백에서만 열린다. 응답은 기존 모의 설비의 지시 결과와 ACK 이력을 제공한다.
+
+### 가상 ESS 충·방전 예약 실행
+
+`ess_scheduler.py`는 `tenant-demo/ess-demo-01`의 예정 출력, SoC 및 지시별 실행 이력을 SQLite에 보관한다. 부호는 기존 가상 설비와 같다. 양수는 방전이고 음수는 충전이다. 같은 지시 또는 승인 ID로 변경된 내용을 제출하면 거절한다. 겹치는 일정과 출력·SoC 제한을 넘는 일정을 등록할 수 없고, 실행 직전 SoC를 재검사한다.
+
+실행 위치는 가상 설비와 같은 `jammy-load`의 승인된 사용자 세션이다. 버전별 디렉터리에 이 파일과 `testdata/operating-day.json`을 배치하고, `~/.local/share/jammy-virtual-ess/current`를 해당 버전으로 연결한다. `jammy-virtual-ess.service`와 `jammy-virtual-ess.timer`를 사용자 systemd에 등록한다. 접근 권한은 SSH 사용자 및 상태 디렉터리의 소유권을 따르며, 예약을 받는 HTTP 리스너는 없다.
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now jammy-virtual-ess.timer
+python3 ~/.local/share/jammy-virtual-ess/current/ess_scheduler.py status
+```
+
+예약하려면 같은 명령에서 `status` 대신 `schedule --id <지시-ID> --approval-id <승인-ID> --kind ess_discharge --power-kw 2 --start <시간대가-있는-ISO-시각> --duration-seconds 60`을 사용한다. 충전은 `ess_charge`로 지정한다. `status --id <지시-ID>`로 예약·실행·완료 상태, 출력, 에너지와 종료 SoC를 확인한다. 타이머 실행이 오래 비면 실행 중이던 지시는 중단되고 지나간 시작은 만료된다.
+
+중지할 때는 `systemctl --user disable --now jammy-virtual-ess.timer`를 실행한다. 이 서비스의 상태와 출력은 가상 ESS용이다. 실물 장비 제어, 운영 계량 송신, 포털의 서명 지시는 별도의 경로를 사용한다.

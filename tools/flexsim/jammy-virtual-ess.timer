@@ -1,0 +1,11 @@
+[Unit]
+Description=Run scheduled commands for the JAMMY virtual ESS
+
+[Timer]
+OnStartupSec=2s
+OnUnitInactiveSec=5s
+AccuracySec=1s
+Unit=jammy-virtual-ess.service
+
+[Install]
+WantedBy=timers.target
