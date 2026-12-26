@@ -91,6 +91,7 @@ impl Env {
             "0002_direct_db_xid_cursor",
             "0003_site_lease_state",
             "0009_energy_profiles",
+            "0011_processed_batch_source_evidence",
         ] {
             let sql = std::fs::read_to_string(format!("{migrations}{name}.up.sql")).unwrap();
             client.batch_execute(&sql).await.unwrap();
