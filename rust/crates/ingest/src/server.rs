@@ -317,6 +317,15 @@ impl Intake {
         config: Config,
         backend: Arc<dyn Backend>,
         lease: Option<Gate<Database>>,
+        metrics: &Metrics,
+    ) -> anyhow::Result<Self> {
+        Self::with_flex_lease(config, backend, lease, None, metrics)
+    }
+
+    pub fn with_flex_lease(
+        config: Config,
+        backend: Arc<dyn Backend>,
+        lease: Option<Gate<Database>>,
         flex_lease: Option<Gate<Database>>,
         metrics: &Metrics,
     ) -> anyhow::Result<Self> {

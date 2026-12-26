@@ -83,7 +83,7 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
             fence,
         }),
     };
-    let intake = Intake::new(settings.intake, backend, lease, flex_lease, metrics)?;
+    let intake = Intake::with_flex_lease(settings.intake, backend, lease, flex_lease, metrics)?;
     let checked = intake.clone();
     let admin =
         Admin::new(metrics.clone()).check("store", move || std::future::ready(checked.ready()));
