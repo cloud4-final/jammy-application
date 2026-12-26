@@ -1,113 +1,177 @@
-const byId = (id) => document.getElementById(id);
+const byId = id => document.getElementById(id);
 const form = byId("schedule");
-const target = byId("target");
-const approval = byId("approve");
-const refresh = byId("refresh");
-const loadRun = byId("load-run");
-const dateString = (value) => new Date(value).toISOString().replace(".000Z", "Z");
-const localMinute = (value) => {
+const lookup = byId("schedule-lookup");
+const lookupId = byId("lookup-id");
+const choice = [...form.querySelectorAll('input[name="target"]')];
+const controls = [byId("approve"), byId("refresh"), byId("load-run"), ...choice];
+const receipt = byId("receipt");
+const message = byId("message");
+const currentTarget = () => form.elements.target.value;
+const dateString = value => new Date(value).toISOString().replace(".000Z", "Z");
+const localMinute = value => {
   const date = new Date(value);
   return new Date(date.valueOf() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
-  (byte) => byte.toString(16).padStart(2, "0")).join("");
+  byte => byte.toString(16).padStart(2, "0")).join("");
+const localTime = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+const energyFormat = new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 6});
+const percentFormat = new Intl.NumberFormat("ko-KR", {maximumFractionDigits: 1});
+const states = {
+  queued: ["예약됨", "info"], running: ["실행 중", "info"], completed: ["실행 종료", "ok"],
+  late: ["마감 초과", "warn"], failed: ["실행 실패", "bad"], expired: ["만료", "warn"],
+  interrupted: ["중단됨", "warn"], soc_limit: ["충전 잔량 한도", "warn"],
+};
+const errors = {
+  site_fenced: "현재 거점에서는 새 일정을 승인할 수 없습니다.",
+  lease_unavailable: "활성 거점을 확인하지 못했습니다. 잠시 뒤 다시 시도하세요.",
+  scheduling_unavailable: "예약 서비스에 연결하지 못했습니다. 같은 내용으로 다시 시도할 수 있습니다.",
+};
 let last;
 
+function report(text, error = false) {
+  message.textContent = text;
+  message.dataset.error = String(error);
+}
+
 function selectTarget() {
-  const ess = target.value === "ess";
+  const ess = currentTarget() === "ess";
   for (const [fields, enabled] of [[byId("ess-fields"), ess], [byId("d1-fields"), !ess]]) {
     fields.hidden = !enabled;
     fields.disabled = !enabled;
   }
   byId("start").step = ess ? 1 : 60;
-  byId("lookup-id").value = "";
-  byId("receipt").replaceChildren();
-  byId("message").textContent = "";
+  lookupId.value = "";
+  receipt.hidden = true;
+  byId("receipt-empty").hidden = false;
+  report("");
 }
 
-function show(result) {
+function entry(label, value, unit, actual = false) {
+  const row = document.createElement("div");
+  const name = document.createElement("dt");
+  const content = document.createElement("dd");
+  name.textContent = label;
+  content.textContent = value;
+  if (unit) {
+    const suffix = document.createElement("small");
+    suffix.textContent = unit;
+    content.append(suffix);
+  }
+  if (actual) row.dataset.actual = "true";
+  row.append(name, content);
+  return row;
+}
+
+function showComparison(run, requested, actual) {
+  const comparison = byId("energy-comparison");
+  comparison.hidden = !(requested > 0 && actual != null);
+  if (comparison.hidden) return;
+  const percent = actual / requested * 100;
+  byId("energy-ratio").textContent = percentFormat.format(percent) + "%";
+  byId("energy-meter").value = Math.min(100, percent);
+  const delay = run.started_at ? (Date.parse(run.started_at) - Date.parse(run.start)) / 1000 : 0;
+  const difference = actual - requested;
+  comparison.dataset.variance = String(run.status === "completed" && Math.abs(difference) >= 0.0000005);
+  byId("energy-note").textContent = delay > 0 ? "예정 시각보다 " + delay + "초 늦게 시작" : "";
+}
+
+function show(result, target) {
   const run = result.schedule ?? result;
-  const energy = run.energy_kwh;
+  const ess = target === "ess";
   const start = run.start ?? run.scheduled_at;
+  const actual = Number.isFinite(run.energy_kwh) && run.started_at ? Math.abs(run.energy_kwh) : null;
   const planned = run.end && start && Number.isFinite(run.power_kw)
     ? Math.abs(run.power_kw) * (Date.parse(run.end) - Date.parse(start)) / 3600000 : null;
-  const number = (value, unit) => Number.isFinite(value) ? `${Number(value.toFixed(6))} ${unit}` : null;
-  const states = {queued:"예약됨", running:"실행 중", completed:"완료", late:"마감 초과",
-    failed:"실패", expired:"만료", interrupted:"중단됨", soc_limit:"충전 잔량 한도로 중단"};
-  const labels = [
-    ["조회 ID", run.instruction_id ?? run.run_id],
-    ["상태", states[run.status ?? run.state] ?? run.status ?? run.state],
-    ["동작", result.virtual ? (run.power_kw < 0 ? "충전" : "방전") : null],
-    ["원래 예정 시각", run.original_at],
-    ["예약 시각", start],
-    ["실제 시작", run.started_at],
-    ["실제 종료", run.finished_at],
-    ["요청 에너지", number(planned, "kWh")],
-    ["실행 에너지", Number.isFinite(energy) ? number(Math.abs(energy), "kWh") : null],
-    ["종료 충전 잔량", number(run.final_soc, "%")],
-    ["집계 그룹", run.result?.groups],
-    ["집계 해시", run.result?.groups_sha256],
+  const state = run.status ?? run.state;
+  const [label, tone] = states[state] ?? [state ?? "상태 미확인", "mute"];
+  byId("receipt-title").textContent = ess
+    ? (run.power_kw < 0 ? "가상 ESS 충전" : "가상 ESS 방전") : "D1 Iceberg 집계 점검";
+  byId("receipt-id").textContent = run.instruction_id ?? run.run_id ?? "";
+  byId("receipt-state").textContent = label;
+  byId("receipt-state").className = "tag " + tone;
+
+  const metrics = ess
+    ? [["요청 에너지", planned, "kWh"], ["실행 에너지", actual, "kWh"], ["종료 충전 잔량", run.final_soc, "%"]]
+    : [["집계 그룹", run.result?.groups, "개"], ["예약 변경", run.history?.length, "건"]];
+  const values = metrics.filter(([, value]) => Number.isFinite(value))
+    .map(([name, value, unit]) => entry(name, energyFormat.format(value), unit));
+  byId("receipt-metrics").replaceChildren(...values);
+  byId("receipt-metrics").hidden = values.length === 0;
+  showComparison(run, planned, actual);
+
+  const times = [
+    [ess ? "예약 시작" : "기존 예약", ess ? start : run.original_at],
+    [ess ? "예약 종료" : "변경된 예약", ess ? run.end : start],
+    ["실제 시작", run.started_at, true], ["실제 종료", run.finished_at, true],
   ];
-  const list = byId("receipt");
-  list.replaceChildren();
-  for (const [label, value] of labels) {
-    if (value == null) continue;
-    const name = document.createElement("dt");
-    const content = document.createElement("dd");
-    name.textContent = label;
-    content.textContent = value;
-    list.append(name, content);
-  }
+  byId("receipt-times").replaceChildren(...times.map(([name, value, observed]) =>
+    entry(name, value ? localTime.format(new Date(value)) : "—", null, observed && Boolean(value))));
+  byId("receipt-details").hidden = !run.result?.groups_sha256;
+  byId("receipt-hash").textContent = run.result?.groups_sha256 ?? "";
+  byId("receipt-empty").hidden = true;
+  receipt.hidden = false;
 }
 
 async function request(command, then) {
-  approval.disabled = refresh.disabled = loadRun.disabled = true;
-  const message = byId("message");
-  message.textContent = "처리 중입니다.";
+  if (controls[0].disabled) return;
+  controls.forEach(control => { control.disabled = true; });
+  report("처리 중입니다.");
   try {
-    const response = await fetch("/api/flex-schedules", {method:"POST", credentials:"same-origin",
-      headers:{"Content-Type":"application/json"}, body:JSON.stringify(command)});
+    const response = await fetch("/api/flex-schedules", {method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(command)});
     if (response.status === 401) {
       location.assign("/flex-schedules");
       return;
     }
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? result.title ?? "예약을 확인할 수 없습니다.");
-    show(result);
+    const code = result.type?.split(/[:/]/).at(-1);
+    if (!response.ok) throw new Error(errors[code] ?? result.error ?? "예약 요청을 처리하지 못했습니다.");
+    show(result, command.target);
     then?.(result);
-    message.textContent = (result.ack ?? result.scheduler_ack) === "duplicate"
-      ? "이미 접수된 승인입니다." : "예약 상태를 확인했습니다.";
+    const ack = result.ack ?? result.scheduler_ack;
+    report(ack === "duplicate" ? "이미 접수된 승인입니다."
+      : command.operation === "approve" ? "승인을 접수했습니다. 작업 실행 후 상태를 다시 조회할 수 있습니다." : "");
   } catch (error) {
-    message.textContent = error.message;
+    report(error instanceof TypeError ? "예약 서비스에 연결하지 못했습니다." : error.message, true);
   } finally {
-    approval.disabled = refresh.disabled = loadRun.disabled = false;
+    controls.forEach(control => { control.disabled = false; });
   }
 }
 
-target.addEventListener("change", selectTarget);
-refresh.addEventListener("click", () => {
-  const id = byId("lookup-id").value.trim();
-  if (id) request({operation:"status", target:target.value, id});
+choice.forEach(input => input.addEventListener("change", selectTarget));
+lookup.addEventListener("submit", event => {
+  event.preventDefault();
+  const id = lookupId.value.trim();
+  if (id) request({operation: "status", target: currentTarget(), id});
 });
-loadRun.addEventListener("click", () => {
+byId("load-run").addEventListener("click", () => {
   const id = byId("run-id").value.trim();
-  if (id) request({operation:"status", target:"d1", id}, (result) => {
+  if (!id) {
+    byId("run-id").reportValidity();
+    return;
+  }
+  request({operation: "status", target: "d1", id}, result => {
     if (result.scheduled_at) byId("previous").value = localMinute(result.scheduled_at);
+    lookupId.value = id;
   });
 });
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", event => {
   event.preventDefault();
   const data = new FormData(form);
-  const start = dateString(data.get("start"));
-  const common = {operation:"approve", target:target.value, start};
-  const command = target.value === "ess"
-    ? {...common, kind:data.get("kind"), power_kw:Number(data.get("power")), duration_seconds:Number(data.get("duration"))}
-    : {...common, id:data.get("run_id").trim(), previous:dateString(data.get("previous"))};
+  const target = currentTarget();
+  const common = {operation: "approve", target, start: dateString(data.get("start"))};
+  const command = target === "ess"
+    ? {...common, kind: data.get("kind"), power_kw: Number(data.get("power")), duration_seconds: Number(data.get("duration"))}
+    : {...common, id: data.get("run_id").trim(), previous: dateString(data.get("previous"))};
   const key = JSON.stringify(command);
-  if (last?.key !== key) last = {key, approval_id:newId()};
+  if (last?.key !== key) last = {key, approval_id: newId()};
   command.approval_id = last.approval_id;
-  if (target.value === "ess") command.id = last.approval_id;
-  byId("lookup-id").value = command.id;
+  if (target === "ess") command.id = last.approval_id;
+  lookupId.value = command.id;
   request(command, () => { byId("confirm").checked = false; });
 });
 selectTarget();
