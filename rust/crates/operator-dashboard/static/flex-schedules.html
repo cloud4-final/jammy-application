@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>설비·작업 예약 · JAMMY</title>
+  <link rel="stylesheet" href="/static/shared.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/flex-schedules.js" defer></script>
+</head>
+<body>
+  <main class="appmain">
+    <section class="panel" aria-labelledby="heading">
+      <a href="/">운영자 콘솔</a>
+      <h1 id="heading">설비·작업 예약</h1>
+      <form id="schedule">
+        <label for="target">작업</label>
+        <select id="target" name="target">
+          <option value="ess">가상 ESS 충·방전</option>
+          <option value="d1">D1 Iceberg 집계 점검 시각 변경</option>
+        </select>
+        <fieldset id="ess-fields">
+          <legend>가상 ESS</legend>
+          <label for="kind">동작</label>
+          <select id="kind" name="kind"><option value="ess_discharge">방전</option><option value="ess_charge">충전</option></select>
+          <label for="power">출력 (kW)</label>
+          <input id="power" name="power" type="number" min="0.001" max="60" step="0.001" required>
+          <label for="duration">예정 유지 시간 (초)</label>
+          <input id="duration" name="duration" type="number" min="10" max="3600" required>
+        </fieldset>
+        <fieldset id="d1-fields" hidden disabled>
+          <legend>D1 집계 점검</legend>
+          <label for="run-id">예약 회차 ID</label>
+          <input id="run-id" name="run_id" maxlength="80" required>
+          <label for="previous">현재 예정 시각</label>
+          <input id="previous" name="previous" type="datetime-local" step="60" required>
+          <button id="load-run" class="btn" type="button">현재 예약 확인</button>
+        </fieldset>
+        <label for="start">새 시작 시각 (현재 기기 시간대)</label>
+        <input id="start" name="start" type="datetime-local" step="1" required>
+        <label><input id="confirm" type="checkbox" required> 입력한 지시의 실행을 승인합니다.</label>
+        <button id="approve" class="btn primary" type="submit">승인하고 예약</button>
+      </form>
+      <p id="message" role="status"></p>
+      <label for="lookup-id">상태 조회 ID</label>
+      <input id="lookup-id" maxlength="96">
+      <button id="refresh" class="btn" type="button">실행 상태 확인</button>
+      <dl id="receipt"></dl>
+    </section>
+  </main>
+</body>
+</html>

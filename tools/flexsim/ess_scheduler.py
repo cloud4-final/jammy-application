@@ -188,6 +188,18 @@ class Scheduler:
                 result["schedule"] = self.job(row)
             return result
 
+    def receipt(self, identifier):
+        path = self.state_dir / "ess.sqlite3"
+        connection = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=4)
+        connection.row_factory = sqlite3.Row
+        try:
+            row = connection.execute("SELECT * FROM schedules WHERE instruction_id=?", (identifier,)).fetchone()
+            if row is None:
+                raise ScheduleError("Unknown instruction ID")
+            return {"asset_id": ASSET, "tenant_id": TENANT, "virtual": True, "schedule": self.job(row)}
+        finally:
+            connection.close()
+
 
 def main():
     os.umask(0o077)
@@ -201,7 +213,9 @@ def main():
     schedule.add_argument("--power-kw", type=float, required=True)
     schedule.add_argument("--start", type=timestamp, required=True)
     schedule.add_argument("--duration-seconds", type=int, required=True)
-    commands.add_parser("status").add_argument("--id")
+    status = commands.add_parser("status")
+    status.add_argument("--id")
+    status.add_argument("--passive", action="store_true")
     commands.add_parser("tick")
     args = parser.parse_args()
     try:
@@ -210,6 +224,10 @@ def main():
         if args.command == "schedule":
             result = controller.queue(args.id, args.approval_id, args.kind, args.power_kw,
                                       args.start, args.duration_seconds, now)
+        elif args.command == "status" and args.passive:
+            if not args.id:
+                raise ScheduleError("An instruction ID is required for a passive receipt")
+            result = controller.receipt(args.id)
         else:
             result = controller.status(now, getattr(args, "id", None))
     except (OSError, ValueError, sqlite3.Error, KeyError, TypeError) as error:

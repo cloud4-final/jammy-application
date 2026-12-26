@@ -45,6 +45,12 @@ class SchedulerTest(unittest.TestCase):
         with self.assertRaisesRegex(ScheduleError, "already bound"):
             self.schedule("other", "decision-1")
 
+    def test_passive_receipt_cannot_start_a_command(self):
+        self.schedule()
+        self.assertEqual(self.scheduler.receipt("discharge-1")["schedule"]["status"], "queued")
+        self.scheduler.status(self.now + 30)
+        self.assertEqual(self.scheduler.receipt("discharge-1")["schedule"]["status"], "running")
+
     def test_prevents_overlap_and_checks_combined_soc(self):
         self.schedule(power=60, duration=600)
         with self.assertRaisesRegex(ScheduleError, "time window"):
