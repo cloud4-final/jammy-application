@@ -726,17 +726,17 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "정산 근거",
         "미게시",
         "감축 미달 · -1.000 kW",
-        "과감축 · +0.338 kW",
+        "요청 초과 · +0.338 kW",
         "data-instruction=\"mwgl32-example\"",
         "data-target=\"2.340\"",
         "data-average=\"2.002\"",
     ] {
         assert!(html.body.contains(text), "missing {text}");
     }
-    assert!(!html.body.contains("과감축 · +0.500 kW"));
+    assert!(!html.body.contains("요청 초과 · +0.500 kW"));
     let csv = client.get("/reports.csv").await;
     assert_eq!(csv.status, 200);
-    assert!(csv.body.contains("이행,시험용 샘플,+0.338,과감축"));
+    assert!(csv.body.contains("이행,시험용 샘플,+0.338,요청 초과"));
     assert!(csv.body.contains("보류,시험용 샘플,,미확인"));
     let raw = client.get("/reports/latest").await;
     assert_eq!(raw.status, 200);
