@@ -81,7 +81,7 @@ fn metrics() -> Metrics {
 
 fn intake(config: Config, backend: Arc<Fake>) -> (Intake, Metrics) {
     let metrics = metrics();
-    let intake = Intake::new(config, backend, None, &metrics).unwrap();
+    let intake = Intake::new(config, backend, None, None, &metrics).unwrap();
     intake.set_ready(true);
     (intake, metrics)
 }
@@ -586,7 +586,7 @@ async fn maintain_tolerates_transient_check_failure() {
         entered,
         results: results.into(),
     };
-    let intake = Intake::new(config(), Arc::new(backend), None, &metrics()).unwrap();
+    let intake = Intake::new(config(), Arc::new(backend), None, None, &metrics()).unwrap();
     let stop = CancellationToken::new();
     tokio::spawn(intake.clone().maintain(stop.clone()));
     let script = [

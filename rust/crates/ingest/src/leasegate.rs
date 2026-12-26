@@ -16,6 +16,7 @@ pub trait RenewalAge: Send + Sync {
 pub struct Database {
     pub pool: Pool,
     pub site_id: String,
+    pub active_primary_only: bool,
 }
 
 impl RenewalAge for Database {
@@ -24,8 +25,10 @@ impl RenewalAge for Database {
         let row = client
             .query_opt(
                 "SELECT EXTRACT(EPOCH FROM clock_timestamp() - renewed_at)::float8
-                 FROM jammy.site_lease_state WHERE site_id = $1",
-                &[&self.site_id],
+                 FROM jammy.site_lease_state WHERE site_id = $1
+                 AND (NOT $2::boolean OR (holder AND NOT fenced AND NOT pg_is_in_recovery()
+                     AND renewed_at <= clock_timestamp()))",
+                &[&self.site_id, &self.active_primary_only],
             )
             .await?;
         client.keep();
@@ -44,14 +47,24 @@ pub struct Gate<S> {
     source: S,
     grace: Duration,
     state: Mutex<State>,
+    permit_read_error: bool,
 }
 
 impl<S: RenewalAge> Gate<S> {
     pub fn new(source: S, grace: Duration) -> Self {
+        Self::with_policy(source, grace, true)
+    }
+
+    pub fn strict(source: S, grace: Duration) -> Self {
+        Self::with_policy(source, grace, false)
+    }
+
+    fn with_policy(source: S, grace: Duration, permit_read_error: bool) -> Self {
         Self {
             source,
             grace,
             state: Mutex::default(),
+            permit_read_error,
         }
     }
 
@@ -70,10 +83,17 @@ impl<S: RenewalAge> Gate<S> {
                     state.fresh_until = None;
                     stale()
                 }
-                _ if state.fresh_until.is_some_and(|until| now < until) => None,
+                _ if self.permit_read_error
+                    && state.fresh_until.is_some_and(|until| now < until) =>
+                {
+                    None
+                }
                 Ok(Err(error)) => Some(format!("{error:#}")),
                 Err(_) => Some("lease read timed out".to_owned()),
             };
+        }
+        if !self.permit_read_error && state.fresh_until.is_some_and(|until| now >= until) {
+            return Err("site lease renewal is too old".into());
         }
         state.rejection.clone().map_or(Ok(()), Err)
     }
@@ -123,6 +143,22 @@ mod tests {
         tokio::time::advance(Duration::from_secs(seconds)).await;
         *gate.source.reply.lock().unwrap() = reply;
         gate.check().await.is_ok()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn strict_gate_rejects_standby_and_failed_reads() {
+        let source = Fake {
+            reply: StdMutex::new(Reply::Missing),
+            reads: AtomicUsize::new(0),
+        };
+        let gate = Gate::strict(source, Duration::from_secs(10));
+        assert!(gate.check().await.is_err());
+        assert!(after(&gate, 1, Reply::Age(1)).await);
+        assert!(!after(&gate, 1, Reply::Fail).await);
+        assert!(after(&gate, 1, Reply::Age(9)).await);
+        tokio::time::advance(Duration::from_millis(999)).await;
+        assert!(gate.check().await.is_ok());
+        assert!(!after(&gate, 1, Reply::Missing).await);
     }
 
     #[tokio::test(start_paused = true)]
