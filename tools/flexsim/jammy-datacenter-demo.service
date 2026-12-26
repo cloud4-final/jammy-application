@@ -1,0 +1,11 @@
+[Unit]
+Description=JAMMY data-center demo workload scheduler
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/jammy-virtual-resource-control/datacenter_scheduler.py tick
+NoNewPrivileges=true
+CPUQuota=10%
+MemoryMax=64M
+TimeoutStartSec=10s
+UMask=0077

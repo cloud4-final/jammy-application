@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the JAMMY data-center demo queue once per minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -58,3 +58,13 @@ Bedrock 모델 호출, 권한 부여, 거점 전환 또는 설비 지시는 이 
 이 실행기는 모의 설비의 전력수지와 판정 규칙을 시험한다. 전력 지시 API와 실제 계량·정산 DB에 접근하는 기능은 없다.
 
 `flexsim -listen 127.0.0.1:18317`를 실행하면 동일 시나리오를 `POST /v1/rehearsals`로 시험한다. HTTP 경로는 `tenant-demo`를 사용하며 루프백에서만 열린다. 응답은 기존 모의 설비의 지시 결과와 ACK 이력을 제공한다.
+
+### 데이터센터 시험 작업 스케줄러
+
+`jammy-load`에서 `datacenter_scheduler.py`, `testdata/operating-day.json`을 기존 `~/jammy-virtual-resource-control` 아래에 놓는다. 제공한 service와 timer를 같은 계정의 `~/.config/systemd/user`에 설치한 뒤 `systemctl --user daemon-reload` 및 `systemctl --user enable --now jammy-datacenter-demo.timer`를 실행한다. 신규 네트워크 리스너는 없다.
+
+1. `python3 datacenter_scheduler.py queue RUN START DEADLINE`으로 정해진 시험 입력을 처리할 작업 한 건을 예약한다. 시각은 시간대가 있는 ISO 8601을 사용하고 시작은 분 경계에 맞춘다.
+2. `python3 datacenter_scheduler.py move RUN SCENARIO.json`은 같은 작업을 대상으로 한 `tenant-demo`의 단일 승인 지시를 기존 모의 설비의 루프백 API에서 검증한다. 모의 ACK, 작업 시작 시각과 마감 검증이 일치하면 예약을 갱신한다. 같은 지시의 재시도는 `duplicate`를 반환한다.
+3. `python3 datacenter_scheduler.py status RUN`에서 원래 시각과 이동 시각, 실제 시작·완료, 입력 해시와 처리 건수를 조회한다. 실행 시한이 지나면 작업을 만료 처리한다. SQLite 기록은 `~/.local/state/jammy-datacenter-demo`에 보존되고, 작업은 고정한 시험 파일만 처리한다.
+
+원복은 `systemctl --user disable --now jammy-datacenter-demo.timer`로 새 작업 실행만 중단한다. 큐 파일은 증빙으로 보존한다. 운영 서명 지시와 고객 작업 스케줄러는 이 시험 경로의 대상 범위 밖이다.
