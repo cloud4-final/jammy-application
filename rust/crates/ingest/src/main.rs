@@ -45,18 +45,31 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
     let metrics = &telemetry.metrics;
     let common = settings.common;
     let mut lease = None;
+    let mut flex_lease = None;
     let backend: Arc<dyn Backend> = match settings.backend {
         BackendSettings::JetStream {
             options,
             lease_grace,
+            flex_lease_max_age,
         } => {
             metrics.nats_events()?;
             if let Some(grace) = lease_grace {
                 let source = Database {
                     pool: dbx::open()?,
                     site_id: common.site_id.clone(),
+                    active_primary_only: false,
                 };
                 lease = Some(Gate::new(source, grace));
+            }
+            if let Some(max_age) = flex_lease_max_age {
+                flex_lease = Some(Gate::strict(
+                    Database {
+                        pool: dbx::open()?,
+                        site_id: common.site_id.clone(),
+                        active_primary_only: true,
+                    },
+                    max_age,
+                ));
             }
             Arc::new(sinkjs::Sink::new(
                 natsx::connect().await?,
@@ -70,7 +83,7 @@ async fn serve(settings: Settings, telemetry: &Telemetry, stop: CancellationToke
             fence,
         }),
     };
-    let intake = Intake::new(settings.intake, backend, lease, metrics)?;
+    let intake = Intake::with_flex_lease(settings.intake, backend, lease, flex_lease, metrics)?;
     let checked = intake.clone();
     let admin =
         Admin::new(metrics.clone()).check("store", move || std::future::ready(checked.ready()));

@@ -22,6 +22,7 @@ pub enum BackendSettings {
     JetStream {
         options: Options,
         lease_grace: Option<Duration>,
+        flex_lease_max_age: Option<Duration>,
     },
     Database {
         fence: Option<Fence>,
@@ -44,6 +45,22 @@ fn lease_gate() -> Result<Option<Duration>> {
         Ok(grace) if !grace.is_zero() => Ok(Some(grace)),
         _ => bail!("INGEST_LEASE_GATE_SECONDS must be a positive integer"),
     }
+}
+
+fn flex_lease_max_age(pipeline: &str) -> Result<Option<Duration>> {
+    if !boolean("INGEST_FLEX_ACTIVE_LEASE", "false")? {
+        return Ok(None);
+    }
+    if pipeline != "jetstream" {
+        bail!("INGEST_FLEX_ACTIVE_LEASE requires the JetStream ingest backend");
+    }
+    dbx::Settings::load()?;
+    let max_age = duration("LEASE_FENCE_SECONDS", "10")?;
+    let ttl = duration("LEASE_TTL_SECONDS", "15")?;
+    if max_age.is_zero() || max_age >= ttl {
+        bail!("LEASE_FENCE_SECONDS must be positive and less than LEASE_TTL_SECONDS");
+    }
+    Ok(Some(max_age))
 }
 
 impl Settings {
@@ -88,6 +105,7 @@ impl Settings {
             quarantine_replicas: replicas("QUARANTINE_REPLICAS", &raw_replicas.to_string())?,
             publish_retry_total: positive_duration("PUBLISH_RETRY_TOTAL", "3s")?,
         };
+        let flex_lease_max_age = flex_lease_max_age(&common.pipeline_mode)?;
         let backend = if common.pipeline_mode == "jetstream" {
             options.retention = match lookup("JS_RETENTION", "limits")?.as_str() {
                 "limits" => RetentionPolicy::Limits,
@@ -117,6 +135,7 @@ impl Settings {
             BackendSettings::JetStream {
                 options,
                 lease_grace: lease_gate()?,
+                flex_lease_max_age,
             }
         } else {
             dbx::Settings::load()?;
@@ -138,6 +157,7 @@ impl Settings {
             BackendSettings::JetStream {
                 options,
                 lease_grace,
+                flex_lease_max_age,
             } => tracing::info!(
                 version,
                 mode = self.common.pipeline_mode,
@@ -157,6 +177,7 @@ impl Settings {
                 js_max_bytes = options.max_bytes,
                 publish_retry_total = ?options.publish_retry_total,
                 lease_gate = ?lease_grace.unwrap_or_default(),
+                flex_active_lease = flex_lease_max_age.is_some(),
                 "ingest started"
             ),
             BackendSettings::Database { fence } => tracing::info!(

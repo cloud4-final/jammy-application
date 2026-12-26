@@ -197,6 +197,7 @@ struct Inner {
     ready: AtomicBool,
     draining: AtomicBool,
     lease: Option<Gate<Database>>,
+    flex_lease: Option<Gate<Database>>,
     instruments: Instruments,
 }
 
@@ -318,6 +319,16 @@ impl Intake {
         lease: Option<Gate<Database>>,
         metrics: &Metrics,
     ) -> anyhow::Result<Self> {
+        Self::with_flex_lease(config, backend, lease, None, metrics)
+    }
+
+    pub fn with_flex_lease(
+        config: Config,
+        backend: Arc<dyn Backend>,
+        lease: Option<Gate<Database>>,
+        flex_lease: Option<Gate<Database>>,
+        metrics: &Metrics,
+    ) -> anyhow::Result<Self> {
         config.validate_budget()?;
         Ok(Self(Arc::new(Inner {
             slots: Semaphore::new(config.inflight),
@@ -328,6 +339,7 @@ impl Intake {
             ready: AtomicBool::new(false),
             draining: AtomicBool::new(false),
             lease,
+            flex_lease,
         })))
     }
 
@@ -583,6 +595,22 @@ impl Inner {
             if error.status == 413 { too_large(error.message) } else { bad_request(error.message) }
         })?;
         self.instruments.decompressed.inc_by(raw_len as u64);
+        if let Some(lease) = &self.flex_lease
+            && envelope
+                .events
+                .iter()
+                .any(|event| matches!(event.profile.as_str(), "ess" | "datacenter"))
+            && let Err(error) = lease.check().await
+        {
+            self.instruments.gate_rejected.inc();
+            tracing::debug!(
+                status = 503,
+                reason = "flex_lease_inactive",
+                error,
+                "Batch rejected"
+            );
+            return Err(unavailable());
+        }
         let batch = Batch {
             protobuf: media
                 .split(';')
