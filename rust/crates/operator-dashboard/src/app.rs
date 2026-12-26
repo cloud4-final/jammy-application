@@ -23,6 +23,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::cache::Cache;
+use crate::lineage::{Catalog, settlement_digest};
 use crate::queries::{self, StoredInstruction};
 use crate::query;
 use crate::settings::Settings;
@@ -32,7 +33,7 @@ pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const CACHE_TTL: Duration = Duration::from_secs(1);
 const TREND_CACHE_TTL: Duration = Duration::from_secs(30);
-const PAGES: [&str; 13] = [
+const PAGES: [&str; 15] = [
     "/",
     LOGIN,
     LOGOUT,
@@ -46,9 +47,16 @@ const PAGES: [&str; 13] = [
     "/api/session",
     "/api/system",
     "/api/audit",
+    "/settlement-lineage",
+    "/api/settlement-lineage",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
-const PRIVATE_ASSETS: [&str; 2] = ["index.html", "app.js"];
+const PRIVATE_ASSETS: [&str; 4] = [
+    "index.html",
+    "app.js",
+    "settlement-lineage.html",
+    "settlement-lineage.js",
+];
 const LOGIN_HEAD: &str = r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/shared.css">
 <link rel="stylesheet" href="/static/app.css">
@@ -61,7 +69,7 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 12] = [
+const ASSETS: [Asset; 14] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
@@ -71,6 +79,16 @@ const ASSETS: [Asset; 12] = [
         name: "shared.css",
         media: "text/css; charset=utf-8",
         data: include_bytes!("../static/shared.css"),
+    },
+    Asset {
+        name: "settlement-lineage.html",
+        media: "text/html; charset=utf-8",
+        data: include_bytes!("../static/settlement-lineage.html"),
+    },
+    Asset {
+        name: "settlement-lineage.js",
+        media: "text/javascript; charset=utf-8",
+        data: include_bytes!("../static/settlement-lineage.js"),
     },
     Asset {
         name: "app.css",
@@ -130,6 +148,7 @@ struct Inner {
     settings: Settings,
     login: Login,
     proxy: Proxy,
+    catalog: Option<Catalog>,
     duration: HistogramVec,
 }
 
@@ -283,7 +302,7 @@ impl App {
 
     pub fn with_basis(
         pool: Pool,
-        settings: Settings,
+        mut settings: Settings,
         metrics: &Metrics,
         basis: Box<dyn Basis>,
     ) -> Result<Self> {
@@ -300,12 +319,18 @@ impl App {
             home,
         };
         let login = Login::new(site, settings.session_key);
+        let catalog = settings
+            .settlement_lineage
+            .take()
+            .map(Catalog::new)
+            .transpose()?;
         Ok(Self(Arc::new(Inner {
             cache: Cache::default(),
             pool,
             settings,
             login,
             proxy,
+            catalog,
             duration: metrics.http_duration()?,
         })))
     }
@@ -335,7 +360,9 @@ async fn handle(State(App(app)): State<App>, request: Request) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    if path.is_some_and(|path| path == "/" || path.starts_with("/api/")) {
+    if path.is_some_and(|path| {
+        matches!(path.as_str(), "/" | "/settlement-lineage") || path.starts_with("/api/")
+    }) {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     app.duration
@@ -413,16 +440,44 @@ impl Inner {
         let rest = &path[matched.len()..];
         match matched {
             "/" => asset(parts, "index.html"),
+            "/settlement-lineage" if self.catalog.is_some() => {
+                asset(parts, "settlement-lineage.html")
+            }
+            "/settlement-lineage" => detail(404, "Resource not found"),
+            "/api/settlement-lineage" => self.settlement_lineage(parts).await,
             "/static/" => asset(parts, rest.trim_start_matches('/')),
             "/api/session" => {
                 let portal = &self.settings.business_portal;
-                let session = json!({
+                let mut session = json!({
                     "user": user.name, "session": user.session, "business_portal": portal,
                     "recovery_center": self.settings.recovery_center,
                 });
+                if self.catalog.is_some() {
+                    session["settlement_lineage"] = json!(true);
+                }
                 json_response(200, "application/json", &session)
             }
             _ => self.query(parts, matched, rest).await,
+        }
+    }
+
+    async fn settlement_lineage(&self, parts: &Parts) -> Response {
+        let Some(catalog) = &self.catalog else {
+            return detail(404, "Resource not found");
+        };
+        let raw = parts.uri.query().unwrap_or_default();
+        let id = query::last(raw, "id");
+        let Some(id) = id.as_deref().filter(|id| settlement_digest(id).is_some()) else {
+            return detail(400, "A SHA-256 settlement ID is required");
+        };
+        match catalog.lookup(id).await {
+            Ok(result) => json_response(200, "application/json", &result),
+            Err(_) => problem(
+                503,
+                "lineage_unavailable",
+                "Unable to verify settlement lineage",
+                None,
+            ),
         }
     }
 

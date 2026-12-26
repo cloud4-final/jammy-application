@@ -121,6 +121,9 @@ instruction-api does not connect to NATS.
 | --- | --- | --- | --- |
 | `DASHBOARD_USERS_FILE` | — | Yes | Path to a JSON object mapping non-empty usernames (without `:`) to non-empty Basic auth passwords. |
 | `DASHBOARD_ASSET_SITES_FILE` | Empty | No | JSON file with the same format as `PORTAL_ASSET_SITES_FILE`, for every plant. Empty hides the location map. An unreadable file or a site outside the map also hides it, with a warning. Rust image only. |
+| `DASHBOARD_OPENMETADATA_ORIGIN` | Empty | No | Enables the authenticated operator settlement lineage page. Use an HTTPS origin or a loopback origin backed by an authenticated tunnel. |
+| `DASHBOARD_OPENMETADATA_EMAIL` | Empty | With origin | OpenMetadata account name restricted to read-only lineage. |
+| `DASHBOARD_OPENMETADATA_PASSWORD_FILE` | Empty | With origin | Path to the server-side secret file for the lineage reader. The browser receives verified seal identifiers only. |
 | `DASHBOARD_HMAC_SECRET` / `DASHBOARD_HMAC_SECRET_FILE` | — | Yes | Signing secret for the fixed key ID `dashboard` when forwarding `POST /v1/instructions` to `instruction-api`. |
 | `DASHBOARD_SESSION_KEY` / `DASHBOARD_SESSION_KEY_FILE` | Empty | No | Key that signs the login cookie: 32 random bytes in base64, such as `openssl rand -base64 32`. Any other format stops startup. Empty uses a random key per process, so a restart signs everyone out and several replicas do not accept each other's logins. Give every replica the same key. Rust image only. |
 | `INSTRUCTION_API_URL` | — | Yes | Base HTTP(S) origin URL for `instruction-api` (no path, userinfo, or fragment). |
