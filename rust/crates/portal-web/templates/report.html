@@ -28,15 +28,20 @@
 {% if let Some(report) = report %}{% if !report.settlements.is_empty() %}
 <section class="card report-focus" id="report-focus" hidden aria-label="선택한 정산 근거">
 <h2 id="report-focus-title">선택한 정산</h2><p id="report-focus-period" class="muted"></p>
-<dl><div class="report-value"><dt>요청 감축량</dt><dd id="report-focus-request"></dd></div><div class="report-value" data-type="observed"><dt>관측 감축량</dt><dd id="report-focus-observed"></dd></div><div><dt>이행 판정</dt><dd><span id="report-focus-decision" class="tag"></span></dd></div><div><dt>계량 표본</dt><dd id="report-focus-samples"></dd></div></dl>
+<dl><div class="report-value"><dt>요청 감축량</dt><dd id="report-focus-request"></dd></div><div class="report-value" data-type="observed"><dt>관측 감축량</dt><dd id="report-focus-observed"></dd></div><div><dt>이행 판정</dt><dd><span id="report-focus-decision" class="tag"></span></dd></div><div><dt>목표 편차</dt><dd id="report-focus-quality"></dd></div><div><dt>계량 표본</dt><dd id="report-focus-samples"></dd></div>
+<div><dt>지시 ID</dt><dd id="report-focus-id"></dd></div><div><dt>기준 출력</dt><dd id="report-focus-baseline"></dd></div>
+<div><dt>목표 출력</dt><dd id="report-focus-target"></dd></div><div><dt>적용 구간 평균</dt><dd id="report-focus-average"></dd></div>
+<div><dt>참고 예측</dt><dd id="report-focus-forecast"></dd></div></dl>
 </section><section class="card flat report" id="settlement-rows" aria-label="정산 내역"><div class="sum"><div class="verdict"><strong class="tag{% if report.label() == "월간 정산" %} ok{% else if report.label() == "부분 집계" %} info{% else %} warn{% endif %}">{{ report.label() }}</strong><span>정산 내역 {{ report.settlements.len() }}건</span>{% if !report.coverage.complete_month %}<span class="muted">게시 범위는 월 일부입니다.</span>{% endif %}</div><div class="segments" id="report-bar">{% for row in &report.settlements %}<i data-decision="{{ self::decision(&row.decision) }}"></i>{% endfor %}</div><ul class="keys" id="report-keys"></ul></div>
 <div class="report-tools"><h2>정산 내역</h2><label id="report-filter" hidden>판정 <select id="decision-filter"><option value="">전체</option><option>이행</option><option>미이행</option><option>보류</option><option>미확인</option></select></label></div>
 <p class="empty" id="report-filter-empty" hidden>해당 판정의 정산 내역이 없습니다.</p>
 <div class="scroll"><table><thead><tr>
-<th scope="col">설비</th><th scope="col">지시 유효 구간 (KST)</th><th scope="col" class="num">요청 감축량 kW</th><th scope="col" class="num">관측 감축량 kW</th><th scope="col" class="after">이행 판정</th></tr></thead>
-<tbody>{% for row in &report.settlements %}<tr data-result="{{ self::decision(&row.decision) }}" data-samples="{% if let Some(count) = row.meter_count %}{{ count }}개{% else %}미게시{% endif %}"><td><strong>{{ row.asset_id }}</strong></td><td>{{ self::kst(&row.valid_from).replace(" KST", "") }} – {{ self::kst(&row.valid_until).replace(" KST", "") }}</td>
+<th scope="col">설비</th><th scope="col">지시 유효 구간 (KST)</th><th scope="col" class="num">요청 감축량 kW</th><th scope="col" class="num">관측 감축량 kW</th><th scope="col" class="after">이행 판정</th><th scope="col">목표 편차</th></tr></thead>
+<tbody>{% for row in &report.settlements %}{% let (deviation, quality) = row.control_quality() %}<tr data-instruction="{{ row.instruction_id.as_deref().unwrap_or("미게시") }}"
+ data-baseline="{{ self::kw(&row.baseline_kw) }}" data-target="{{ self::kw(&row.control_target()) }}"
+ data-average="{{ self::kw(&row.average_power_kw) }}" data-forecast="{% if row.forecast_version.is_some() && row.forecast_kw.is_some() %}{{ self::kw(&row.forecast_kw) }} kW · {{ row.forecast_version.as_deref().unwrap_or("") }}{% else %}미게시{% endif %}" data-result="{{ self::decision(&row.decision) }}" data-samples="{% if let Some(count) = row.meter_count %}{{ count }}개{% else %}미게시{% endif %}"><td><strong>{{ row.asset_id }}</strong></td><td>{{ self::kst(&row.valid_from).replace(" KST", "") }} – {{ self::kst(&row.valid_until).replace(" KST", "") }}</td>
 <td class="num">{{ self::kw(&row.requested_reduction_kw) }}</td>
-<td class="num">{{ self::kw(&row.observed_reduction_kw) }}</td><td class="after"><span class="tag{% if row.decision == "compliant" %} ok{% else if row.decision == "non_compliant" %} bad{% else if row.decision == "pending" %} warn{% endif %}">{{ self::decision(&row.decision) }}</span></td></tr>{% endfor %}</tbody></table></div></section>
+<td class="num">{{ self::kw(&row.observed_reduction_kw) }}</td><td class="after"><span class="tag{% if row.decision == "compliant" %} ok{% else if row.decision == "non_compliant" %} bad{% else if row.decision == "pending" %} warn{% endif %}">{{ self::decision(&row.decision) }}</span></td><td>{% if let Some(delta) = deviation %}{{ quality }} · {{ delta }} kW{% else %}{{ quality }}{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
 <script>
 {
   const rows = [...document.querySelectorAll("#settlement-rows tbody tr")];
@@ -57,7 +62,14 @@
     const verdict = row.cells[4].querySelector(".tag");
     decision.textContent = verdict.textContent;
     decision.className = verdict.className;
+    document.getElementById("report-focus-quality").textContent = text(5);
     document.getElementById("report-focus-samples").textContent = row.dataset.samples;
+    document.getElementById("report-focus-id").textContent = row.dataset.instruction;
+    document.getElementById("report-focus-forecast").textContent = row.dataset.forecast;
+    for (const name of ["baseline", "target", "average"]) {
+      const value = row.dataset[name];
+      document.getElementById("report-focus-" + name).textContent = value === "—" ? "미게시" : value + " kW";
+    }
   }
   for (const row of rows) {
     const button = document.createElement("button");

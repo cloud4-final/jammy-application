@@ -37,9 +37,10 @@ impl SettlementReport {
 
     pub(crate) fn csv(&self) -> String {
         let mut csv = String::from(
-            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분\r\n",
+            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분,목표 편차(kW),제어 결과\r\n",
         );
         for row in &self.settlements {
+            let (deviation, quality) = row.control_quality();
             let fields = [
                 csv_asset(&row.asset_id),
                 kst(&row.valid_from),
@@ -48,6 +49,8 @@ impl SettlementReport {
                 kw(&row.observed_reduction_kw),
                 decision(&row.decision).into(),
                 self.label().into(),
+                deviation.unwrap_or_default(),
+                quality.into(),
             ];
             csv.push_str(&fields.join(","));
             csv.push_str("\r\n");
@@ -105,12 +108,57 @@ struct Source {
 #[serde(default)]
 struct Settlement {
     asset_id: String,
+    instruction_id: Option<String>,
+    baseline_kw: Option<f64>,
+    average_power_kw: Option<f64>,
+    forecast_kw: Option<f64>,
+    forecast_version: Option<String>,
     valid_from: Option<DateTime<Utc>>,
     valid_until: Option<DateTime<Utc>>,
     requested_reduction_kw: Option<f64>,
     observed_reduction_kw: Option<f64>,
     meter_count: Option<u64>,
     decision: String,
+}
+
+impl Settlement {
+    fn control_quality(&self) -> (Option<String>, &'static str) {
+        match self.decision.as_str() {
+            "compliant" | "non_compliant" => {
+                control_quality(&self.requested_reduction_kw, &self.observed_reduction_kw)
+            }
+            _ => (None, "미확인"),
+        }
+    }
+
+    fn control_target(&self) -> Option<f64> {
+        Some(self.baseline_kw? - self.requested_reduction_kw?)
+    }
+}
+
+fn control_quality(
+    requested: &Option<f64>,
+    observed: &Option<f64>,
+) -> (Option<String>, &'static str) {
+    let Some((requested, observed)) = requested.zip(*observed) else {
+        return (None, "미확인");
+    };
+    if requested <= 0.0 {
+        return (None, "미확인");
+    }
+    let delta_milli = (observed * 1000.0).round() - (requested * 1000.0).round();
+    if !delta_milli.is_finite() {
+        return (None, "미확인");
+    }
+    if delta_milli == 0.0 {
+        return (Some("0.000".into()), "표시 정밀도 내 일치");
+    }
+    let label = if delta_milli > 0.0 {
+        "과감축"
+    } else {
+        "감축 미달"
+    };
+    (Some(format!("{:+.3}", delta_milli / 1000.0)), label)
 }
 
 #[derive(Deserialize)]
