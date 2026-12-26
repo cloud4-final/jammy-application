@@ -37,10 +37,10 @@ impl SettlementReport {
 
     pub(crate) fn csv(&self) -> String {
         let mut csv = String::from(
-            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분,목표 편차(kW),제어 결과\r\n",
+            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분,관측 편차(kW),관측 결과\r\n",
         );
         for row in &self.settlements {
-            let (deviation, quality) = row.control_quality();
+            let (deviation, quality) = row.observed_deviation();
             let fields = [
                 csv_asset(&row.asset_id),
                 kst(&row.valid_from),
@@ -122,10 +122,10 @@ struct Settlement {
 }
 
 impl Settlement {
-    fn control_quality(&self) -> (Option<String>, &'static str) {
+    fn observed_deviation(&self) -> (Option<String>, &'static str) {
         match self.decision.as_str() {
             "compliant" | "non_compliant" => {
-                control_quality(&self.requested_reduction_kw, &self.observed_reduction_kw)
+                observed_deviation(&self.requested_reduction_kw, &self.observed_reduction_kw)
             }
             _ => (None, "미확인"),
         }
@@ -136,7 +136,7 @@ impl Settlement {
     }
 }
 
-fn control_quality(
+fn observed_deviation(
     requested: &Option<f64>,
     observed: &Option<f64>,
 ) -> (Option<String>, &'static str) {
@@ -154,7 +154,7 @@ fn control_quality(
         return (Some("0.000".into()), "표시 정밀도 내 일치");
     }
     let label = if delta_milli > 0.0 {
-        "과감축"
+        "요청 초과"
     } else {
         "감축 미달"
     };
