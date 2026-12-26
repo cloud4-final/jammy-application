@@ -113,7 +113,7 @@ pub fn host(parts: &Parts) -> Option<&str> {
         .filter(|host| !host.is_empty())
 }
 
-fn same_origin(parts: &Parts) -> bool {
+pub(crate) fn same_origin(parts: &Parts) -> bool {
     let mut origins = parts.headers.get_all(header::ORIGIN).iter();
     let (Some(origin), None) = (origins.next(), origins.next()) else {
         return false;
@@ -127,7 +127,7 @@ fn same_origin(parts: &Parts) -> bool {
     known && rest.split(['/', '?', '#']).next() == host(parts)
 }
 
-fn is_json(headers: &HeaderMap) -> bool {
+pub(crate) fn is_json(headers: &HeaderMap) -> bool {
     let media = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())

@@ -1997,8 +1997,9 @@ for (const menu of document.querySelectorAll(".switch")) {
 
 async function showUser() {
   try {
-    const {user, session, business_portal: portal, recovery_center: recovery, settlement_lineage: lineage} = (await read("/api/session")).data;
+    const {user, session, business_portal: portal, recovery_center: recovery, settlement_lineage: lineage, flex_schedules: schedules} = (await read("/api/session")).data;
     byId("lineage-link").hidden = !lineage;
+    byId("flex-schedules-link").hidden = !schedules;
     byId("uname").textContent = user;
     byId("user").hidden = false;
     byId("logout").hidden = !session;

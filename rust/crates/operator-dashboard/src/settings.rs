@@ -19,6 +19,12 @@ pub struct LineageSettings {
     pub password_file: String,
 }
 
+pub struct FlexSettings {
+    pub origin: String,
+    pub token_file: String,
+    pub site_id: String,
+}
+
 pub struct Settings {
     pub users: Users,
     pub secret: Vec<u8>,
@@ -29,6 +35,7 @@ pub struct Settings {
     pub business_portal: String,
     pub recovery_center: String,
     pub settlement_lineage: Option<LineageSettings>,
+    pub flex_schedules: Option<FlexSettings>,
     pub session_key: login::Key,
 }
 
@@ -94,6 +101,21 @@ fn lineage_settings() -> Result<Option<LineageSettings>> {
     }))
 }
 
+fn flex_settings() -> Result<Option<FlexSettings>> {
+    let origin = optional_origin("DASHBOARD_FLEX_ORIGIN")?;
+    if origin.is_empty() {
+        return Ok(None);
+    }
+    if Url::parse(&origin)?.scheme() != "https" {
+        bail!("The scheduling bridge requires HTTPS");
+    }
+    Ok(Some(FlexSettings {
+        origin,
+        token_file: required("DASHBOARD_FLEX_TOKEN_FILE")?,
+        site_id: required("SITE_ID")?,
+    }))
+}
+
 impl Settings {
     pub fn load() -> Result<Self> {
         Ok(Self {
@@ -106,6 +128,7 @@ impl Settings {
             business_portal: optional_origin("BUSINESS_PORTAL_URL")?,
             recovery_center: optional_origin("RECOVERY_CENTER_ORIGIN")?,
             settlement_lineage: lineage_settings()?,
+            flex_schedules: flex_settings()?,
             session_key: login::key("DASHBOARD_SESSION_KEY")?,
         })
     }

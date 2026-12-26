@@ -23,6 +23,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::cache::Cache;
+use crate::flex::Flex;
 use crate::lineage::{Catalog, settlement_digest};
 use crate::queries::{self, StoredInstruction};
 use crate::query;
@@ -33,7 +34,7 @@ pub const PROBLEM: &str = "application/problem+json";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const CACHE_TTL: Duration = Duration::from_secs(1);
 const TREND_CACHE_TTL: Duration = Duration::from_secs(30);
-const PAGES: [&str; 15] = [
+const PAGES: [&str; 17] = [
     "/",
     LOGIN,
     LOGOUT,
@@ -49,13 +50,17 @@ const PAGES: [&str; 15] = [
     "/api/audit",
     "/settlement-lineage",
     "/api/settlement-lineage",
+    "/flex-schedules",
+    "/api/flex-schedules",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
-const PRIVATE_ASSETS: [&str; 4] = [
+const PRIVATE_ASSETS: [&str; 6] = [
     "index.html",
     "app.js",
     "settlement-lineage.html",
     "settlement-lineage.js",
+    "flex-schedules.html",
+    "flex-schedules.js",
 ];
 const LOGIN_HEAD: &str = r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/shared.css">
@@ -69,7 +74,7 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 14] = [
+const ASSETS: [Asset; 16] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
@@ -89,6 +94,16 @@ const ASSETS: [Asset; 14] = [
         name: "settlement-lineage.js",
         media: "text/javascript; charset=utf-8",
         data: include_bytes!("../static/settlement-lineage.js"),
+    },
+    Asset {
+        name: "flex-schedules.html",
+        media: "text/html; charset=utf-8",
+        data: include_bytes!("../static/flex-schedules.html"),
+    },
+    Asset {
+        name: "flex-schedules.js",
+        media: "text/javascript; charset=utf-8",
+        data: include_bytes!("../static/flex-schedules.js"),
     },
     Asset {
         name: "app.css",
@@ -149,6 +164,7 @@ struct Inner {
     login: Login,
     proxy: Proxy,
     catalog: Option<Catalog>,
+    flex: Option<Flex>,
     duration: HistogramVec,
 }
 
@@ -324,6 +340,7 @@ impl App {
             .take()
             .map(Catalog::new)
             .transpose()?;
+        let flex = settings.flex_schedules.take().map(Flex::new).transpose()?;
         Ok(Self(Arc::new(Inner {
             cache: Cache::default(),
             pool,
@@ -331,6 +348,7 @@ impl App {
             login,
             proxy,
             catalog,
+            flex,
             duration: metrics.http_duration()?,
         })))
     }
@@ -361,7 +379,10 @@ async fn handle(State(App(app)): State<App>, request: Request) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     if path.is_some_and(|path| {
-        matches!(path.as_str(), "/" | "/settlement-lineage") || path.starts_with("/api/")
+        matches!(
+            path.as_str(),
+            "/" | "/settlement-lineage" | "/flex-schedules"
+        ) || path.starts_with("/api/")
     }) {
         headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
@@ -435,6 +456,12 @@ impl Inner {
             Method::POST if matched == "/api/instructions" => {
                 return self.proxy.handle(parts, body, &user.name).await;
             }
+            Method::POST if matched == "/api/flex-schedules" => {
+                let Some(flex) = &self.flex else {
+                    return detail(404, "Resource not found");
+                };
+                return flex.handle(&self.pool, parts, body, &user.name).await;
+            }
             _ => return not_allowed(!is_static),
         }
         let rest = &path[matched.len()..];
@@ -445,6 +472,8 @@ impl Inner {
             }
             "/settlement-lineage" => detail(404, "Resource not found"),
             "/api/settlement-lineage" => self.settlement_lineage(parts).await,
+            "/flex-schedules" if self.flex.is_some() => asset(parts, "flex-schedules.html"),
+            "/flex-schedules" | "/api/flex-schedules" => detail(404, "Resource not found"),
             "/static/" => asset(parts, rest.trim_start_matches('/')),
             "/api/session" => {
                 let portal = &self.settings.business_portal;
@@ -454,6 +483,9 @@ impl Inner {
                 });
                 if self.catalog.is_some() {
                     session["settlement_lineage"] = json!(true);
+                }
+                if self.flex.is_some() {
+                    session["flex_schedules"] = json!(true);
                 }
                 json_response(200, "application/json", &session)
             }
