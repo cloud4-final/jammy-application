@@ -3,8 +3,9 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, ensure};
 use chrono::{DateTime, Utc};
 pub use jammy_common::delivery::{Delivery, Position, Replies, Verdict};
-use jammy_common::{codec, gate};
+use jammy_common::{codec, gate, pb};
 use rand::Rng;
+use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
 use crate::fold::Event;
@@ -54,6 +55,7 @@ fn decode(delivery: &Delivery, limit: usize) -> Result<(Batch, DateTime<Utc>)> {
         .ok()
         .and_then(DateTime::from_timestamp_millis)
         .ok_or_else(|| anyhow!("raw message is missing its receive time"))?;
+    let source_events_sha256 = source_events_sha256(&batch.events);
     let mut events = Vec::with_capacity(batch.events.len());
     for event in batch.events {
         let value = gate::project_primary_value(&event)?;
@@ -71,9 +73,33 @@ fn decode(delivery: &Delivery, limit: usize) -> Result<(Batch, DateTime<Utc>)> {
         Batch {
             id: batch.batch_id,
             events,
+            source_events_sha256,
         },
         received,
     ))
+}
+
+fn source_events_sha256(events: &[pb::Event]) -> Option<String> {
+    if events.is_empty() {
+        return None;
+    }
+    let mut entries: Vec<_> = events
+        .iter()
+        .map(|event| {
+            format!(
+                "{}:{}{:x}\n",
+                event.event_id.len(),
+                event.event_id,
+                Sha256::digest(&event.payload)
+            )
+        })
+        .collect();
+    entries.sort_unstable();
+    let mut digest = Sha256::new();
+    for entry in entries {
+        digest.update(entry.as_bytes());
+    }
+    Some(hex::encode(digest.finalize()))
 }
 
 async fn decode_all(
@@ -256,10 +282,34 @@ mod tests {
 
     use super::*;
     use jammy_common::leasefence::FenceError;
-    use jammy_common::pb;
     use prost::Message;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn source_digest_matches_the_archive_verifier() {
+        let first = pb::Event {
+            event_id: "a".to_owned(),
+            payload: Bytes::from_static(b"power"),
+            ..Default::default()
+        };
+        let second = pb::Event {
+            event_id: "id-2".to_owned(),
+            payload: Bytes::from_static(b"load"),
+            ..Default::default()
+        };
+        let digest = "44dc243c72ac74b464fdd6825fae0c2677c9b65d8da7d64a9c163e866a43dc53";
+        assert_eq!(
+            source_events_sha256(&[first.clone(), second.clone()]).as_deref(),
+            Some(digest)
+        );
+        assert_eq!(
+            source_events_sha256(&[second, first.clone()]).as_deref(),
+            Some(digest)
+        );
+        assert_ne!(source_events_sha256(&[first]).as_deref(), Some(digest));
+        assert_eq!(source_events_sha256(&[]), None);
+    }
 
     enum Mode {
         Succeed,

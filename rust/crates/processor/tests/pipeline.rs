@@ -229,6 +229,7 @@ fn batch(id: &str, events: Vec<Event>) -> Batch {
     Batch {
         id: id.into(),
         events,
+        source_events_sha256: None,
     }
 }
 
@@ -385,6 +386,7 @@ async fn redelivery_counts_once(env: &Env, store: &Store) {
     let outcome = env.process(store, vec![first, second]).await;
     assert_eq!(outcome.duplicates, [false, true]);
     assert_eq!(env.counted("redelivery").await, 15);
+    assert_eq!(env.number("SELECT count(*) FROM jammy.processed_batches WHERE consumer='processor' AND batch_id='redelivery' AND source_event_count=15 AND source_events_sha256 ~ '^[a-f0-9]{64}$'").await, 1);
 }
 
 async fn pool_wait_is_bounded(env: &Env) {

@@ -15,6 +15,7 @@ const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(2);
 pub struct Batch {
     pub id: String,
     pub events: Vec<Event>,
+    pub source_events_sha256: Option<String>,
 }
 
 pub struct Store {
@@ -57,8 +58,9 @@ FROM lock, days
 WHERE to_regclass(format('jammy.%I', 'summary_1m_' || to_char(day_start, 'YYYYMMDD'))) IS NULL";
 
 const CLAIM: &str = "
-INSERT INTO jammy.processed_batches (consumer, batch_id)
-SELECT $1, batch_id FROM unnest($2::text[]) WITH ORDINALITY AS claim(batch_id, position)
+INSERT INTO jammy.processed_batches (consumer, batch_id, source_event_count, source_events_sha256)
+SELECT $1, batch_id, event_count, source_digest
+FROM unnest($2::text[], $3::integer[], $4::text[]) WITH ORDINALITY AS claim(batch_id, event_count, source_digest, position)
 ORDER BY position
 ON CONFLICT DO NOTHING RETURNING batch_id";
 
@@ -190,10 +192,27 @@ impl Store {
 
     async fn commit_batches(&self, client: &mut Object, batches: &[Batch]) -> Result<Vec<bool>> {
         let tx = self.begin(client).await?;
-        let mut order: Vec<&str> = batches.iter().map(|batch| batch.id.as_str()).collect();
-        order.sort_unstable();
+        let mut order: Vec<_> = batches.iter().collect();
+        order.sort_by(|left, right| left.id.cmp(&right.id));
+        let ids: Vec<_> = order.iter().map(|batch| batch.id.as_str()).collect();
+        let digests: Vec<_> = order
+            .iter()
+            .map(|batch| batch.source_events_sha256.as_deref())
+            .collect();
+        let counts: Vec<_> = order
+            .iter()
+            .map(|batch| {
+                batch
+                    .source_events_sha256
+                    .as_ref()
+                    .map(|_| i32::try_from(batch.events.len()))
+                    .transpose()
+            })
+            .collect::<Result<_, _>>()?;
         let claim = tx.prepare_cached(CLAIM).await?;
-        let rows = tx.query(&claim, &[&self.consumer, &order]).await?;
+        let rows = tx
+            .query(&claim, &[&self.consumer, &ids, &counts, &digests])
+            .await?;
         let mut claimed: HashSet<&str> = rows.iter().map(|row| row.get(0)).collect();
         let duplicates: Vec<bool> = batches
             .iter()
