@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="/">
   <title>JAMMY 운영자 콘솔</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/shared.css">
@@ -20,8 +21,8 @@
       <a class="nav" href="#/"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>관제 개요</span></a>
       <a class="nav" href="#/plants"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M12 2v1M5 8H4M20 8h-1M6.3 3.3l.7.7M17.7 3.3l-.7.7M4 21l3-8h10l3 8z"/></svg><span>발전소</span></a>
       <a class="nav" href="#/instructions"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg><span>감축 지시</span></a>
+      <a class="nav" id="flex-schedules-link" href="/flex-schedules" hidden><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></svg><span>설비·작업 예약</span></a>
       <p class="nav-group">장애 대응</p>
-      <a class="nav" id="flex-schedules-link" href="/flex-schedules" hidden><span>설비·작업 예약</span></a>
       <a class="nav" href="#/incidents"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17v.5"/></svg><span>이상 사건</span><small id="incident-span" hidden>24시간</small><b id="incident-count" hidden></b></a>
       <a class="nav" id="recovery-link" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V6l-8-4-8 4v5c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><span>재해복구 센터</span></a>
       <p class="nav-group">운영</p>
@@ -46,11 +47,84 @@
         <div class="ph">
           <div>
             <div class="row"><h1 id="title" tabindex="-1"></h1><button id="copy-id" type="button" class="btn sm" hidden>ID 복사</button></div>
+            <p class="flex-description" id="flex-description" hidden>가상 ESS 충·방전과 D1 점검 일정을 승인하고 실행 결과를 확인합니다.</p>
           </div>
           <div class="row"><p id="freshness"><span id="freshness-text"></span></p><button id="csv" type="button" class="btn" hidden>CSV 내려받기</button><button id="open-draft" type="button" class="btn primary">감축 지시 입력</button></div>
         </div>
         <div class="page">
         <p id="load-status" role="status"></p>
+        <section id="flex-workspace" class="flex-workspace" aria-label="설비·작업 예약" hidden>
+          <section class="card flex-card" aria-labelledby="schedule-heading">
+            <header class="flex-card-heading">
+              <span class="flex-icon"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></svg></span>
+              <h2 id="schedule-heading">예약 승인</h2>
+            </header>
+            <form id="schedule">
+              <fieldset class="flex-target">
+                <legend>대상 작업</legend>
+                <div class="flex-target-options">
+                  <label><input type="radio" name="target" value="ess" checked><span><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 10v4m-10-5-3 3h3l-3 3"/></svg>가상 ESS</span></label>
+                  <label><input type="radio" name="target" value="d1"><span><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/></svg>D1 집계 점검</span></label>
+                </div>
+              </fieldset>
+              <fieldset id="ess-fields" class="flex-fields">
+                <legend class="unseen">가상 ESS 설정</legend>
+                <label for="kind">동작<select id="kind" name="kind"><option value="ess_discharge">방전</option><option value="ess_charge">충전</option></select></label>
+                <div class="flex-pair">
+                  <label for="power">출력 (kW)<input id="power" name="power" type="number" min="0.001" max="60" step="0.001" required></label>
+                  <label for="duration">유지 시간 (초)<input id="duration" name="duration" type="number" min="10" max="3600" required></label>
+                </div>
+              </fieldset>
+              <fieldset id="d1-fields" class="flex-fields" hidden disabled>
+                <legend class="unseen">D1 작업 설정</legend>
+                <div class="flex-search">
+                  <label for="run-id">예약 회차 ID<input id="run-id" name="run_id" maxlength="80" autocomplete="off" required></label>
+                  <button id="load-run" class="btn" type="button">예약 불러오기</button>
+                </div>
+                <label for="previous">현재 예약 시각<input id="previous" name="previous" type="datetime-local" step="60" required></label>
+              </fieldset>
+              <label for="start">새 시작 시각<input id="start" name="start" type="datetime-local" step="1" aria-describedby="flex-time-help" required></label>
+              <p class="src" id="flex-time-help">기기의 시간대로 입력합니다.</p>
+              <div class="flex-approval">
+                <label class="flex-confirm" for="confirm"><input id="confirm" type="checkbox" required> 이 일정의 실행을 승인합니다.</label>
+                <button id="approve" class="btn primary" type="submit">승인하고 예약</button>
+              </div>
+            </form>
+          </section>
+          <section class="card flex-card" aria-labelledby="receipt-heading">
+            <header class="flex-card-heading">
+              <span class="flex-icon"><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><path d="M5 4h10l4 4v12H5zM14 4v5h5M8 14h8m-8 3h5"/></svg></span>
+              <h2 id="receipt-heading">실행 내역</h2>
+              <span class="src flex-timezone">한국 시각 (KST)</span>
+            </header>
+            <form id="schedule-lookup" class="flex-search">
+              <label for="lookup-id">조회 ID<input id="lookup-id" maxlength="96" autocomplete="off" required></label>
+              <button id="refresh" class="btn" type="submit">조회</button>
+            </form>
+            <p id="message" class="flex-message" role="status"></p>
+            <div class="flex-empty" id="receipt-empty">
+              <svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 9h8m-8 4h8m-8 4h4"/></svg>
+              <p>예약 ID를 입력하면 실행 내역을 볼 수 있습니다.</p>
+            </div>
+            <div id="receipt" hidden>
+              <div class="flex-receipt-heading">
+                <div><h3 id="receipt-title"></h3><code id="receipt-id"></code></div>
+                <span class="tag" id="receipt-state"></span>
+              </div>
+              <dl id="receipt-metrics" class="flex-metrics" hidden></dl>
+              <div id="energy-comparison" class="flex-comparison" hidden>
+                <div class="flex-comparison-label"><strong id="energy-label">요청 대비 실행량</strong><b id="energy-ratio"></b></div>
+                <meter id="energy-meter" min="0" max="100" aria-labelledby="energy-label"></meter>
+                <p class="src" id="energy-note"></p>
+              </div>
+              <h3 class="flex-timeline-heading">일정 및 실행 시각</h3>
+              <dl id="receipt-times" class="flex-timeline"></dl>
+              <details class="flex-details" id="receipt-details" hidden>
+                <summary>집계 해시</summary><code id="receipt-hash"></code>
+              </details>
+            </div>
+          </section>
+        </section>
         <div id="places"></div>
         <form id="plant-tools" class="toolbar" role="search" hidden>
           <input type="search" name="text" autocomplete="off" aria-label="발전소, 위치, 사업자 검색" placeholder="발전소 · 위치 · 사업자 검색">

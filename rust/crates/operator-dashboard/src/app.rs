@@ -54,12 +54,11 @@ const PAGES: [&str; 17] = [
     "/api/flex-schedules",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
-const PRIVATE_ASSETS: [&str; 6] = [
+const PRIVATE_ASSETS: [&str; 5] = [
     "index.html",
     "app.js",
     "settlement-lineage.html",
     "settlement-lineage.js",
-    "flex-schedules.html",
     "flex-schedules.js",
 ];
 const LOGIN_HEAD: &str = r#"<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -74,7 +73,7 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 16] = [
+const ASSETS: [Asset; 15] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
@@ -94,11 +93,6 @@ const ASSETS: [Asset; 16] = [
         name: "settlement-lineage.js",
         media: "text/javascript; charset=utf-8",
         data: include_bytes!("../static/settlement-lineage.js"),
-    },
-    Asset {
-        name: "flex-schedules.html",
-        media: "text/html; charset=utf-8",
-        data: include_bytes!("../static/flex-schedules.html"),
     },
     Asset {
         name: "flex-schedules.js",
@@ -472,7 +466,7 @@ impl Inner {
             }
             "/settlement-lineage" => detail(404, "Resource not found"),
             "/api/settlement-lineage" => self.settlement_lineage(parts).await,
-            "/flex-schedules" if self.flex.is_some() => asset(parts, "flex-schedules.html"),
+            "/flex-schedules" if self.flex.is_some() => asset(parts, "index.html"),
             "/flex-schedules" | "/api/flex-schedules" => detail(404, "Resource not found"),
             "/static/" => asset(parts, rest.trim_start_matches('/')),
             "/api/session" => {

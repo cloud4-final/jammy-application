@@ -28,6 +28,7 @@ const submitResult = byId("submit-result");
 const submitButton = form.querySelector('[type="submit"]');
 const menu = document.querySelectorAll(".side .nav");
 const freshnessText = byId("freshness-text");
+const schedulingPage = location.pathname === "/flex-schedules";
 
 const states = {
   accepted: "접수", dispatching: "전송 중", dispatched: "배정 완료",
@@ -68,7 +69,6 @@ const brieflyAbnormal = {
   no_telemetry: "계량 없음", command_failed: "지시 실패", drop: "출력 급락",
   over_capacity: "용량 초과", active_curtailment: "지시 이행 중",
 };
-const sections = {"/": 0, plants: 1, instructions: 2, incidents: 3, system: 4, audit: 5};
 const narrow = "(max-width: 600px)";
 const minute = 60_000;
 const crowd = 300;
@@ -1478,6 +1478,7 @@ function openAudit(number) {
 }
 
 function currentRoute() {
+  if (schedulingPage) return {section: "flex-schedules", title: "설비·작업 예약"};
   const [path, query] = (location.hash.slice(1) || "/").split("?", 2);
   const [, group, id] = path.match(/^\/(instructions|plants)\/(.*)$/) ?? [];
   if (group) {
@@ -1589,6 +1590,7 @@ function reading() {
 }
 
 async function refresh() {
+  if (schedulingPage) return;
   if (signedOut) {
     endSession();
     return;
@@ -1690,8 +1692,9 @@ function changePage() {
   places.replaceChildren();
   draft.hidden = route.tools !== instructionTools;
   if (!draft.hidden && !draftId) startDraft();
-  menu.forEach((item, index) => {
-    if (index === sections[route.section]) item.setAttribute("aria-current", route.parent ? "true" : "page");
+  const currentLink = schedulingPage ? "/flex-schedules" : route.section === "/" ? "#/" : `#/${route.section}`;
+  menu.forEach(item => {
+    if (item.getAttribute("href") === currentLink) item.setAttribute("aria-current", route.parent ? "true" : "page");
     else item.removeAttribute("aria-current");
   });
   copyId.hidden = !(route.parent && route.section === "instructions");
@@ -1701,7 +1704,7 @@ function changePage() {
   if (route.tools) restoreTools(route.tools);
   view.replaceChildren();
   loadStatus.className = "";
-  loadStatus.textContent = "불러오는 중…";
+  loadStatus.textContent = schedulingPage ? "" : "불러오는 중…";
   void refresh();
 }
 
@@ -2083,3 +2086,9 @@ window.addEventListener("load", () => themeToggle.setAttribute("aria-pressed", S
 void showUser();
 showClock();
 changePage();
+if (schedulingPage) {
+  byId("open-draft").hidden = true;
+  byId("flex-description").hidden = false;
+  byId("flex-workspace").hidden = false;
+  void import("/static/flex-schedules.js");
+}
