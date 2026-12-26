@@ -13,6 +13,12 @@ const STATEMENT_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Users(pub HashMap<String, String>);
 
+pub struct LineageSettings {
+    pub origin: String,
+    pub email: String,
+    pub password_file: String,
+}
+
 pub struct Settings {
     pub users: Users,
     pub secret: Vec<u8>,
@@ -22,6 +28,7 @@ pub struct Settings {
     pub sites: Sites,
     pub business_portal: String,
     pub recovery_center: String,
+    pub settlement_lineage: Option<LineageSettings>,
     pub session_key: login::Key,
 }
 
@@ -71,6 +78,22 @@ fn optional_origin(name: &str) -> Result<String> {
     }
 }
 
+fn lineage_settings() -> Result<Option<LineageSettings>> {
+    let origin = optional_origin("DASHBOARD_OPENMETADATA_ORIGIN")?;
+    if origin.is_empty() {
+        return Ok(None);
+    }
+    let url = Url::parse(&origin)?;
+    if url.scheme() != "https" && !matches!(url.host_str(), Some("127.0.0.1" | "[::1]")) {
+        bail!("OpenMetadata requires HTTPS or an authenticated local tunnel");
+    }
+    Ok(Some(LineageSettings {
+        origin,
+        email: required("DASHBOARD_OPENMETADATA_EMAIL")?,
+        password_file: required("DASHBOARD_OPENMETADATA_PASSWORD_FILE")?,
+    }))
+}
+
 impl Settings {
     pub fn load() -> Result<Self> {
         Ok(Self {
@@ -82,6 +105,7 @@ impl Settings {
             sites: Sites::new(),
             business_portal: optional_origin("BUSINESS_PORTAL_URL")?,
             recovery_center: optional_origin("RECOVERY_CENTER_ORIGIN")?,
+            settlement_lineage: lineage_settings()?,
             session_key: login::key("DASHBOARD_SESSION_KEY")?,
         })
     }

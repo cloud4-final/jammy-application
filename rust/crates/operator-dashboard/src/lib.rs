@@ -1,5 +1,6 @@
 pub mod app;
 mod cache;
+mod lineage;
 pub mod queries;
 pub mod query;
 pub mod settings;

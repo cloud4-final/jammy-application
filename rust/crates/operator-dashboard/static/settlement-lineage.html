@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>정산 원본 추적 · JAMMY 운영자 콘솔</title>
+  <link rel="stylesheet" href="/static/shared.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/settlement-lineage.js" defer></script>
+</head>
+<body>
+  <main class="appmain">
+    <section class="panel" aria-labelledby="title">
+      <a href="/">운영자 콘솔</a>
+      <h1 id="title">정산 원본 추적</h1>
+      <form id="lineage-form">
+        <label for="settlement-id">정산 입력 ID</label>
+        <input id="settlement-id" name="id" type="text" maxlength="71" pattern="sha256:[a-f0-9]{64}" required>
+        <button type="submit">원본 봉인 조회</button>
+      </form>
+      <p id="lineage-status" role="status"></p>
+      <ul id="lineage-sources" aria-label="참조한 원본 봉인"></ul>
+    </section>
+  </main>
+</body>
+</html>

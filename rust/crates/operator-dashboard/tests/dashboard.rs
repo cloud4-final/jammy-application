@@ -127,6 +127,7 @@ impl Client {
             )]),
             business_portal: "http://portal.test".to_owned(),
             recovery_center: "https://recovery.test".to_owned(),
+            settlement_lineage: None,
             session_key: [7; 32],
         };
         let metrics = Metrics::new("operator-dashboard", "one", "test").unwrap();
