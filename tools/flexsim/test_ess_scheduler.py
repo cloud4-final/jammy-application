@@ -51,6 +51,21 @@ class SchedulerTest(unittest.TestCase):
         self.scheduler.status(self.now + 30)
         self.assertEqual(self.scheduler.receipt("discharge-1")["schedule"]["status"], "running")
 
+    def test_short_schedule_measures_only_time_inside_approved_window(self):
+        self.schedule(power=2, duration=25)
+        self.schedule("late", "decision-2", power=2, offset=90, duration=25)
+        for second in range(29, 57):
+            self.scheduler.status(self.now + second)
+        for second in range(95, 117):
+            self.scheduler.status(self.now + second)
+        full = self.scheduler.receipt("discharge-1")["schedule"]
+        late = self.scheduler.receipt("late")["schedule"]
+        self.assertEqual(full["started_at"], full["start"])
+        self.assertEqual(full["finished_at"], full["end"])
+        self.assertAlmostEqual(full["energy_kwh"], 2 * 25 / 3600)
+        self.assertEqual(late["finished_at"], late["end"])
+        self.assertAlmostEqual(late["energy_kwh"], 2 * 20 / 3600)
+
     def test_prevents_overlap_and_checks_combined_soc(self):
         self.schedule(power=60, duration=600)
         with self.assertRaisesRegex(ScheduleError, "time window"):

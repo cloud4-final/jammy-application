@@ -65,6 +65,8 @@ Bedrock 모델 호출, 권한 부여, 거점 전환 또는 설비 지시는 이 
 
 실행 위치는 가상 설비와 같은 `jammy-load`의 승인된 사용자 세션이다. 버전별 디렉터리에 이 파일과 `testdata/operating-day.json`을 배치하고, `~/.local/share/jammy-virtual-ess/current`를 해당 버전으로 연결한다. `jammy-virtual-ess.service`와 `jammy-virtual-ess.timer`를 사용자 systemd에 등록한다. 접근 권한은 SSH 사용자 및 상태 디렉터리의 소유권을 따르며, 예약을 받는 HTTP 리스너는 없다.
 
+타이머는 벽시계의 초 경계마다 예약을 확인한다. 실행 시각과 에너지는 가상 설비의 1초 단위 기록이다. 시작이 늦으면 종료 시각 안에서 실제로 실행한 에너지만 기록한다.
+
 ```bash
 systemctl --user daemon-reload
 systemctl --user enable --now jammy-virtual-ess.timer

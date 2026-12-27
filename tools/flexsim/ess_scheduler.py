@@ -112,7 +112,6 @@ class Scheduler:
                            (energy, active["instruction_id"]))
                 if now >= active["end"]:
                     self.finish(db, active["instruction_id"], "completed", active["end"], soc)
-        db.execute("UPDATE storage SET soc=?, observed_at=? WHERE unit=1", (soc, now))
         db.execute("""UPDATE schedules SET status='expired', finished_at=?, final_soc=?
                    WHERE status='queued' AND (start<? OR end<=?)""",
                    (now, soc, now - TICK_GRACE, now))
@@ -124,6 +123,8 @@ class Scheduler:
             else:
                 db.execute("""UPDATE schedules SET status='running', started_at=?
                            WHERE instruction_id=?""", (now, pending["instruction_id"]))
+        if active or pending:
+            db.execute("UPDATE storage SET soc=?, observed_at=? WHERE unit=1", (soc, now))
         return soc
 
     def in_bounds(self, soc, power, duration):
