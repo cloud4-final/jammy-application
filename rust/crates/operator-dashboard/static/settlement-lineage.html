@@ -21,6 +21,16 @@
       <p id="lineage-status" role="status"></p>
       <ul id="lineage-sources" aria-label="참조한 원본 봉인"></ul>
     </section>
+    <section class="panel" aria-labelledby="lineage-chat-title">
+      <h2 id="lineage-chat-title">정산 근거 질문</h2>
+      <p id="lineage-chat-help">원본 봉인을 조회한 뒤 “원본이 몇 개야?” 또는 “어떤 봉인을 썼어?”라고 물어보세요.</p>
+      <ol id="lineage-chat" role="log" aria-label="정산 질문과 조회 답변"></ol>
+      <form id="lineage-question-form">
+        <label for="lineage-question">질문</label>
+        <input id="lineage-question" type="text" maxlength="220" autocomplete="off" aria-describedby="lineage-chat-help" required disabled>
+        <button id="lineage-question-submit" type="submit" disabled>질문 보내기</button>
+      </form>
+    </section>
   </main>
 </body>
 </html>
