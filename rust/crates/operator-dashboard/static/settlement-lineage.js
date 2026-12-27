@@ -1,4 +1,5 @@
 const form = document.querySelector("#lineage-form");
+const settlementId = document.querySelector("#settlement-id");
 const notice = document.querySelector("#lineage-status");
 const sources = document.querySelector("#lineage-sources");
 const submit = form.querySelector("button");
@@ -38,6 +39,14 @@ function replyTo(text, result) {
   };
 }
 
+settlementId.addEventListener("input", () => {
+  if (evidence && settlementId.value !== evidence.settlement_id) {
+    useEvidence(null);
+    sources.replaceChildren();
+    notice.textContent = "입력한 정산의 원본 봉인을 조회하세요.";
+  }
+});
+
 questionForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = question.value.trim();
@@ -67,6 +76,7 @@ form.addEventListener("submit", async (event) => {
   sources.replaceChildren();
   notice.textContent = "원본 봉인을 확인하는 중입니다.";
   submit.disabled = true;
+  settlementId.readOnly = true;
   try {
     const query = new URLSearchParams(new FormData(form));
     const response = await fetch(`/api/settlement-lineage?${query}`);
@@ -89,5 +99,6 @@ form.addEventListener("submit", async (event) => {
     notice.textContent = "이 정산의 원본 봉인을 확인하지 못했습니다.";
   } finally {
     submit.disabled = false;
+    settlementId.readOnly = false;
   }
 });
