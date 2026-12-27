@@ -63,14 +63,18 @@ Bedrock 모델 호출, 권한 부여, 거점 전환 또는 설비 지시는 이 
 
 `ess_scheduler.py`는 `tenant-demo/ess-demo-01`의 예정 출력, SoC 및 지시별 실행 이력을 SQLite에 보관한다. 부호는 기존 가상 설비와 같다. 양수는 방전이고 음수는 충전이다. 같은 지시 또는 승인 ID로 변경된 내용을 제출하면 거절한다. 겹치는 일정과 출력·SoC 제한을 넘는 일정을 등록할 수 없고, 실행 직전 SoC를 재검사한다.
 
-실행 위치는 가상 설비와 같은 `jammy-load`의 승인된 사용자 세션이다. 버전별 디렉터리에 이 파일과 `testdata/operating-day.json`을 배치하고, `~/.local/share/jammy-virtual-ess/current`를 해당 버전으로 연결한다. `jammy-virtual-ess.service`와 `jammy-virtual-ess.timer`를 사용자 systemd에 등록한다. 접근 권한은 SSH 사용자 및 상태 디렉터리의 소유권을 따르며, 예약을 받는 HTTP 리스너는 없다.
+실행 위치는 가상 설비와 같은 `jammy-load`의 승인된 사용자 세션이다. 버전별 디렉터리에 이 파일과 `testdata/operating-day.json`을 배치하고, `~/.local/share/jammy-virtual-ess/current`를 해당 버전으로 연결한다. `jammy-virtual-ess.service`를 사용자 systemd에 등록한다. 접근 권한은 SSH 사용자 및 상태 디렉터리의 소유권을 따르며, 예약을 받는 HTTP 리스너는 없다.
+
+상시 스케줄러는 벽시계의 초 경계마다 예약을 확인한다. 실행 시각과 에너지는 가상 설비의 1초 단위 기록이다. 시작이 늦으면 종료 시각 안에서 실제로 실행한 에너지만 기록한다.
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now jammy-virtual-ess.timer
+systemctl --user enable --now jammy-virtual-ess.service
 python3 ~/.local/share/jammy-virtual-ess/current/ess_scheduler.py status
 ```
 
-예약하려면 같은 명령에서 `status` 대신 `schedule --id <지시-ID> --approval-id <승인-ID> --kind ess_discharge --power-kw 2 --start <시간대가-있는-ISO-시각> --duration-seconds 60`을 사용한다. 충전은 `ess_charge`로 지정한다. `status --id <지시-ID>`로 예약·실행·완료 상태, 출력, 에너지와 종료 SoC를 확인한다. 타이머 실행이 오래 비면 실행 중이던 지시는 중단되고 지나간 시작은 만료된다.
+이전 버전에서 교체할 때는 실행·대기 예약을 먼저 확인하고, 타이머를 `systemctl --user disable --now jammy-virtual-ess.timer`로 중지한다.
 
-중지할 때는 `systemctl --user disable --now jammy-virtual-ess.timer`를 실행한다. 이 서비스의 상태와 출력은 가상 ESS용이다. 실물 장비 제어, 운영 계량 송신, 포털의 서명 지시는 별도의 경로를 사용한다.
+예약하려면 같은 명령에서 `status` 대신 `schedule --id <지시-ID> --approval-id <승인-ID> --kind ess_discharge --power-kw 2 --start <시간대가-있는-ISO-시각> --duration-seconds 60`을 사용한다. 충전은 `ess_charge`로 지정한다. `status --id <지시-ID> --passive`로 예약·실행·완료 상태와 에너지, 종료 SoC를 확인한다. 스케줄러가 오래 중단되면 실행 중이던 지시는 중단 처리하고 지나간 시작은 만료된다.
+
+중지할 때는 `systemctl --user disable --now jammy-virtual-ess.service`를 실행한다. 이 서비스의 상태와 출력은 가상 ESS용이다. 실물 장비 제어, 운영 계량 송신, 포털의 서명 지시는 별도의 경로를 사용한다.
