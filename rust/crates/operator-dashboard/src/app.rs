@@ -455,9 +455,7 @@ impl Inner {
         let rest = &path[matched.len()..];
         match matched {
             "/" => asset(parts, "index.html"),
-            "/settlement-lineage" if self.catalog.is_some() => {
-                asset(parts, "index.html")
-            }
+            "/settlement-lineage" if self.catalog.is_some() => asset(parts, "index.html"),
             "/settlement-lineage" => detail(404, "Resource not found"),
             "/api/settlement-lineage" => self.settlement_lineage(parts).await,
             "/flex-schedules" if self.flex.is_some() => asset(parts, "index.html"),
