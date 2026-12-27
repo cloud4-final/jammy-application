@@ -19,7 +19,7 @@ use jammy_common::httpserver::{self, Limits};
 use jammy_common::obs::Metrics;
 use operator_dashboard::app::{App, query_response};
 use operator_dashboard::queries::StoredInstruction;
-use operator_dashboard::settings::{Settings, Users, database};
+use operator_dashboard::settings::{LineageSettings, Settings, Users, database};
 use operator_dashboard::sites::{Site, Sites};
 use operator_dashboard::submit::{Basis, Stored};
 use serde_json::{Value, json};
@@ -331,6 +331,32 @@ async fn serves_embedded_assets() {
             .insert("if-none-match", reply.headers["etag"].clone());
         assert_eq!(client.send(again).await.status, 304);
     }
+}
+
+#[tokio::test]
+async fn serves_settlement_lineage_in_the_authenticated_operator_shell() {
+    assert_eq!(
+        Client::offline().get("/settlement-lineage").await.status,
+        404
+    );
+    let password = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(password.path(), "catalog-fixture\n").unwrap();
+    let client = Client::build(DOWN, 120, |mut settings, metrics| {
+        settings.settlement_lineage = Some(LineageSettings {
+            origin: DOWN.to_owned(),
+            email: "fixture@example.com".to_owned(),
+            password_file: password.path().to_string_lossy().into_owned(),
+        });
+        App::new(readonly("postgres://a@127.0.0.1:1/a"), settings, metrics)
+    });
+    let anonymous = client
+        .send(request("GET", "/settlement-lineage", "", ""))
+        .await;
+    assert_eq!(anonymous.status, 401);
+    let workspace = client.get("/settlement-lineage").await;
+    assert_eq!(workspace.status, 200);
+    assert_eq!(workspace.body, client.get("/").await.body);
+    assert!(workspace.body.contains("id=\"lineage-workspace\""));
 }
 
 #[tokio::test]

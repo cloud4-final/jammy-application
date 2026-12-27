@@ -29,6 +29,7 @@ const submitButton = form.querySelector('[type="submit"]');
 const menu = document.querySelectorAll(".side .nav");
 const freshnessText = byId("freshness-text");
 const schedulingPage = location.pathname === "/flex-schedules";
+const lineagePage = location.pathname === "/settlement-lineage";
 
 const states = {
   accepted: "접수", dispatching: "전송 중", dispatched: "배정 완료",
@@ -1479,6 +1480,7 @@ function openAudit(number) {
 
 function currentRoute() {
   if (schedulingPage) return {section: "flex-schedules", title: "설비·작업 예약"};
+  if (lineagePage) return {section: "settlement-lineage", title: "정산 원본 추적"};
   const [path, query] = (location.hash.slice(1) || "/").split("?", 2);
   const [, group, id] = path.match(/^\/(instructions|plants)\/(.*)$/) ?? [];
   if (group) {
@@ -1590,7 +1592,7 @@ function reading() {
 }
 
 async function refresh() {
-  if (schedulingPage) return;
+  if (schedulingPage || lineagePage) return;
   if (signedOut) {
     endSession();
     return;
@@ -1692,7 +1694,7 @@ function changePage() {
   places.replaceChildren();
   draft.hidden = route.tools !== instructionTools;
   if (!draft.hidden && !draftId) startDraft();
-  const currentLink = schedulingPage ? "/flex-schedules" : route.section === "/" ? "#/" : `#/${route.section}`;
+  const currentLink = schedulingPage || lineagePage ? location.pathname : route.section === "/" ? "#/" : `#/${route.section}`;
   menu.forEach(item => {
     if (item.getAttribute("href") === currentLink) item.setAttribute("aria-current", route.parent ? "true" : "page");
     else item.removeAttribute("aria-current");
@@ -1704,7 +1706,7 @@ function changePage() {
   if (route.tools) restoreTools(route.tools);
   view.replaceChildren();
   loadStatus.className = "";
-  loadStatus.textContent = schedulingPage ? "" : "불러오는 중…";
+  loadStatus.textContent = schedulingPage || lineagePage ? "" : "불러오는 중…";
   void refresh();
 }
 
@@ -2091,4 +2093,10 @@ if (schedulingPage) {
   byId("flex-description").hidden = false;
   byId("flex-workspace").hidden = false;
   void import("/static/flex-schedules.js");
+}
+if (lineagePage) {
+  byId("open-draft").hidden = true;
+  byId("lineage-description").hidden = false;
+  byId("lineage-workspace").hidden = false;
+  void import("/static/settlement-lineage.js");
 }

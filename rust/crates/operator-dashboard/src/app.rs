@@ -54,10 +54,9 @@ const PAGES: [&str; 17] = [
     "/api/flex-schedules",
 ];
 const PREFIXES: [&str; 3] = ["/static/", "/api/instructions/", "/api/plants/"];
-const PRIVATE_ASSETS: [&str; 5] = [
+const PRIVATE_ASSETS: [&str; 4] = [
     "index.html",
     "app.js",
-    "settlement-lineage.html",
     "settlement-lineage.js",
     "flex-schedules.js",
 ];
@@ -73,7 +72,7 @@ struct Asset {
     data: &'static [u8],
 }
 
-const ASSETS: [Asset; 15] = [
+const ASSETS: [Asset; 14] = [
     Asset {
         name: "index.html",
         media: "text/html; charset=utf-8",
@@ -83,11 +82,6 @@ const ASSETS: [Asset; 15] = [
         name: "shared.css",
         media: "text/css; charset=utf-8",
         data: include_bytes!("../static/shared.css"),
-    },
-    Asset {
-        name: "settlement-lineage.html",
-        media: "text/html; charset=utf-8",
-        data: include_bytes!("../static/settlement-lineage.html"),
     },
     Asset {
         name: "settlement-lineage.js",
@@ -462,7 +456,7 @@ impl Inner {
         match matched {
             "/" => asset(parts, "index.html"),
             "/settlement-lineage" if self.catalog.is_some() => {
-                asset(parts, "settlement-lineage.html")
+                asset(parts, "index.html")
             }
             "/settlement-lineage" => detail(404, "Resource not found"),
             "/api/settlement-lineage" => self.settlement_lineage(parts).await,
