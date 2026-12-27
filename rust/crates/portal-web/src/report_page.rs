@@ -37,7 +37,7 @@ impl SettlementReport {
 
     pub(crate) fn csv(&self) -> String {
         let mut csv = String::from(
-            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분,관측 편차(kW),관측 결과\r\n",
+            "\u{feff}설비,지시 시작(KST),지시 종료(KST),요청 감축량(kW),관측 감축량(kW),이행 판정,정산 구분,관측 편차(kW),관측 결과,허용오차(kW),구간 평균 오차 판정,종합 판정\r\n",
         );
         for row in &self.settlements {
             let (deviation, quality) = row.observed_deviation();
@@ -51,6 +51,9 @@ impl SettlementReport {
                 self.label().into(),
                 deviation.unwrap_or_default(),
                 quality.into(),
+                kw(&row.tracking_limit()),
+                tracking_label(row.within_tracking_band()).into(),
+                combined_label(&row.decision, row.within_tracking_band()).into(),
             ];
             csv.push_str(&fields.join(","));
             csv.push_str("\r\n");
@@ -67,6 +70,7 @@ fn csv_asset(value: &str) -> String {
 }
 
 const KST: FixedOffset = FixedOffset::east_opt(9 * 3600).expect("valid offset");
+const TRACKING_BAND_FRACTION: f64 = 0.05;
 
 pub(crate) fn current_month(now: DateTime<Utc>) -> String {
     now.with_timezone(&KST).format("%Y-%m").to_string()
@@ -133,6 +137,56 @@ impl Settlement {
 
     fn control_target(&self) -> Option<f64> {
         Some(self.baseline_kw? - self.requested_reduction_kw?)
+    }
+
+    fn tracking_limit(&self) -> Option<f64> {
+        tracking_limit(self.requested_reduction_kw)
+    }
+
+    fn within_tracking_band(&self) -> Option<bool> {
+        within_tracking_band(
+            self.requested_reduction_kw,
+            self.observed_reduction_kw,
+            &self.decision,
+        )
+    }
+}
+
+fn tracking_limit(requested: Option<f64>) -> Option<f64> {
+    requested
+        .filter(|kw| kw.is_finite() && *kw > 0.0)
+        .map(|kw| kw * TRACKING_BAND_FRACTION)
+}
+
+fn within_tracking_band(
+    requested: Option<f64>,
+    observed: Option<f64>,
+    decision: &str,
+) -> Option<bool> {
+    if !matches!(decision, "compliant" | "non_compliant") {
+        return None;
+    }
+    let limit = tracking_limit(requested)?;
+    let requested = requested?;
+    let observed = observed.filter(|kw| kw.is_finite())?;
+    let error = (observed - requested).abs();
+    let arithmetic_margin = f64::EPSILON * requested.max(observed.abs());
+    Some(error <= limit + arithmetic_margin)
+}
+
+fn tracking_label(within: Option<bool>) -> &'static str {
+    match within {
+        Some(true) => "허용오차 이내",
+        Some(false) => "허용오차 초과",
+        None => "오차 판정 보류",
+    }
+}
+
+fn combined_label(decision: &str, within: Option<bool>) -> &'static str {
+    match (decision, within) {
+        ("compliant", Some(true)) => "두 기준 충족",
+        ("non_compliant", _) | ("compliant", Some(false)) => "기준 미충족",
+        _ => "판정 보류",
     }
 }
 
@@ -205,6 +259,23 @@ struct VirtualOperatingResult {
     samples: usize,
     expected_samples: usize,
     initial_soc_pct: Option<f64>,
+}
+
+impl VirtualOperatingResult {
+    fn tracking_limit(&self) -> Option<f64> {
+        tracking_limit(self.operating.requested_kw)
+    }
+
+    fn within_tracking_band(&self) -> Option<bool> {
+        if self.samples == 0 || self.samples != self.expected_samples {
+            return None;
+        }
+        within_tracking_band(
+            self.operating.requested_kw,
+            self.operating.observed_kw,
+            &self.operating.decision,
+        )
+    }
 }
 
 #[derive(Deserialize)]

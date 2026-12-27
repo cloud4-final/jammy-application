@@ -34,15 +34,17 @@
 <div><dt>참고 예측</dt><dd id="report-focus-forecast"></dd></div></dl>
 </section><section class="card flat report" id="settlement-rows" aria-label="정산 내역"><div class="sum"><div class="verdict"><strong class="tag{% if report.label() == "월간 정산" %} ok{% else if report.label() == "부분 집계" %} info{% else %} warn{% endif %}">{{ report.label() }}</strong><span>정산 내역 {{ report.settlements.len() }}건</span>{% if !report.coverage.complete_month %}<span class="muted">게시 범위는 월 일부입니다.</span>{% endif %}</div><div class="segments" id="report-bar">{% for row in &report.settlements %}<i data-decision="{{ self::decision(&row.decision) }}"></i>{% endfor %}</div><ul class="keys" id="report-keys"></ul></div>
 <div class="report-tools"><h2>정산 내역</h2><label id="report-filter" hidden>판정 <select id="decision-filter"><option value="">전체</option><option>이행</option><option>미이행</option><option>보류</option><option>미확인</option></select></label></div>
-<p class="muted">관측 편차는 기준선으로 계산한 감축량과 요청량의 차이입니다. 실제 제어 효과는 같은 시각의 발전 가능 출력과 대조합니다.</p>
+<p class="muted">구간 평균 오차는 승인 요청량의 ±5%를 기준으로 판정합니다. 종합 판정은 최소 이행과 오차 범위를 함께 확인합니다.</p>
 <p class="empty" id="report-filter-empty" hidden>해당 판정의 정산 내역이 없습니다.</p>
 <div class="scroll"><table><thead><tr>
-<th scope="col">설비</th><th scope="col">지시 유효 구간 (KST)</th><th scope="col" class="num">요청 감축량 kW</th><th scope="col" class="num">관측 감축량 kW</th><th scope="col" class="after">이행 판정</th><th scope="col">관측 편차</th></tr></thead>
+<th scope="col">설비</th><th scope="col">지시 유효 구간 (KST)</th><th scope="col" class="num">요청 감축량 kW</th><th scope="col" class="num">관측 감축량 kW</th><th scope="col" class="after">최소 이행</th><th scope="col">관측 편차</th><th scope="col">구간 평균 오차</th><th scope="col">종합 판정</th></tr></thead>
 <tbody>{% for row in &report.settlements %}{% let (deviation, quality) = row.observed_deviation() %}<tr data-instruction="{{ row.instruction_id.as_deref().unwrap_or("미게시") }}"
  data-baseline="{{ self::kw(&row.baseline_kw) }}" data-target="{{ self::kw(&row.control_target()) }}"
  data-average="{{ self::kw(&row.average_power_kw) }}" data-forecast="{% if row.forecast_version.is_some() && row.forecast_kw.is_some() %}{{ self::kw(&row.forecast_kw) }} kW · {{ row.forecast_version.as_deref().unwrap_or("") }}{% else %}미게시{% endif %}" data-result="{{ self::decision(&row.decision) }}" data-samples="{% if let Some(count) = row.meter_count %}{{ count }}개{% else %}미게시{% endif %}"><td><strong>{{ row.asset_id }}</strong></td><td>{{ self::kst(&row.valid_from).replace(" KST", "") }} – {{ self::kst(&row.valid_until).replace(" KST", "") }}</td>
 <td class="num">{{ self::kw(&row.requested_reduction_kw) }}</td>
-<td class="num">{{ self::kw(&row.observed_reduction_kw) }}</td><td class="after"><span class="tag{% if row.decision == "compliant" %} ok{% else if row.decision == "non_compliant" %} bad{% else if row.decision == "pending" %} warn{% endif %}">{{ self::decision(&row.decision) }}</span></td><td>{% if let Some(delta) = deviation %}{{ quality }} · {{ delta }} kW{% else %}{{ quality }}{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+<td class="num">{{ self::kw(&row.observed_reduction_kw) }}</td><td class="after"><span class="tag{% if row.decision == "compliant" %} ok{% else if row.decision == "non_compliant" %} bad{% else if row.decision == "pending" %} warn{% endif %}">{{ self::decision(&row.decision) }}</span></td><td>{% if let Some(delta) = deviation %}{{ quality }} · {{ delta }} kW{% else %}{{ quality }}{% endif %}</td>
+<td>{{ self::tracking_label(row.within_tracking_band()) }}{% if row.tracking_limit().is_some() %}<small>±{{ self::kw(&row.tracking_limit()) }} kW</small>{% endif %}</td>
+<td>{{ self::combined_label(&row.decision, row.within_tracking_band()) }}</td></tr>{% endfor %}</tbody></table></div></section>
 <script>
 {
   const rows = [...document.querySelectorAll("#settlement-rows tbody tr")];
@@ -112,9 +114,9 @@
 {% if let Some(virtual_report) = virtual_report %}
 <section class="card flat report rehearsal" aria-label="가상 설비 이행 결과">
 <div class="report-tools"><h2>가상 설비 이행 결과</h2><strong class="tag warn">가상 설비</strong>
-<p class="muted">봉인된 계량과 승인 내역으로 계산한 ESS·데이터센터의 지시 이행 결과입니다.</p></div>
+<p class="muted">봉인된 계량과 승인 내역을 대조합니다. 구간 평균 오차 기준은 승인 요청량의 ±5%입니다.</p></div>
 <div class="scroll"><table>
-<thead><tr><th scope="col">자원 · 지시</th><th scope="col">승인 · 실행 구간 (KST)</th><th scope="col">요청 / 이행 kW</th><th scope="col">평균 계량</th><th scope="col">이행량 · 표본</th><th scope="col">판정</th></tr></thead>
+<thead><tr><th scope="col">자원 · 지시</th><th scope="col">승인 · 실행 구간 (KST)</th><th scope="col">요청 / 이행 kW</th><th scope="col">평균 계량</th><th scope="col">이행량 · 표본</th><th scope="col">최소 이행</th><th scope="col">구간 평균 오차</th><th scope="col">종합 판정</th></tr></thead>
 <tbody>{% for row in &virtual_report.operating_results %}
 <tr>
 <td><strong>{{ self::instruction_kind(&row.operating.kind) }}</strong><small>{{ row.operating.asset_id }} · {{ row.operating.instruction_id }}</small></td>
@@ -123,6 +125,8 @@
 <td>{{ self::kw(&row.observed_average_kw) }} kW{% if row.baseline_kw.is_some() %}<small>기본 부하 {{ self::kw(&row.baseline_kw) }} kW</small>{% endif %}</td>
 <td>{{ self::kw(&row.operating.energy_kwh) }} kWh<small>{{ row.samples }} / {{ row.expected_samples }}개{% if row.initial_soc_pct.is_some() %} · SoC {{ self::kw(&row.initial_soc_pct) }}% → {{ self::kw(&row.operating.final_soc_pct) }}%{% endif %}</small></td>
 <td><span class="tag{% if row.operating.decision == "compliant" %} ok{% else if row.operating.decision == "non_compliant" %} bad{% endif %}">{{ self::decision(&row.operating.decision) }}</span></td>
+<td>{{ self::tracking_label(row.within_tracking_band()) }}{% if row.tracking_limit().is_some() %}<small>±{{ self::kw(&row.tracking_limit()) }} kW</small>{% endif %}</td>
+<td>{{ self::combined_label(&row.operating.decision, row.within_tracking_band()) }}</td>
 </tr>{% endfor %}</tbody></table></div>
 </section>
 {% endif %}

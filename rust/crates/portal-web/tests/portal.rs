@@ -694,9 +694,17 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "asset_id": "plant-c", "requested_reduction_kw": 1,
         "observed_reduction_kw": 1.5, "decision": "pending"
     });
+    let within_band = json!({
+        "asset_id": "plant-d", "requested_reduction_kw": 1,
+        "observed_reduction_kw": 1.05, "decision": "compliant"
+    });
+    let slightly_under = json!({
+        "asset_id": "plant-e", "requested_reduction_kw": 1,
+        "observed_reduction_kw": 0.96, "decision": "non_compliant"
+    });
     let report = json!({
         "schema_version": 1, "month": "2026-12", "sample_only": true,
-        "coverage": {"complete_month": false}, "settlements": [row, over, pending]
+        "coverage": {"complete_month": false}, "settlements": [row, over, pending, within_band, slightly_under]
     });
     fake.put(
         "published/tenant-a/latest.json",
@@ -727,6 +735,9 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
         "미게시",
         "감축 미달 · -1.000 kW",
         "요청 초과 · +0.338 kW",
+        "허용오차 초과",
+        "±0.050 kW",
+        "두 기준 충족",
         "data-instruction=\"mwgl32-example\"",
         "data-target=\"2.340\"",
         "data-average=\"2.002\"",
@@ -738,6 +749,18 @@ async fn shows_metering_freshness_and_the_published_settlement_sample() {
     assert_eq!(csv.status, 200);
     assert!(csv.body.contains("이행,시험용 샘플,+0.338,요청 초과"));
     assert!(csv.body.contains("보류,시험용 샘플,,미확인"));
+    assert!(
+        csv.body
+            .contains("+0.338,요청 초과,0.050,허용오차 초과,기준 미충족")
+    );
+    assert!(
+        csv.body
+            .contains("+0.050,요청 초과,0.050,허용오차 이내,두 기준 충족")
+    );
+    assert!(
+        csv.body
+            .contains("-0.040,감축 미달,0.050,허용오차 이내,기준 미충족")
+    );
     let raw = client.get("/reports/latest").await;
     assert_eq!(raw.status, 200);
     assert_eq!(serde_json::from_str::<Value>(&raw.body).unwrap(), report);
