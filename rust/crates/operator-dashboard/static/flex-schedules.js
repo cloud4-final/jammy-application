@@ -38,12 +38,14 @@ function report(text, error = false) {
 }
 
 function selectTarget() {
-  const ess = currentTarget() === "ess";
-  for (const [fields, enabled] of [[byId("ess-fields"), ess], [byId("d1-fields"), !ess]]) {
+  const target = currentTarget();
+  for (const name of ["ess", "datacenter", "d1"]) {
+    const fields = byId(name + "-fields");
+    const enabled = target === name;
     fields.hidden = !enabled;
     fields.disabled = !enabled;
   }
-  byId("start").step = ess ? 1 : 60;
+  byId("start").step = target === "d1" ? 60 : 1;
   lookupId.value = "";
   receipt.hidden = true;
   byId("receipt-empty").hidden = false;
@@ -82,6 +84,7 @@ function showComparison(run, requested, actual) {
 function show(result, target) {
   const run = result.schedule ?? result;
   const ess = target === "ess";
+  const datacenter = target === "datacenter";
   const start = run.start ?? run.scheduled_at;
   const actual = Number.isFinite(run.energy_kwh) && run.started_at ? Math.abs(run.energy_kwh) : null;
   const planned = run.end && start && Number.isFinite(run.power_kw)
@@ -89,13 +92,15 @@ function show(result, target) {
   const state = run.status ?? run.state;
   const [label, tone] = states[state] ?? [state ?? "상태 미확인", "mute"];
   byId("receipt-title").textContent = ess
-    ? (run.power_kw < 0 ? "가상 ESS 충전" : "가상 ESS 방전") : "D1 Iceberg 집계 점검";
+    ? (run.power_kw < 0 ? "가상 ESS 충전" : "가상 ESS 방전")
+    : datacenter ? "가상 데이터센터 작업" : "D1 Iceberg 집계 점검";
   byId("receipt-id").textContent = run.instruction_id ?? run.run_id ?? "";
   byId("receipt-state").textContent = label;
   byId("receipt-state").className = "tag " + tone;
 
   const metrics = ess
     ? [["요청 에너지", planned, "kWh"], ["실행 에너지", actual, "kWh"], ["종료 충전 잔량", run.final_soc, "%"]]
+    : datacenter ? [["요청 추가 부하", run.power_kw, "kW"], ["요청 에너지", planned, "kWh"]]
     : [["집계 그룹", run.result?.groups, "개"], ["예약 변경", run.history?.length, "건"]];
   const values = metrics.filter(([, value]) => Number.isFinite(value))
     .map(([name, value, unit]) => entry(name, energyFormat.format(value), unit));
@@ -104,8 +109,9 @@ function show(result, target) {
   showComparison(run, planned, actual);
 
   const times = [
-    [ess ? "예약 시작" : "기존 예약", ess ? start : run.original_at],
-    [ess ? "예약 종료" : "변경된 예약", ess ? run.end : start],
+    ["승인 접수", run.ack_at ?? result.ack_at],
+    [target === "d1" ? "기존 예약" : "예약 시작", target === "d1" ? run.original_at : start],
+    [target === "d1" ? "변경된 예약" : "예약 종료", target === "d1" ? start : run.end],
     ["실제 시작", run.started_at, true], ["실제 종료", run.finished_at, true],
   ];
   byId("receipt-times").replaceChildren(...times.map(([name, value, observed]) =>
@@ -166,11 +172,13 @@ form.addEventListener("submit", event => {
   const common = {operation: "approve", target, start: dateString(data.get("start"))};
   const command = target === "ess"
     ? {...common, kind: data.get("kind"), power_kw: Number(data.get("power")), duration_seconds: Number(data.get("duration"))}
+    : target === "datacenter"
+      ? {...common, power_kw: Number(data.get("dc_power")), duration_seconds: Number(data.get("dc_duration"))}
     : {...common, id: data.get("run_id").trim(), previous: dateString(data.get("previous"))};
   const key = JSON.stringify(command);
   if (last?.key !== key) last = {key, approval_id: newId()};
   command.approval_id = last.approval_id;
-  if (target === "ess") command.id = last.approval_id;
+  if (target !== "d1") command.id = last.approval_id;
   lookupId.value = command.id;
   request(command, () => { byId("confirm").checked = false; });
 });

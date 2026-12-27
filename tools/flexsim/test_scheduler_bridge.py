@@ -34,6 +34,15 @@ class BridgeTest(unittest.TestCase):
         *_, args = command_args({"operator": "ops", "command": command})
         self.assertEqual(args, ["status", "--passive", "--id", "trial-1"])
 
+    def test_datacenter_uses_the_virtual_job_and_rejects_oversize_requests(self):
+        command = {key: value for key, value in self.ess.items() if key != "kind"}
+        command.update(target="datacenter", duration_seconds=120)
+        _, target, _, _, args = command_args({"operator": "ops", "command": command})
+        self.assertEqual(target, "datacenter")
+        self.assertEqual(args[0], "schedule-datacenter")
+        with self.assertRaises(ValueError):
+            command_args({"operator": "ops", "command": {**command, "power_kw": 61}})
+
     def test_authentication_precedes_forwarding(self):
         with Bridge(("127.0.0.1", 0), b"Bearer test", "unused") as bridge:
             listener = threading.Thread(target=bridge.serve_forever, daemon=True)
