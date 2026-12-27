@@ -202,6 +202,16 @@ class Scheduler:
             connection.close()
 
 
+def run(controller):
+    previous = None
+    while True:
+        now = int(time.time())
+        if now != previous:
+            controller.status(now)
+            previous = now
+        time.sleep(max(0.001, now + 1 - time.time()))
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -218,10 +228,14 @@ def main():
     status.add_argument("--id")
     status.add_argument("--passive", action="store_true")
     commands.add_parser("tick")
+    commands.add_parser("run")
     args = parser.parse_args()
     try:
         controller = Scheduler(args.state_dir)
         now = int(time.time())
+        if args.command == "run":
+            run(controller)
+            return
         if args.command == "schedule":
             result = controller.queue(args.id, args.approval_id, args.kind, args.power_kw,
                                       args.start, args.duration_seconds, now)
