@@ -17,9 +17,10 @@ MAX_REQUEST = 8192
 MAX_RESPONSE = 65_536
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}")
 TOKEN = re.compile(r"[0-9a-f]{64}")
-HOSTS = {"ess": "jammy-load", "d1": "jammy-d1"}
+HOSTS = {"ess": "jammy-load", "datacenter": "jammy-load", "d1": "jammy-d1"}
 SCRIPTS = {
     "ess": "/home/daji/.local/share/jammy-virtual-ess/current/ess_scheduler.py",
+    "datacenter": "/home/daji/.local/share/jammy-virtual-ess/current/ess_scheduler.py",
     "d1": "/home/daji/jammy/d1-catalog-audit/current/schedule.py",
 }
 
@@ -55,7 +56,11 @@ def command_args(envelope):
     job = identifier(command.get("id"))
     fields = {"operation", "target", "id"}
     if operation == "status" and set(command) == fields:
-        args = ["status", job] if target == "d1" else ["status", "--passive", "--id", job]
+        args = {
+            "d1": ["status", job],
+            "ess": ["status", "--passive", "--id", job],
+            "datacenter": ["status-datacenter", "--id", job],
+        }[target]
         return operator, target, job, None, args
     if operation != "approve":
         raise ValueError("Unknown scheduling operation")
@@ -64,6 +69,15 @@ def command_args(envelope):
     start = instant(command.get("start"))
     if target == "d1" and set(command) == fields | {"previous"}:
         return operator, target, job, approval, ["defer", job, instant(command["previous"]), start, approval]
+    if target == "datacenter" and set(command) == fields | {"power_kw", "duration_seconds"}:
+        power, duration = command["power_kw"], command["duration_seconds"]
+        if (job != approval or ":" in approval or type(power) not in (float, int)
+                or not math.isfinite(power) or not 0 < power <= 60
+                or type(duration) is not int or not 60 <= duration <= 600):
+            raise ValueError("Invalid virtual datacenter limits or approval ID")
+        args = ["schedule-datacenter", "--id", job, "--approval-id", approval,
+                "--power-kw", str(power), "--start", start, "--duration-seconds", str(duration)]
+        return operator, target, job, approval, args
     if target == "ess" and set(command) == fields | {"kind", "power_kw", "duration_seconds"}:
         kind, power, duration = command["kind"], command["power_kw"], command["duration_seconds"]
         if (job != approval or ":" in approval or kind not in ("ess_charge", "ess_discharge")
@@ -89,7 +103,7 @@ def run_scheduler(ssh, target, args):
     value = json.loads(result.stdout)
     if not isinstance(value, dict):
         return 502, {"error": "대상 스케줄러 응답의 형식이 잘못됐습니다."}
-    value["virtual"] = target == "ess"
+    value["virtual"] = target in {"ess", "datacenter"}
     if isinstance(value.get("result"), dict):
         value["result"].pop("detail", None)
     return 200, value

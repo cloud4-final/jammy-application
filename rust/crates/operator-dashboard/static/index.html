@@ -104,6 +104,7 @@
                 <legend>대상 작업</legend>
                 <div class="flex-target-options">
                   <label><input type="radio" name="target" value="ess" checked><span><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M22 10v4m-10-5-3 3h3l-3 3"/></svg>가상 ESS</span></label>
+                  <label><input type="radio" name="target" value="datacenter"><span>가상 데이터센터</span></label>
                   <label><input type="radio" name="target" value="d1"><span><svg viewBox="0 0 24 24" class="icon" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/></svg>D1 집계 점검</span></label>
                 </div>
               </fieldset>
@@ -113,6 +114,13 @@
                 <div class="flex-pair">
                   <label for="power">출력 (kW)<input id="power" name="power" type="number" min="0.001" max="60" step="0.001" required></label>
                   <label for="duration">유지 시간 (초)<input id="duration" name="duration" type="number" min="10" max="3600" required></label>
+                </div>
+              </fieldset>
+              <fieldset id="datacenter-fields" class="flex-fields" hidden disabled>
+                <legend class="unseen">가상 데이터센터 작업 설정</legend>
+                <div class="flex-pair">
+                  <label for="dc-power">추가 부하 (kW)<input id="dc-power" name="dc_power" type="number" min="0.001" max="60" step="0.001" required></label>
+                  <label for="dc-duration">실행 시간 (초)<input id="dc-duration" name="dc_duration" type="number" min="60" max="600" required></label>
                 </div>
               </fieldset>
               <fieldset id="d1-fields" class="flex-fields" hidden disabled>

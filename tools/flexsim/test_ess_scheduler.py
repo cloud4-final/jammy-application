@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -50,6 +51,26 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(self.scheduler.receipt("discharge-1")["schedule"]["status"], "queued")
         self.scheduler.status(self.now + 30)
         self.assertEqual(self.scheduler.receipt("discharge-1")["schedule"]["status"], "running")
+
+    def test_meter_state_unifies_assets_and_times_virtual_workload(self):
+        self.schedule()
+        queued = self.scheduler.queue_datacenter("dc-1", "dc-a", 12, self.now + 30, 60, self.now)
+        again = self.scheduler.queue_datacenter("dc-1", "dc-a", 12, self.now + 30, 60, self.now + 1)
+        self.assertEqual(again["ack"], "duplicate")
+        self.assertEqual(again["ack_at"], queued["ack_at"])
+        self.scheduler.publish_meter_state(self.now + 29)
+        state = self.directory / "meter-state.json"
+        self.assertIsNone(json.loads(state.read_text())["dc-test-01"])
+        self.scheduler.publish_meter_state(self.now + 30)
+        started = json.loads(state.read_text())
+        self.assertEqual(started["ess-test-01"]["active"]["power_kw"], 30)
+        self.assertEqual(started["dc-test-01"]["power_kw"], 12)
+        for second in range(40, 91, 10):
+            self.scheduler.publish_meter_state(self.now + second)
+        finished = json.loads(state.read_text())
+        self.assertIsNone(finished["ess-test-01"]["active"])
+        self.assertIsNone(finished["dc-test-01"])
+        self.assertEqual(self.scheduler.datacenter_receipt("dc-1", self.now + 90)["status"], "completed")
 
     def test_short_schedule_measures_only_time_inside_approved_window(self):
         self.schedule(power=2, duration=25)
