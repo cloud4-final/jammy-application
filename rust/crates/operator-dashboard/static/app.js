@@ -1508,6 +1508,10 @@ function endSession() {
   signedOut = true;
   activeRequest?.abort();
   activeRequest = null;
+  if (lineagePage) {
+    byId("lineage-workspace").hidden = true;
+    document.dispatchEvent(new Event("jammy:session-ended"));
+  }
   disconnected = true;
   showFreshness();
   loadStatus.className = "failed";
@@ -1592,7 +1596,7 @@ function reading() {
 }
 
 async function refresh() {
-  if (schedulingPage || lineagePage) return;
+  if (schedulingPage) return;
   if (signedOut) {
     endSession();
     return;
@@ -1600,6 +1604,16 @@ async function refresh() {
   if (activeRequest) return;
   const controller = new AbortController();
   activeRequest = controller;
+  if (lineagePage) {
+    try {
+      await read("/api/session", controller.signal);
+    } catch {
+      // An expired session is handled in read(); transient errors are retried on the next refresh.
+    } finally {
+      if (activeRequest === controller) activeRequest = null;
+    }
+    return;
+  }
   const route = currentRoute();
   const withOverview = route.reads.includes("/api/overview");
   if (!withOverview) void readMeasured(controller.signal);
@@ -2081,7 +2095,7 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("resize", () => {
   if (rendered) render();
 });
-window.setInterval(() => { if (!document.hidden && !signedOut) refresh(); }, 2_000);
+window.setInterval(() => { if (!document.hidden && !signedOut) refresh(); }, lineagePage ? 15_000 : 2_000);
 window.setInterval(showClock, 1_000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 window.addEventListener("load", () => themeToggle.setAttribute("aria-pressed", String(isDark())));
@@ -2097,6 +2111,6 @@ if (schedulingPage) {
 if (lineagePage) {
   byId("open-draft").hidden = true;
   byId("lineage-description").hidden = false;
-  byId("lineage-workspace").hidden = false;
+  byId("lineage-workspace").hidden = signedOut;
   void import("/static/settlement-lineage.js");
 }

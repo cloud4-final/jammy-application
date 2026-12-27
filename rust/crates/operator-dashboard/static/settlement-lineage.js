@@ -13,6 +13,7 @@ const question = document.querySelector("#lineage-question");
 const questionSubmit = document.querySelector("#lineage-question-submit");
 const suggestions = document.querySelectorAll("[data-lineage-question]");
 let evidence = null;
+let lookupRequest = null;
 
 function addSeal(list, seal) {
   const item = document.createElement("li");
@@ -41,6 +42,14 @@ function showStatus(text, state) {
   notice.textContent = text;
   notice.dataset.state = state;
 }
+
+document.addEventListener("jammy:session-ended", () => {
+  lookupRequest?.abort();
+  useEvidence(null);
+  settlementId.value = "";
+  sources.replaceChildren();
+  showStatus("", "idle");
+});
 
 function replyTo(text, result) {
   const foreignId = (text.match(/sha256:[a-f0-9]{64}/gi) ?? []).some(id => id !== result.settlement_id);
@@ -113,9 +122,11 @@ form.addEventListener("submit", async (event) => {
   showStatus("원본 봉인을 확인하는 중입니다.", "loading");
   submit.disabled = true;
   settlementId.readOnly = true;
+  const controller = new AbortController();
+  lookupRequest = controller;
   try {
     const query = new URLSearchParams(new FormData(form));
-    const response = await fetch(`/api/settlement-lineage?${query}`);
+    const response = await fetch(`/api/settlement-lineage?${query}`, {signal: controller.signal});
     if (response.status === 401) {
       window.location.assign("/settlement-lineage");
       return;
@@ -124,6 +135,7 @@ form.addEventListener("submit", async (event) => {
       throw new Error("Lineage unavailable");
     }
     const result = await response.json();
+    if (controller.signal.aborted) return;
     if (result.settlement_id !== query.get("id") || !Array.isArray(result.source_seals)
       || result.source_seals.length === 0 || !result.source_seals.every(seal => /^[a-f0-9]{32}$/.test(seal))) {
       throw new Error("Unexpected lineage evidence");
@@ -132,8 +144,9 @@ form.addEventListener("submit", async (event) => {
     useEvidence(result);
     showStatus("OpenLineage에서 원본을 확인했습니다.", "ready");
   } catch {
-    showStatus("이 정산의 원본 봉인을 확인하지 못했습니다.", "error");
+    if (!controller.signal.aborted) showStatus("이 정산의 원본 봉인을 확인하지 못했습니다.", "error");
   } finally {
+    lookupRequest = null;
     submit.disabled = false;
     settlementId.readOnly = false;
   }
