@@ -109,4 +109,21 @@
 {% else if !report.has_rehearsal() %}<div class="card verdict"><strong class="tag warn">{{ report.label() }}</strong><span>게시된 정산 내역이 없습니다.</span></div>{% endif %}
 {% if report.has_rehearsal() %}{% include "report-rehearsal.html" %}{% endif %}
 {% else %}<p class="card empty">{{ message }}</p>{% endif %}
+{% if let Some(virtual_report) = virtual_report %}
+<section class="card flat report rehearsal" aria-label="가상 설비 이행 결과">
+<div class="report-tools"><h2>가상 설비 이행 결과</h2><strong class="tag warn">가상 설비</strong>
+<p class="muted">봉인된 계량과 승인 내역으로 계산한 ESS·데이터센터의 지시 이행 결과입니다.</p></div>
+<div class="scroll"><table>
+<thead><tr><th scope="col">자원 · 지시</th><th scope="col">승인 · 실행 구간 (KST)</th><th scope="col">요청 / 이행 kW</th><th scope="col">평균 계량</th><th scope="col">이행량 · 표본</th><th scope="col">판정</th></tr></thead>
+<tbody>{% for row in &virtual_report.operating_results %}
+<tr>
+<td><strong>{{ self::instruction_kind(&row.operating.kind) }}</strong><small>{{ row.operating.asset_id }} · {{ row.operating.instruction_id }}</small></td>
+<td><small>접수 {{ self::kst(&row.ack_at) }}</small>{{ self::kst(&row.operating.effective_start) }} – {{ self::kst(&row.operating.effective_end) }}</td>
+<td>{{ self::kw(&row.operating.requested_kw) }} / {{ self::kw(&row.operating.observed_kw) }}</td>
+<td>{{ self::kw(&row.observed_average_kw) }} kW{% if row.baseline_kw.is_some() %}<small>기본 부하 {{ self::kw(&row.baseline_kw) }} kW</small>{% endif %}</td>
+<td>{{ self::kw(&row.operating.energy_kwh) }} kWh<small>{{ row.samples }} / {{ row.expected_samples }}개{% if row.initial_soc_pct.is_some() %} · SoC {{ self::kw(&row.initial_soc_pct) }}% → {{ self::kw(&row.operating.final_soc_pct) }}%{% endif %}</small></td>
+<td><span class="tag{% if row.operating.decision == "compliant" %} ok{% else if row.operating.decision == "non_compliant" %} bad{% endif %}">{{ self::decision(&row.operating.decision) }}</span></td>
+</tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
 {% endblock %}

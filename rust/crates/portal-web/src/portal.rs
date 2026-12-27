@@ -30,7 +30,9 @@ use crate::live::Hub;
 use crate::pages::{
     AccountPage, LoginHead, PlantsPage, PortalService, Problem, PublicProblem, ServicePage, Welcome,
 };
-use crate::report_page::{ArchivePage, ReportPage, SettlementReport, valid_month, valid_version};
+use crate::report_page::{
+    ArchivePage, ReportPage, SettlementReport, VirtualReport, valid_month, valid_version,
+};
 use crate::sites::{self, Sites};
 use crate::source::{PublicStatus, Source};
 use crate::status::{Status, StatusLabels};
@@ -651,7 +653,7 @@ async fn report_page(State(portal): Shared, viewer: User, parts: Parts) -> Respo
         Ok(selection) => selection,
         Err(error) => return error.into_response(),
     };
-    let (code, report, message, has_raw) =
+    let (mut code, report, message, has_raw) =
         match read_report(&portal, &viewer.tenant, &selection).await {
             Ok(raw) => (
                 StatusCode::OK,
@@ -663,8 +665,21 @@ async fn report_page(State(portal): Shared, viewer: User, parts: Parts) -> Respo
             ),
             Err((code, message)) => (code, None, message, false),
         };
+    let virtual_report = if selection.0.is_empty() && viewer.tenant == "tenant-test" {
+        read_report_object(&portal, &viewer.tenant, "virtual-results.json")
+            .await
+            .ok()
+            .and_then(|raw| serde_json::from_str::<VirtualReport>(&raw).ok())
+            .filter(VirtualReport::valid)
+    } else {
+        None
+    };
+    if virtual_report.is_some() && code == StatusCode::NOT_FOUND {
+        code = StatusCode::OK;
+    }
     let mut response = html(&ReportPage {
         report,
+        virtual_report,
         message,
         has_raw,
         month: &selection.0,
@@ -776,16 +791,24 @@ async fn read_report(
     tenant: &str,
     selection: &(String, String),
 ) -> Result<String, (StatusCode, &'static str)> {
-    if portal.report_prefix.is_empty() {
-        let message = "B1 확정 리포트 연동 대기 중입니다.";
-        return Err((StatusCode::NOT_FOUND, message));
-    }
     let (month, version) = selection;
     let suffix = if month.is_empty() {
         "latest.json".into()
     } else {
         format!("{month}/{version}.json")
     };
+    read_report_object(portal, tenant, &suffix).await
+}
+
+async fn read_report_object(
+    portal: &Portal,
+    tenant: &str,
+    suffix: &str,
+) -> Result<String, (StatusCode, &'static str)> {
+    if portal.report_prefix.is_empty() {
+        let message = "B1 확정 리포트 연동 대기 중입니다.";
+        return Err((StatusCode::NOT_FOUND, message));
+    }
     let key = format!("{}{tenant}/{suffix}", portal.report_prefix);
     let data = match portal.source.read(&portal.report_bucket, &key).await {
         Ok(None) => {
