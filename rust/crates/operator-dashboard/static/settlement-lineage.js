@@ -27,12 +27,15 @@ function useEvidence(result) {
 
 function replyTo(text, result) {
   const foreignId = (text.match(/sha256:[a-f0-9]{64}/gi) ?? []).some(id => id !== result.settlement_id);
-  const changesData = /삭제|수정|변경|재실행|승인|지시|delete|update|execute/i.test(text);
-  if (foreignId || changesData || !/원본|봉인|출처|근거|openlineage|source|lineage/i.test(text)) {
+  const changesData = /삭제|수정|변경|실행|승인|지시|delete|update|execute/i.test(text);
+  const asksForCount = /몇\s*(개|건)|건수|개수|how many|count/i.test(text);
+  const asksForList = /목록|어떤|어느|리스트|list|which/i.test(text);
+  const asksForEvidence = /원본|봉인|출처|근거|openlineage|source|lineage/i.test(text);
+  if (foreignId || changesData || !(asksForEvidence || asksForCount)) {
     return {text: "현재 조회한 정산의 원본 봉인, 건수와 출처를 답할 수 있습니다."};
   }
   const count = result.source_seals.length;
-  const showSeals = !/몇\s*(개|건)|건수|개수|how many|count/i.test(text);
+  const showSeals = !asksForCount || asksForList;
   return {
     text: `OpenLineage에서 이 정산에 연결된 원본 봉인 ${count}건을 확인했습니다.`,
     seals: showSeals ? result.source_seals : [],
