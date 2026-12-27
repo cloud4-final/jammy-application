@@ -178,6 +178,36 @@ struct OperatingResult {
 }
 
 #[derive(Deserialize)]
+pub(crate) struct VirtualReport {
+    pub schema_version: u16,
+    pub virtual_only: bool,
+    operating_results: Vec<VirtualOperatingResult>,
+}
+
+impl VirtualReport {
+    pub(crate) fn valid(&self) -> bool {
+        self.schema_version == 1
+            && self.virtual_only
+            && !self.operating_results.is_empty()
+            && self.operating_results.iter().all(|row| row.is_virtual)
+    }
+}
+
+#[derive(Deserialize)]
+struct VirtualOperatingResult {
+    #[serde(rename = "virtual")]
+    is_virtual: bool,
+    #[serde(flatten)]
+    operating: OperatingResult,
+    ack_at: Option<DateTime<Utc>>,
+    observed_average_kw: Option<f64>,
+    baseline_kw: Option<f64>,
+    samples: usize,
+    expected_samples: usize,
+    initial_soc_pct: Option<f64>,
+}
+
+#[derive(Deserialize)]
 struct DeliveryEvidence {
     instruction_id: String,
     site: String,
@@ -204,6 +234,7 @@ fn instruction_kind(kind: &str) -> &'static str {
         "ess_charge" => "ESS 충전",
         "ess_discharge" => "ESS 방전",
         "datacenter_load_shift" => "데이터센터 작업 이동",
+        "dc_workload" => "데이터센터 작업 부하",
         _ => "기타 지시",
     }
 }
@@ -250,7 +281,7 @@ fn decision(value: &str) -> &'static str {
     match value {
         "compliant" => "이행",
         "non_compliant" => "미이행",
-        "pending" => "보류",
+        "pending" | "held" => "보류",
         _ => "미확인",
     }
 }
@@ -259,6 +290,7 @@ fn decision(value: &str) -> &'static str {
 #[template(path = "report.html")]
 pub(crate) struct ReportPage<'a> {
     pub report: Option<SettlementReport>,
+    pub virtual_report: Option<VirtualReport>,
     pub message: &'static str,
     pub has_raw: bool,
     pub month: &'a str,
