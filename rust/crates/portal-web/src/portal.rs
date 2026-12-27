@@ -665,7 +665,7 @@ async fn report_page(State(portal): Shared, viewer: User, parts: Parts) -> Respo
             ),
             Err((code, message)) => (code, None, message, false),
         };
-    let virtual_report = if selection.0.is_empty() && viewer.tenant == "tenant-demo" {
+    let virtual_report = if selection.0.is_empty() && viewer.tenant == "tenant-test" {
         read_report_object(&portal, &viewer.tenant, "virtual-results.json")
             .await
             .ok()
