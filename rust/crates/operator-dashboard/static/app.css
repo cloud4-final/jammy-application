@@ -33,6 +33,45 @@ code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap:
 #freshness { color: var(--sub); font-size: 13px; font-variant-numeric: tabular-nums; }
 #freshness.stale { padding: 3px 10px; border-radius: 999px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }
 .page { padding: 14px 22px 44px; }
+
+.lineage-description { margin-top: 5px; color: var(--sub); }
+#page[data-section=settlement-lineage] #freshness { display: none; }
+.lineage-workspace { display: grid; grid-template-columns: minmax(245px, 320px) minmax(0, 1fr); align-items: start; gap: 18px; }
+.lineage-workspace .card { margin: 0; padding: 0; overflow: hidden; }
+.lineage-workspace .lineage-heading { display: flex; justify-content: flex-start; flex-wrap: nowrap; gap: 12px; align-items: center; padding: 17px 20px; border-bottom: 1px solid var(--line); }
+.lineage-heading h2 { font-size: 16px; }
+.lineage-heading p { color: var(--sub); font-size: 13px; }
+.lineage-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--blue-bg); color: var(--blue); }
+.lineage-evidence form { display: grid; gap: 8px; padding: 18px 20px; }
+.lineage-evidence label { font-weight: 600; }
+.lineage-workspace :is(input, .btn.primary) { min-height: 42px; }
+.lineage-status { margin: 0 20px 16px; padding: 9px 12px; border-radius: 8px; background: var(--tint); color: var(--sub); font-size: 13px; }
+.lineage-status:empty { display: none; }
+.lineage-status[data-state=ready] { background: var(--ok-bg); color: var(--ok); }
+.lineage-status[data-state=error] { background: var(--bad-bg); color: var(--bad); }
+.lineage-seals { padding: 14px 20px 20px; border-top: 1px solid var(--line); }
+.lineage-source-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+.lineage-source-heading strong { color: var(--blue); }
+.lineage-seals ul, .lineage-reply ul { display: grid; gap: 4px; }
+.lineage-seals ul { max-height: 250px; overflow-y: auto; }
+.lineage-seals li, .lineage-reply li { padding: 6px 8px; border-radius: 5px; border: 1px solid var(--line); background: var(--card); }
+.lineage-conversation-body { min-height: 230px; height: clamp(285px, 50vh, 510px); overflow-y: auto; padding: 18px 20px; background: var(--tint); }
+.lineage-empty { width: fit-content; max-width: 100%; margin: 8px 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--sub); }
+.lineage-exchange { display: grid; gap: 9px; margin-bottom: 15px; }
+.lineage-prompt { justify-self: end; max-width: 88%; padding: 9px 12px; border-radius: 12px 12px 3px 12px; background: var(--blue-bg); color: var(--ink); }
+.lineage-reply { justify-self: start; display: grid; gap: 4px; max-width: 94%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 3px 12px 12px 12px; background: var(--card); }
+.lineage-reply strong { font-size: 12px; color: var(--blue); }
+.lineage-reply ul { margin-top: 4px; }
+.lineage-composer { display: grid; gap: 9px; padding: 13px 20px 17px; border-top: 1px solid var(--line); }
+.lineage-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lineage-composer form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.lineage-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 720px) {
+  .lineage-workspace { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .lineage-workspace .lineage-heading, .lineage-evidence form, .lineage-seals, .lineage-conversation-body, .lineage-composer { padding-left: 14px; padding-right: 14px; }
+  .lineage-conversation-body { min-height: 220px; height: min(33vh, 300px); }
+  .lineage-status { margin-left: 14px; margin-right: 14px; }
+}
 #load-status:not(:empty) { margin-bottom: 10px; padding: 10px 14px; border-radius: 11px; background: var(--card); box-shadow: var(--lift1); overflow-wrap: anywhere; }
 #load-status.failed { border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-bg); }
 #view { display: grid; gap: 14px; }

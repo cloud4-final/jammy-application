@@ -48,11 +48,51 @@
           <div>
             <div class="row"><h1 id="title" tabindex="-1"></h1><button id="copy-id" type="button" class="btn sm" hidden>ID 복사</button></div>
             <p class="flex-description" id="flex-description" hidden>가상 ESS 충·방전과 D1 점검 일정을 승인하고 실행 결과를 확인합니다.</p>
+            <p class="lineage-description" id="lineage-description" hidden>정산에 사용한 계량 원본과 봉인 근거를 확인합니다.</p>
           </div>
           <div class="row"><p id="freshness"><span id="freshness-text"></span></p><button id="csv" type="button" class="btn" hidden>CSV 내려받기</button><button id="open-draft" type="button" class="btn primary">감축 지시 입력</button></div>
         </div>
         <div class="page">
         <p id="load-status" role="status"></p>
+        <div id="lineage-workspace" class="lineage-workspace" hidden>
+          <section class="card lineage-evidence" aria-labelledby="lineage-evidence-title">
+            <header class="lineage-heading">
+              <span class="lineage-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 14h5v5h-5zM10 7h6v7M7 10v7h7"/></svg></span>
+              <h2 id="lineage-evidence-title">정산 원본 조회</h2>
+            </header>
+            <form id="lineage-form">
+              <label for="settlement-id">정산 ID</label>
+              <input id="settlement-id" name="id" type="text" maxlength="71" pattern="sha256:[a-f0-9]{64}" autocomplete="off" spellcheck="false" placeholder="sha256:…" required>
+              <button class="btn primary" type="submit">원본 봉인 조회</button>
+            </form>
+            <p id="lineage-status" class="lineage-status" role="status"></p>
+            <section class="lineage-seals" id="lineage-result" aria-labelledby="lineage-source-title" hidden>
+              <div class="lineage-source-heading"><h3 id="lineage-source-title">원본 봉인</h3><strong id="lineage-total"></strong></div>
+              <ul id="lineage-sources" aria-label="참조한 원본 봉인"></ul>
+            </section>
+          </section>
+          <section class="card lineage-conversation" aria-labelledby="lineage-chat-title">
+            <header class="lineage-heading">
+              <span class="lineage-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5H4v11h4l4 3 4-3h4zM8 9h8M8 12h5"/></svg></span>
+              <div><h2 id="lineage-chat-title">정산 근거 채팅</h2><p id="lineage-chat-help">조회한 원본 봉인의 건수와 출처를 물어보세요.</p></div>
+            </header>
+            <div class="lineage-conversation-body">
+              <p id="lineage-empty" class="lineage-empty">정산 ID로 원본 봉인을 조회하면 대화를 시작할 수 있어요.</p>
+              <ol id="lineage-chat" role="log" aria-label="정산 질문과 조회 답변"></ol>
+            </div>
+            <div class="lineage-composer">
+              <div class="lineage-suggestions" aria-label="추천 질문">
+                <button class="btn sm" type="button" data-lineage-question="원본 봉인은 몇 개야?" disabled>봉인 건수</button>
+                <button class="btn sm" type="button" data-lineage-question="원본 봉인 개수와 목록을 알려줘" disabled>봉인 목록</button>
+              </div>
+              <form id="lineage-question-form">
+                <label class="lineage-visually-hidden" for="lineage-question">질문</label>
+                <input id="lineage-question" type="text" maxlength="220" autocomplete="off" aria-describedby="lineage-chat-help" placeholder="정산 근거에 대해 질문하세요" required disabled>
+                <button class="btn primary" id="lineage-question-submit" type="submit" disabled>보내기</button>
+              </form>
+            </div>
+          </section>
+        </div>
         <section id="flex-workspace" class="flex-workspace" aria-label="설비·작업 예약" hidden>
           <section class="card flex-card" aria-labelledby="schedule-heading">
             <header class="flex-card-heading">

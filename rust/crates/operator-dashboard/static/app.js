@@ -29,6 +29,7 @@ const submitButton = form.querySelector('[type="submit"]');
 const menu = document.querySelectorAll(".side .nav");
 const freshnessText = byId("freshness-text");
 const schedulingPage = location.pathname === "/flex-schedules";
+const lineagePage = location.pathname === "/settlement-lineage";
 
 const states = {
   accepted: "접수", dispatching: "전송 중", dispatched: "배정 완료",
@@ -1479,6 +1480,7 @@ function openAudit(number) {
 
 function currentRoute() {
   if (schedulingPage) return {section: "flex-schedules", title: "설비·작업 예약"};
+  if (lineagePage) return {section: "settlement-lineage", title: "정산 원본 추적"};
   const [path, query] = (location.hash.slice(1) || "/").split("?", 2);
   const [, group, id] = path.match(/^\/(instructions|plants)\/(.*)$/) ?? [];
   if (group) {
@@ -1506,6 +1508,10 @@ function endSession() {
   signedOut = true;
   activeRequest?.abort();
   activeRequest = null;
+  if (lineagePage) {
+    byId("lineage-workspace").hidden = true;
+    document.dispatchEvent(new Event("jammy:session-ended"));
+  }
   disconnected = true;
   showFreshness();
   loadStatus.className = "failed";
@@ -1598,6 +1604,16 @@ async function refresh() {
   if (activeRequest) return;
   const controller = new AbortController();
   activeRequest = controller;
+  if (lineagePage) {
+    try {
+      await read("/api/session", controller.signal);
+    } catch {
+      // An expired session is handled in read(); transient errors are retried on the next refresh.
+    } finally {
+      if (activeRequest === controller) activeRequest = null;
+    }
+    return;
+  }
   const route = currentRoute();
   const withOverview = route.reads.includes("/api/overview");
   if (!withOverview) void readMeasured(controller.signal);
@@ -1692,7 +1708,7 @@ function changePage() {
   places.replaceChildren();
   draft.hidden = route.tools !== instructionTools;
   if (!draft.hidden && !draftId) startDraft();
-  const currentLink = schedulingPage ? "/flex-schedules" : route.section === "/" ? "#/" : `#/${route.section}`;
+  const currentLink = schedulingPage || lineagePage ? location.pathname : route.section === "/" ? "#/" : `#/${route.section}`;
   menu.forEach(item => {
     if (item.getAttribute("href") === currentLink) item.setAttribute("aria-current", route.parent ? "true" : "page");
     else item.removeAttribute("aria-current");
@@ -1704,7 +1720,7 @@ function changePage() {
   if (route.tools) restoreTools(route.tools);
   view.replaceChildren();
   loadStatus.className = "";
-  loadStatus.textContent = schedulingPage ? "" : "불러오는 중…";
+  loadStatus.textContent = schedulingPage || lineagePage ? "" : "불러오는 중…";
   void refresh();
 }
 
@@ -2079,7 +2095,7 @@ window.addEventListener("hashchange", () => {
 window.addEventListener("resize", () => {
   if (rendered) render();
 });
-window.setInterval(() => { if (!document.hidden && !signedOut) refresh(); }, 2_000);
+window.setInterval(() => { if (!document.hidden && !signedOut) refresh(); }, lineagePage ? 15_000 : 2_000);
 window.setInterval(showClock, 1_000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 window.addEventListener("load", () => themeToggle.setAttribute("aria-pressed", String(isDark())));
@@ -2091,4 +2107,10 @@ if (schedulingPage) {
   byId("flex-description").hidden = false;
   byId("flex-workspace").hidden = false;
   void import("/static/flex-schedules.js");
+}
+if (lineagePage) {
+  byId("open-draft").hidden = true;
+  byId("lineage-description").hidden = false;
+  byId("lineage-workspace").hidden = signedOut;
+  void import("/static/settlement-lineage.js");
 }
